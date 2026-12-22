@@ -1,0 +1,39 @@
+---
+title: "Sessions and permissions"
+description: "Read a reply, decide a permission request, send a follow-up, or stop a turn without confusing it with closing the session."
+sidebar:
+  order: 5
+---
+
+import Terminal from "../../../components/Terminal.astro";
+
+In **Sessions**, open the agent’s card. A session holds the conversation. A turn covers one request and the work that follows. Wait for it to end before sending another task.
+
+## Answer a request
+
+Check the agent, project and task first. An ordinary question and a tool permission need different responses.
+
+- **Question:** open **Chat**, enter the answer and click **Reply**. Answering can let the current turn continue.
+- **Permission:** choose **Review** if the request is folded. Read every page with **Next**. **Allow once** applies to this call only and appears only when the agent offers that choice. **Reject** declines the request. The agent may continue. Use **Stop** if you want to cancel the turn.
+
+<Terminal frame="permission-review" caption="Sample data. OpenCode wants to run npm test -- card-form. “Allow once” applies only to this command." />
+
+Review again after five minutes or if you resize or leave the view. **Allow once** stays hidden when the input is missing, hidden or incomplete. If you can’t verify the action, reject it or stop the turn.
+
+If you sent the task **directly**, only you can answer. With **Claude adds context** or **Via Claude**, either you or Claude can answer a supported request while it’s pending. You can [block Claude’s replies](/docs/mcp-tools/#control-what-claude-can-do). [Some agents](/docs/access/) can act without asking.
+
+## Follow up in the same conversation
+
+**Chat** shows excerpts. Check **Activity** for tools and the transcript path. **Files** lists paths the agent reported, not a list of changes verified on disk.
+
+- **Send direct** (**Send** in less space) sends your next task to this agent.
+- **Via Claude** asks the main chat to add context and delegate. Submission to Claude doesn’t prove the agent got the task.
+- **Draft** puts a request in the main input for Claude to brief this agent. This handoff reserves the session for one send: other sends must wait until Claude uses it or 15 minutes pass. To release it sooner, remove the draft and choose **Manage → Revoke handoff**.
+
+## Stop or close
+
+**Stop turn** asks the agent to stop. It leaves any changes in place. If the status is unclear, click **Check** to refresh. **Retry Stop** sends another cancellation. Inspect the files and any processes the agent started.
+
+**Manage → Close… → Close session** ends the session, even if Claude was using it. Collect results first. Closing just the pane leaves agents running. [Transcripts](/docs/files/) survive session closure.
+
+When Claude Code closes the ShipGang server, ShipGang stops the agents it started. If the server is killed by force (`SIGKILL`), background programs the agents started may keep running. Check for them and stop them by hand.

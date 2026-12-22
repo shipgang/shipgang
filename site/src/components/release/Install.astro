@@ -1,0 +1,19 @@
+---
+import { installCommands, installNotice, SOON_INSTALL } from "../../release.ts";
+
+interface Props {
+  /** "soon": only the short not-yet-public line, and nothing once ShipGang is public. */
+  notice?: "soon";
+}
+
+const { notice } = Astro.props;
+const commands = installCommands();
+const line = installNotice();
+---
+{notice === "soon" ? (
+  line && <p class="sg-install-soon">{line}</p>
+) : commands ? (
+  <pre class="sg-install"><code>{commands.join("\n")}</code></pre>
+) : (
+  <p class="sg-install-soon">{SOON_INSTALL}</p>
+)}

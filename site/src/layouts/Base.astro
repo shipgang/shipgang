@@ -1,0 +1,33 @@
+---
+import "../styles/tokens.css";
+import "../styles/site.css";
+import Meta from "../components/Meta.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+import { site } from "../site.ts";
+
+interface Props {
+  /** Full document title, unique per page. */
+  title: string;
+  description?: string;
+  noindex?: boolean;
+  /** schema.org data; its description must stay the site sentence. */
+  structuredData?: Record<string, unknown>;
+}
+const { title, description = site.description, noindex, structuredData } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <Meta title={title} description={description} noindex={noindex} />
+    {structuredData && <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />}
+    <slot name="head" />
+  </head>
+  <body id="top">
+    <a class="sg-skip" href="#main">Skip to content</a>
+    <slot name="header" />
+    <main id="main">
+      <slot />
+    </main>
+    <SiteFooter top="#top" />
+  </body>
+</html>

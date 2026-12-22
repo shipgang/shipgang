@@ -1,0 +1,103 @@
+{
+  "delegate": {
+    "cols": 110,
+    "rows": 26
+  },
+  "sessions": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "chat-result": {
+    "cols": 80,
+    "rows": 16
+  },
+  "chat-result-narrow": {
+    "cols": 48,
+    "rows": 15
+  },
+  "board": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "session-running": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "permission-review": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "permission-review-wide": {
+    "cols": 146,
+    "rows": 30,
+    "dock": {
+      "x": 82,
+      "width": 64,
+      "rows": 26
+    }
+  },
+  "permission-review-phone": {
+    "cols": 114,
+    "rows": 30,
+    "dock": {
+      "x": 64,
+      "width": 50,
+      "rows": 26
+    }
+  },
+  "new-agent-review": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "first-task-review": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "new-agent": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "watch": {
+    "cols": 80,
+    "rows": 32
+  },
+  "watch-narrow": {
+    "cols": 48,
+    "rows": 40
+  }
+}

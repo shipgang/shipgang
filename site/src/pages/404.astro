@@ -1,0 +1,24 @@
+---
+import "../styles/landing.css";
+import Header from "../components/landing/Header.astro";
+import Scene from "../components/landing/Scene.astro";
+import display from "../fonts/chivo.woff2?url";
+import text from "../fonts/inter.woff2?url";
+import Base from "../layouts/Base.astro";
+---
+<Base title="Page not found | ShipGang" description="There is no page at this address on shipgang.dev." noindex>
+  <Fragment slot="head">
+    <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={text} as="font" type="font/woff2" crossorigin />
+  </Fragment>
+  <Header slot="header" home={false} />
+  <section class="lp-release" aria-labelledby="lost-title">
+    <Scene kind="lighthouse" first />
+    <div class="lp-endcopy">
+      <h1 id="lost-title">Page not found</h1>
+      <p>There is no page at this address. It may have moved, or the link may be mistyped.</p>
+      <a class="lp-button" href="/">ShipGang home</a>
+      <p class="lp-other"><a href="/docs/">Or read the docs</a></p>
+    </div>
+  </section>
+</Base>

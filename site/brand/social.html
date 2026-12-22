@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ShipGang social image, 1200 × 630</title>
+    <link rel="stylesheet" href="../src/styles/tokens.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: var(--sg-sea);
+        color: var(--sg-ink);
+        font-family: var(--sg-display);
+        position: relative;
+        -webkit-font-smoothing: antialiased;
+      }
+      .harbour {
+        image-rendering: pixelated;
+        width: 1200px;
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+      }
+      .brand {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        font-weight: 690;
+        letter-spacing: -1.4px;
+        font-size: 39px;
+        position: absolute;
+        left: 65px;
+        top: 53px;
+      }
+      .brand img {
+        width: 55px;
+      }
+      h1 {
+        font-size: 81px;
+        line-height: 1.015;
+        letter-spacing: -0.038em;
+        font-weight: 650;
+        position: absolute;
+        left: 62px;
+        top: 141px;
+        margin: 0;
+      }
+      small {
+        position: absolute;
+        right: 65px;
+        top: 64px;
+        font: 580 25px var(--sg-font);
+        color: #d2e4de;
+        letter-spacing: -0.6px;
+      }
+      .crew {
+        position: absolute;
+        bottom: 0;
+        left: 56px;
+        display: flex;
+        align-items: end;
+        gap: 3px;
+      }
+      .worker {
+        width: 114px;
+        height: 138px;
+        image-rendering: pixelated;
+        display: block;
+        filter: drop-shadow(0 3px 2px #000c);
+      }
+      .berth {
+        height: 49px;
+        border-top: 3px solid #ffdca1a3;
+        background:
+          repeating-linear-gradient(90deg, #04111477 0 2px, transparent 2px 9px, #fff3 9px 10px), var(--paint);
+        box-shadow: inset 0 3px #130f0f52;
+      }
+      .pad {
+        width: 109px;
+        position: relative;
+      }
+      body:before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(0deg, #051316aa, transparent 38%),
+          radial-gradient(ellipse 51% 61% at 25% 33%, #041317b0, transparent);
+        z-index: -1;
+      }
+    </style>
+  </head>
+  <body>
+    <img class="harbour" src="../src/assets/port/port-1200.webp" alt="" />
+    <div class="brand"><img src="../public/favicon.svg" alt="" />ShipGang</div>
+    <h1>Give Claude Code<br />a crew.</h1>
+    <small>shipgang.dev</small>
+    <div class="crew">
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/codex.png" />
+        <div class="berth" style="--paint: var(--sg-codex)"></div>
+      </div>
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/grok.png" />
+        <div class="berth" style="--paint: var(--sg-grok)"></div>
+      </div>
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/opencode.png" />
+        <div class="berth" style="--paint: var(--sg-opencode)"></div>
+      </div>
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/agy.png" />
+        <div class="berth" style="--paint: var(--sg-agy)"></div>
+      </div>
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/pi.png" />
+        <div class="berth" style="--paint: var(--sg-pi)"></div>
+      </div>
+      <div class="pad">
+        <img class="worker" alt="" src="../src/assets/crew/muse.png" />
+        <div class="berth" style="--paint: var(--sg-muse)"></div>
+      </div>
+    </div>
+  </body>
+</html>

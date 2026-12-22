@@ -1,0 +1,32 @@
+{
+  "name": "shipgang",
+  "displayName": "ShipGang",
+  "version": "0.6.0",
+  "description": "Hand tasks to Grok, Antigravity, Muse Code, Codex, Pi and OpenCode over the Agent Client Protocol, and follow each session, question and permission request in one Claude Code pane.",
+  "author": {
+    "name": "ShipGang",
+    "url": "https://shipgang.dev"
+  },
+  "homepage": "https://shipgang.dev",
+  "repository": "https://github.com/shipgang/shipgang",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "claude-code": ">=2.1.347"
+  },
+  "keywords": [
+    "coding-agents",
+    "agent-client-protocol",
+    "acp",
+    "codex",
+    "grok",
+    "opencode"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "mcpServers": {
+    "shipgang": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs", "--panel"]
+    }
+  },
+  "types": "./types/index.d.ts"
+}

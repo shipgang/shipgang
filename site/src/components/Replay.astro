@@ -1,0 +1,204 @@
+---
+// Claude Code with the ShipGang pane, replayed from the captures (see src/replay/model.ts). The server renders the
+// still frame, two asks waiting, so readers without JS or motion get the moment that matters. The root fires
+// "shipgang:replay" with { asks, waiting, statuses, view } whenever the pane changes, and carries data-asks and
+// --sg-warm (0, .6, 1) for CSS.
+import { build } from "../replay/model.ts";
+import { toHtml } from "../terminal/ansi.ts";
+import sessions from "../captures/sessions.ansi?raw";
+import permission from "../captures/permission-review.ansi?raw";
+import "../captures/colors.css";
+
+interface Props {
+  /** Visible line under the window. */
+  caption?: string;
+  class?: string;
+}
+
+const { caption = "Rebuilt from captured ShipGang screens. Sample project, invented data.", class: className } = Astro.props;
+const r = build({ sessions, permission });
+const timeline = {
+  steps: r.steps,
+  loop: r.loop,
+  first: r.first,
+  still: r.still,
+  metas: Object.fromEntries(Object.entries(r.panes).map(([key, value]) => [key, value.meta])),
+};
+const still = r.panes[r.still.pane];
+---
+
+<figure class:list={["sg-replay", className]} data-asks={still.meta.asks} data-timeline={JSON.stringify(timeline)}>
+  <p class="sg-replay__description">
+    Claude Code with the ShipGang pane open beside the chat. Claude starts four sessions and briefs each agent. agy
+    finishes, Grok asks a question and OpenCode asks to run npm test -- card-form. The user opens the request,
+    reviews it and chooses Allow once; OpenCode runs on and finishes.
+  </p>
+  <div class="sg-replay__window">
+    <div class="sg-replay__chrome" aria-hidden="true"><span></span><span></span><span></span><b>checkout — claude</b></div>
+    <div class="sg-replay__screen sg-terminal" aria-hidden="true" data-pagefind-ignore>
+      <div class="sg-replay__top">
+        <pre class="sg-replay__chat" set:html={toHtml(r.chats[r.still.chat])} />
+        <div class="sg-replay__dock">
+          <pre class="sg-replay__pane" set:html={toHtml(still.grid)} />
+          <svg class="sg-replay__pointer" width="18" height="24" viewBox="0 0 18 24" aria-hidden="true">
+            <path d="M1.5 1.5v18.2l4.6-4.4 2.9 6.6 3.1-1.4-2.9-6.5h6.3z" fill="#fff" stroke="#111" stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+        </div>
+      </div>
+      <pre class="sg-replay__bottom" set:html={toHtml(r.bottom)} />
+    </div>
+  </div>
+  {Object.entries(r.panes).map(([key, value]) => <template data-pane={key} set:html={toHtml(value.grid)} />)}
+  {Object.entries(r.chats).map(([key, grid]) => <template data-chat={key} set:html={toHtml(grid)} />)}
+  <figcaption class="sg-replay__under">
+    <span>{caption}</span>
+    <button type="button" class="sg-replay__toggle" aria-pressed="false" hidden>Pause</button>
+  </figcaption>
+</figure>
+
+<script>
+  import { start } from "../replay/client.ts";
+  for (const root of document.querySelectorAll<HTMLElement>(".sg-replay")) start(root);
+</script>
+
+<style is:global>
+  /* Global, one class deep, so a page can restyle any part without out-ranking Astro's scoping attributes. */
+  @font-face { font-family: "ShipGang Term"; src: url("../fonts/shipgang-term-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "ShipGang Term"; src: url("../fonts/shipgang-term-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  @property --sg-warm { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+  .sg-replay {
+    --ch: var(--sg-term-ch, 0.603);
+    --line: 1.3;
+    position: relative;
+    margin: 0;
+    container: sg-replay / inline-size;
+  }
+  .sg-replay__description {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .sg-replay__window {
+    position: relative;
+    container-type: inline-size;
+    border-radius: var(--sg-terminal-radius, 12px);
+    overflow: hidden;
+    background: var(--sg-terminal-ground, #0d171a);
+    outline: 1px solid var(--sg-terminal-border, #41605e);
+    outline-offset: -1px;
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.08) inset,
+      0 30px 60px -20px rgb(0 0 0 / 0.8),
+      0 70px 140px -30px rgb(0 0 0 / 0.85);
+  }
+  /* The window's edge takes the attention colour while agents wait; drawn inside, since the window clips. */
+  .sg-replay__window::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sg-hi, #ff913e) calc(var(--sg-warm) * 60%), transparent);
+    transition: --sg-warm 1.2s cubic-bezier(0.2, 0.7, 0.1, 1);
+  }
+  .sg-replay__chrome {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: 2.25rem;
+    padding: 0 0.9rem;
+    background: var(--sg-raised, #122326);
+    border-bottom: 1px solid var(--sg-rule, #203235);
+  }
+  .sg-replay__chrome span { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--sg-rule-strong, #365358); }
+  .sg-replay__chrome b {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font: 500 0.78rem/1 var(--sg-font, system-ui, sans-serif); color: var(--sg-ink-soft, #b5c5c4);
+  }
+  .sg-replay__screen {
+    --pad: 1rem;
+    padding: 0.9rem var(--pad) var(--pad);
+    color: var(--sg-term-ink, #e6e6e6);
+    transition: opacity 0.2s;
+    /* 110 columns fill the window; the pane alone fills it in a narrow box. */
+    font-size: calc((100cqi - 2 * var(--pad) - 2px) / (110 * var(--ch)));
+  }
+  .sg-replay__screen.is-cut { opacity: 0.3; transition: none; }
+  .sg-replay__top { display: flex; }
+  /* One line between chat and pane, on the pane's edge, where the capture draws a dim │ in column 62. */
+  .sg-replay__dock {
+    position: relative;
+    margin-left: calc(var(--ch) * 1em);
+    box-shadow: -1px 0 0 0 #4a4a4a;
+  }
+  .sg-replay pre {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font-family: "ShipGang Term", var(--sg-mono, ui-monospace, Menlo, monospace);
+    font-size: 1em;
+    line-height: var(--line);
+    white-space: pre;
+    font-variant-ligatures: none;
+  }
+  .sg-replay__chat { width: calc(61 * var(--ch) * 1em); overflow: hidden; }
+  .sg-replay__pane { width: calc(48 * var(--ch) * 1em); }
+  .sg-replay pre [class*="t-b-"],
+  .sg-replay pre .t-w { display: inline-block; height: calc(var(--line) * 1em); vertical-align: top; }
+  .sg-replay pre .t-w { width: 1ch; text-align: center; }
+  .sg-replay pre .t-bo { font-weight: 700; }
+  .sg-replay pre .t-di { opacity: 0.66; }
+  .sg-replay__pointer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: max(14px, 1.1em);
+    height: auto;
+    opacity: 0;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.6));
+    transform: translate(calc(var(--col, 52) * var(--ch) * 1em), calc((var(--row, 30) + 0.45) * var(--line) * 1em));
+    transition: transform 0.7s cubic-bezier(0.5, 0, 0.15, 1), opacity 0.3s;
+  }
+  .is-pointing .sg-replay__pointer { opacity: 1; }
+  .is-pressing .sg-replay__pointer { scale: 0.85; transform-origin: 0 0; }
+  .is-paused .sg-replay__pointer { transition: none; }
+  .sg-replay__under {
+    /* Positioned, so it paints above the window's shadow, which is positioned too. */
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 1rem;
+    font: 0.8125rem/1.45 var(--sg-font, system-ui, sans-serif);
+    color: var(--sg-ink-soft, #b5c5c4);
+  }
+  .sg-replay__toggle {
+    flex: none;
+    min-width: 5rem;
+    height: 2.75rem;
+    padding: 0 1rem;
+    font: inherit;
+    color: var(--sg-ink, #fcf9ed);
+    background: none;
+    border: 1px solid var(--sg-rule-strong, #365358);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .sg-replay__toggle:hover { border-color: var(--sg-ink-soft, #b5c5c4); }
+  .sg-replay__toggle:focus-visible { outline: 2px solid var(--sg-hi, #ff913e); outline-offset: 3px; }
+
+  @container sg-replay (max-width: 40rem) {
+    .sg-replay__screen { --pad: 0.75rem; font-size: calc((100cqi - 2 * var(--pad) - 2px) / (48 * var(--ch))); }
+    .sg-replay__chat, .sg-replay__bottom { display: none; }
+    .sg-replay__dock { margin-left: 0; box-shadow: none; }
+    .sg-replay__under { flex-direction: column; align-items: flex-start; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sg-replay__pointer { display: none; }
+    .sg-replay__window::after { transition: none; }
+  }
+</style>

@@ -1,0 +1,60 @@
+{
+  "name": "shipgang",
+  "version": "0.6.0",
+  "description": "Claude Code plugin that hands tasks to other coding agents (Grok, Antigravity, Muse Code, Codex, Pi, OpenCode) over the Agent Client Protocol and shows their sessions in one pane",
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "agent-client-protocol",
+    "acp",
+    "mcp",
+    "coding-agents",
+    "codex",
+    "grok",
+    "opencode"
+  ],
+  "homepage": "https://shipgang.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shipgang/shipgang.git"
+  },
+  "bugs": {
+    "url": "https://github.com/shipgang/shipgang/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "watch": "node src/watch.ts",
+    "typecheck": "tsc",
+    "typecheck:ui": "tsc -p tsconfig.ui.json",
+    "check:release": "npm run typecheck && npm run typecheck:ui && npm run lint && npm test && npm run test:ui && node scripts/validate-plugins.mjs && npm run test:load",
+    "test:load": "node --test --test-timeout=60000 test/load.ts",
+    "lint": "npm run lint:code && npm run lint:imports && npm run test:lint",
+    "lint:code": "oxlint .",
+    "lint:imports": "node scripts/lint-imports.mjs",
+    "test:lint": "node scripts/test-lint.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test --test-timeout=20000 test/*.spec.ts test/*.spec.mjs && node --test --test-timeout=35000 test/relay-deadline.ts",
+    "test:ui": "claude plugin test .",
+    "e2e": "node test/e2e.ts"
+  },
+  "license": "GPL-3.0-only",
+  "author": "ShipGang (https://shipgang.dev)",
+  "private": true,
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "^2.8.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/node": "^26.6.6",
+    "@types/ws": "8.18.2",
+    "esbuild": "^0.28.2",
+    "oxc-parser": "^0.162.0",
+    "oxc-resolver": "^11.25.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^7.0.2",
+    "ws": "8.23.2",
+    "zod": "^4.6.7"
+  }
+}

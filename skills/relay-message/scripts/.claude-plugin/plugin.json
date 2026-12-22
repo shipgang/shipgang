@@ -1,0 +1,10 @@
+{
+  "name": "shipgang-relay",
+  "version": "0.6.0",
+  "description": "One-shot local handoff to an opted-in Claude session.",
+  "author": {
+    "name": "ShipGang",
+    "url": "https://shipgang.dev"
+  },
+  "license": "GPL-3.0-only"
+}

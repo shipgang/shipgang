@@ -1,0 +1,12 @@
+---
+// The article and its contents list side by side from 72rem; narrower, the list opens above the article.
+---
+
+<div class="sg-columns">
+  {Astro.locals.starlightRoute.toc && (
+    <aside class="right-sidebar-container print:hidden">
+      <div class="right-sidebar"><slot name="right-sidebar" /></div>
+    </aside>
+  )}
+  <div class="main-pane"><slot /></div>
+</div>

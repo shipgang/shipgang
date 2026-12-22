@@ -1,0 +1,23 @@
+---
+// The docs masthead: the mark and name lead back to the landing page, then Docs, Starlight's search, and this page as
+// Markdown. On phones the Markdown link moves under the page title.
+import Search from "@astrojs/starlight/components/Search.astro";
+import Mark from "../Mark.astro";
+import { markdownPath } from "../../markdown.ts";
+import { site } from "../../site.ts";
+
+const href = markdownPath(Astro.locals.starlightRoute.entry.id);
+---
+
+<div class="sg-mast">
+  <div class="sg-mast__id">
+    <a class="sg-mast__brand" href="/"><Mark /><span translate="no">{site.name}</span></a>
+    <span class="sg-mast__sep" aria-hidden="true">/</span>
+    <a class="sg-mast__docs" href="/docs/">Docs</a>
+  </div>
+  <div class="sg-mast__search print:hidden"><Search /></div>
+  <a class="sg-mast__md sg-md print:hidden" href={href} type="text/markdown" download>
+    <span class="sr-only">Download this page as </span>Markdown
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v11M3.5 8.5 8 13l4.5-4.5" /></svg>
+  </a>
+</div>

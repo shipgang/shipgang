@@ -1,0 +1,23 @@
+---
+import { isPublic, release } from "../release.ts";
+import Mark from "./Mark.astro";
+
+interface Props {
+  /** Where "Back to top" leads; docs pages have their own top anchor. */
+  top?: string;
+}
+const { top = "#_top" } = Astro.props;
+---
+<footer class="sg-footer">
+  <a class="sg-brand" href="/"><Mark />ShipGang</a>
+  <p>ShipGang is independent and not affiliated with Anthropic or any agent vendor.</p>
+  <nav aria-label="Footer">
+    {isPublic(release) && (
+      <>
+        <a href={release.repository}>Source</a>
+        <a href={`https://spdx.org/licenses/${release.licence}.html`}>{release.licence}</a>
+      </>
+    )}
+    <a href={top}>Back to top <span aria-hidden="true">↑</span></a>
+  </nav>
+</footer>

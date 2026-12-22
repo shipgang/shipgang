@@ -1,0 +1,9 @@
+{
+  "extends": "./.claude-plugin/types/tsconfig.json",
+  "include": [
+    "hooks",
+    "types",
+    "tests",
+    "skills/relay-message/scripts/hooks"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["dist", "site", ".claude-plugin/types", ".e2e", "skills/relay-message/scripts/message.mjs", "skills/live-chat/scripts/live.mjs"],
+  "rules": {
+    "no-duplicate-imports": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.ts", "**/*.mts", "**/*.cts"],
+      "rules": {
+        "max-lines": ["error", { "max": 300, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["**/*.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["src/**", "bin/**", "hooks/**", "shared/**"],
+      "rules": {
+        "no-magic-numbers": ["error", {
+          "ignore": [-1, 0, 1, 2, 3, 4, 60, 384, 448, 511],
+          "ignoreArrayIndexes": true,
+          "ignoreNumericLiteralTypes": true,
+          "ignoreTypeIndexes": true,
+          "detectObjects": true
+        }]
+      }
+    },
+    {
+      "files": ["test/**", "tests/**", "**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "no-magic-numbers": "off",
+        "max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }]
+      }
+    }
+  ]
+}

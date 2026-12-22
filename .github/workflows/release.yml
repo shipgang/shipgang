@@ -1,0 +1,51 @@
+name: Release checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            # No network namespace, as an unprivileged user with no new privileges.
+            isolate: sudo /usr/bin/unshare --net -- /usr/bin/setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs
+          # macOS has no unshare or setpriv, so this run has network access. It still gets no secrets and an empty environment.
+          - os: macos-15
+            isolate: ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      NODE_VERSION: '24.7.0'
+      CLAUDE_VERSION: '2.1.347'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Provision dependencies and native CLI
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          # Only the CLI needs its postinstall to select the platform binary.
+          npm install --prefix "$RUNNER_TEMP/host" --no-save --no-audit --no-fund \
+            "@anthropic-ai/claude-code@$CLAUDE_VERSION"
+      - name: Check shipped checkout without credentials
+        run: |
+          home=$(mktemp -d)
+          node_bin=$(dirname "$(command -v node)")
+          ${{ matrix.isolate }} /usr/bin/env -i CI=true HOME="$home" CLAUDE_CONFIG_DIR="$home/config" \
+            PATH="$RUNNER_TEMP/host/node_modules/.bin:$node_bin:/usr/bin:/bin" \
+            NODE_VERSION="$NODE_VERSION" CLAUDE_VERSION="$CLAUDE_VERSION" \
+            npm_config_offline=true CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 \
+            /bin/bash -euc '
+              test "$(node --version)" = "v$NODE_VERSION"
+              test "$(claude --version)" = "$CLAUDE_VERSION (Claude Code)"
+              node scripts/ci-host-types.mjs
+              npm run check:release
+            '

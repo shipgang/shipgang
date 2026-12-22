@@ -1,0 +1,61 @@
+---
+// Starlight's page frame with the harbour strip under the masthead. Starlight pins the header and both sidebars to
+// the window; here they stay in the page flow, so the strip scrolls away and the masthead stays.
+import MobileMenuToggle from "@astrojs/starlight/components/MobileMenuToggle.astro";
+import HarbourStrip from "./HarbourStrip.astro";
+
+const { hasSidebar } = Astro.locals.starlightRoute;
+---
+
+<div class="page sg-frame">
+  <header class="header"><slot name="header" /></header>
+  <HarbourStrip />
+  <div class="sg-frame__body">
+    {hasSidebar && (
+      <nav class="sidebar print:hidden" aria-label={Astro.locals.t("sidebarNav.accessibleLabel")}>
+        <MobileMenuToggle />
+        <sl-sidebar-pane popover="" id="starlight__sidebar" class="sidebar-pane">
+          <div class="sidebar-content"><slot name="sidebar" /></div>
+        </sl-sidebar-pane>
+      </nav>
+    )}
+    <div class="main-frame"><slot /></div>
+  </div>
+</div>
+
+<script>
+  // Starlight's own menu behaviour: a popover on phones, a plain column from 50em, focus kept in the menu while open.
+  class SidebarPane extends HTMLElement {
+    constructor() {
+      super();
+      const desktop = matchMedia("(min-width: 50em)");
+      const reset = () => { this.popover = desktop.matches ? null : "auto"; };
+      reset();
+      desktop.addEventListener("change", reset);
+      this.addEventListener("toggle", event => {
+        const open = (event as ToggleEvent).newState === "open";
+        document.querySelectorAll<HTMLElement>(".main-frame, .sl-skip-link").forEach(el => el.toggleAttribute("inert", open));
+      });
+    }
+    connectedCallback() {
+      // The current page's link may lie outside the column's view: below its fold when the page is opened directly, or
+      // anywhere after Starlight restores the previous page's scroll. Scroll the column alone, just enough:
+      // scrollIntoView would also move the page, and focus stays where the browser put it.
+      if (!matchMedia("(min-width: 50em)").matches) return;
+      const current = this.querySelector('[aria-current="page"]');
+      if (!current) return;
+      const link = current.getBoundingClientRect();
+      const above = link.top - 16 - this.getBoundingClientRect().top;
+      if (above < 0) { this.scrollTop += above; return; }
+      const below = link.bottom + 16 - Math.min(this.getBoundingClientRect().bottom, innerHeight);
+      if (below <= 0) return;
+      // Until the page scrolls, the column sits under the strip and its foot is off screen, so the last links can lie
+      // beyond its scroll range; room is added under the list for them.
+      const short = below - (this.scrollHeight - this.clientHeight - this.scrollTop);
+      const content = this.firstElementChild as HTMLElement;
+      if (short > 0) content.style.paddingBottom = parseFloat(getComputedStyle(content).paddingBottom) + short + "px";
+      this.scrollTop += below;
+    }
+  }
+  customElements.define("sl-sidebar-pane", SidebarPane);
+</script>

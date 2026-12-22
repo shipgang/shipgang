@@ -1,0 +1,198 @@
+---
+// The permission review from the captures, with four notes tied to its lines: beside the card in a wide box, under
+// it with matching numbers in a narrow one. The heading is the page's; it must not promise that every action is
+// shown before it runs: agents with full access act without asking.
+// Two real captures, so ShipGang's own wrap of the tool input never cuts a word: a 64-column dock keeps it on one
+// row and is shown wherever it reads at 11 px or more; phones get a 50-column dock, which wraps it after "npm test ".
+import { permissionCard, type Geometry } from "../replay/model.ts";
+import { toHtml } from "../terminal/ansi.ts";
+import geometry from "../captures/frames.json";
+import narrowAnsi from "../captures/permission-review-phone.ansi?raw";
+import wideAnsi from "../captures/permission-review-wide.ansi?raw";
+import "../captures/colors.css";
+
+type Note = { title: string; text: string };
+interface Props {
+  /** Four notes, in this order: who asks, the tool input, one call only, when Allow once appears. */
+  notes?: [Note, Note, Note, Note];
+  caption?: string;
+  class?: string;
+}
+
+const {
+  notes = [
+    { title: "Who is asking", text: "The agent, its folder and its task." },
+    { title: "Tool input", text: "Here, OpenCode wants to run npm test -- card-form." },
+    { title: "One call only", text: "Allow once answers this request alone." },
+    { title: "When can I allow it?", text: "If the input is missing, hidden or cut short, Allow once won't appear." },
+  ],
+  caption = "OpenCode asks to run the card form tests. Sample data.",
+  class: className,
+} = Astro.props;
+const frames = geometry as unknown as Record<string, Geometry>;
+const cards = [
+  { key: "wide", card: permissionCard(wideAnsi, frames["permission-review-wide"]) },
+  { key: "narrow", card: permissionCard(narrowAnsi, frames["permission-review-phone"]) },
+].map(({ key, card }) => ({ key, card, anchors: [card.rows.who, card.rows.input, card.rows.once, card.rows.allow] }));
+const anchors = cards[0].anchors;
+const sides = ["left", "right", "left", "right"];
+// Beside the card, a note runs down from its line; one with a later note of its side within 3 rows (the one-row tool
+// input sits 2 rows above Allow once) runs up from its line instead.
+const up = anchors.map((row, i) => anchors.some((next, j) => j > i && sides[j] === sides[i] && next - row < 4));
+const label = "ShipGang permission review: opencode asks to run npm test -- card-form for the task Fix expiry month check. One call only. No rule saved. Reject or Allow once.";
+---
+
+<figure class:list={["sg-perm", className]}>
+  <div class="sg-perm__figure">
+    {cards.map(({ key, card, anchors }) => (
+      <div class={`sg-perm__card sg-perm__card--${key} sg-terminal`}>
+        <pre role="img" aria-label={label} data-pagefind-ignore set:html={toHtml(card.grid)} />
+        {anchors.map((row, i) => <span class="sg-perm__mark" style={"--row:" + row} aria-hidden="true">{i + 1}</span>)}
+      </div>
+    ))}
+    <ol class="sg-perm__notes">
+      {notes.map((note, i) => (
+        <li class:list={["is-" + sides[i], { "is-up": up[i] }]} style={"--row:" + anchors[i]}><b>{note.title}</b> <span>{note.text}</span></li>
+      ))}
+    </ol>
+  </div>
+  <figcaption class="sg-perm__cap">{caption}</figcaption>
+</figure>
+
+<style is:global>
+  /* Global, one class deep, so a page can restyle any part without out-ranking Astro's scoping attributes. */
+  @font-face { font-family: "ShipGang Term"; src: url("../fonts/shipgang-term-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "ShipGang Term"; src: url("../fonts/shipgang-term-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+  .sg-perm {
+    --ch: var(--sg-term-ch, 0.603);
+    --line: 1.32;
+    margin: 0;
+    container: sg-perm / inline-size;
+    color: var(--sg-ink, #fcf9ed);
+    font-family: var(--sg-font, system-ui, sans-serif);
+    /* The glow may not widen the page. */
+    overflow-x: clip;
+  }
+  /* A container query can't restyle its own container, so the sizes live one level down. */
+  .sg-perm__figure {
+    --cols: 64;
+    /* Room for two 12.5rem notes and their 2.5rem leaders beside the card; at most 19 px. */
+    --fs: min(19px, calc((100cqi - 30rem - 2 * var(--pad)) / (var(--cols) * var(--ch))));
+    --pad: 1.6rem;
+    position: relative;
+    width: fit-content;
+    margin: 0 auto;
+  }
+  /* Only one capture shows at a time; the hidden one leaves the accessibility tree with it. */
+  .sg-perm__card--narrow { display: none; }
+  .sg-perm__figure::before {
+    content: "";
+    position: absolute;
+    inset: 10% -6% -4%;
+    z-index: -1;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--sg-hi, #ff913e) 14%, transparent), transparent);
+    filter: blur(24px);
+  }
+  .sg-perm__card {
+    position: relative;
+    padding: var(--pad);
+    border-radius: var(--sg-terminal-radius, 12px);
+    background: var(--sg-terminal-pane, #262626);
+    color: var(--sg-term-ink, #e6e6e6);
+    outline: 1px solid var(--sg-terminal-border, #41605e);
+    outline-offset: -1px;
+    box-shadow: 0 50px 100px -30px rgb(0 0 0 / 0.9);
+  }
+  .sg-perm pre {
+    margin: 0;
+    font: 400 var(--fs) / var(--line) "ShipGang Term", var(--sg-mono, ui-monospace, Menlo, monospace);
+    white-space: pre;
+    font-variant-ligatures: none;
+    background: none;
+    color: inherit;
+  }
+  .sg-perm pre [class*="t-b-"],
+  .sg-perm pre .t-w { display: inline-block; height: calc(var(--line) * 1em); vertical-align: top; }
+  .sg-perm pre .t-w { width: 1ch; text-align: center; }
+  .sg-perm pre .t-bo { font-weight: 700; }
+  .sg-perm pre .t-di { opacity: 0.66; }
+  .sg-perm__mark { display: none; }
+  .sg-perm__notes { list-style: none; margin: 0; padding: 0; font-size: 0.9375rem; line-height: 1.45; }
+  .sg-perm__notes b { display: block; font-weight: 600; letter-spacing: -0.01em; }
+  .sg-perm__notes span { color: var(--sg-ink-soft, #b5c5c4); }
+  /* Positioned, so it paints above the card's shadow, which is positioned too. */
+  .sg-perm__cap { position: relative; margin-top: 1rem; text-align: center; font-size: 0.8125rem; color: var(--sg-ink-soft, #b5c5c4); }
+
+  /* Side notes from 68rem: the 64-column card is then still 14 px or larger. */
+  @container sg-perm (min-width: 68rem) {
+    .sg-perm__notes li {
+      position: absolute;
+      width: 12.5rem;
+      top: calc(var(--pad) + (var(--row) + 0.5) * var(--line) * var(--fs));
+      transform: translateY(-0.75em);
+    }
+    .sg-perm__notes li::before { content: ""; position: absolute; top: 0.72em; width: 1.75rem; height: 1px; }
+    .sg-perm__notes li::after {
+      content: "";
+      position: absolute;
+      top: calc(0.72em - 3px);
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sg-hi, #ff913e);
+      box-shadow: 0 0 10px color-mix(in srgb, var(--sg-hi, #ff913e) 80%, transparent);
+    }
+    .sg-perm__notes .is-left { right: calc(100% + 2.5rem); text-align: right; }
+    .sg-perm__notes .is-left::before { left: calc(100% + 0.75rem); background: linear-gradient(90deg, var(--sg-rule, #203235), color-mix(in srgb, var(--sg-hi, #ff913e) 60%, transparent)); }
+    .sg-perm__notes .is-left::after { left: calc(100% + 2.5rem - 3px); }
+    .sg-perm__notes .is-right { left: calc(100% + 2.5rem); }
+    .sg-perm__notes .is-right::before { right: calc(100% + 0.75rem); background: linear-gradient(270deg, var(--sg-rule, #203235), color-mix(in srgb, var(--sg-hi, #ff913e) 60%, transparent)); }
+    .sg-perm__notes .is-right::after { right: calc(100% + 2.5rem - 4px); }
+    .sg-perm__notes .is-up { transform: translateY(calc(-100% + 0.75em)); }
+    .sg-perm__notes .is-up::before { top: auto; bottom: 0.72em; }
+    .sg-perm__notes .is-up::after { top: auto; bottom: calc(0.72em - 3px); }
+  }
+  /* Narrower: notes under the card; numbers in the card's margin tie each to its line. */
+  @container sg-perm (max-width: 67.99rem) {
+    .sg-perm__figure {
+      --pad: 1rem;
+      --padl: 1.6rem;
+      --fs: clamp(9px, calc((100cqi - var(--pad) - var(--padl)) / (var(--cols) * var(--ch))), 19px);
+      width: auto;
+    }
+    .sg-perm__card { width: fit-content; max-width: 100%; margin-inline: auto; padding-left: var(--padl); }
+    .sg-perm__mark {
+      display: block;
+      position: absolute;
+      left: 0;
+      width: var(--padl);
+      top: calc(var(--pad) + var(--row) * var(--line) * var(--fs));
+      text-align: center;
+      font: 700 max(10px, calc(var(--fs) * 0.7)) / calc(var(--line) * var(--fs)) var(--sg-mono, ui-monospace, monospace);
+      color: var(--sg-hi, #ff913e);
+    }
+    .sg-perm__notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1.25rem 2rem; margin-top: 2rem; counter-reset: note; }
+    .sg-perm__notes li { position: relative; padding-left: 1.6rem; counter-increment: note; }
+    .sg-perm__notes li::before {
+      content: counter(note);
+      position: absolute;
+      left: 0;
+      top: 0.1em;
+      font: 700 0.8125rem/1.45 var(--sg-mono, ui-monospace, monospace);
+      color: var(--sg-hi, #ff913e);
+    }
+    .sg-perm__cap { text-align: left; }
+  }
+  /* Where 64 columns would drop under 11 px (64 × 0.603 × 11 px + padding = 29rem), the 50-column capture. */
+  @container sg-perm (max-width: 28.99rem) {
+    .sg-perm__figure { --cols: 50; }
+    .sg-perm__card--wide { display: none; }
+    .sg-perm__card--narrow { display: block; }
+  }
+  /* Under the site's 360 px floor the 9 px minimum outgrows the card; thinner padding keeps 320 px screens whole. */
+  @container sg-perm (max-width: 19.6rem) {
+    .sg-perm__figure { --padl: 1rem; --pad: 0.375rem; }
+  }
+</style>

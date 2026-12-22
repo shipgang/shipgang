@@ -1,0 +1,53 @@
+---
+// The harbour at night as a thin band under the docs masthead: a still picture and no script. Each file is drawn for
+// one layout width and shown at a whole-number scale, centred and clipped, never stretched.
+import type { ImageMetadata } from "astro";
+
+const WIDTHS = [390, 550, 760, 768, 900, 1024, 1200, 1440, 1680, 1920, 2560];
+const files = import.meta.glob<{ default: ImageMetadata }>("../../assets/strip/*.webp", { eager: true });
+const still = (width: number) => {
+  const file = files[`../../assets/strip/strip-${width}.webp`];
+  if (!file) throw new Error(`No harbour strip for ${width}px`);
+  return file.default;
+};
+const widest = still(WIDTHS.at(-1)!);
+---
+
+<picture class="sg-strip" aria-hidden="true">
+  {WIDTHS.slice(0, -1).map(width => <source media={`(max-width: ${width}px)`} srcset={still(width).src} width={still(width).width} height={still(width).height} />)}
+  <img src={widest.src} width={widest.width} height={widest.height} alt="" decoding="async" />
+</picture>
+
+<style>
+  .sg-strip {
+    display: block;
+    height: clamp(75px, 7vw, 106px);
+    overflow: clip;
+    background: var(--sg-sea, #050f12);
+  }
+  /* The width of each step is the layout width its file was drawn for; height follows from the file. */
+  img {
+    display: block;
+    position: relative;
+    left: 50%;
+    width: 2562px;
+    max-width: none;
+    height: auto;
+    transform: translateX(-50%);
+    image-rendering: pixelated;
+  }
+  @media (max-width: 1920px) { img { width: 1920px; } }
+  @media (max-width: 1680px) { img { width: 1680px; } }
+  @media (max-width: 1440px) { img { width: 1440px; } }
+  @media (max-width: 1200px) { img { width: 1200px; } }
+  @media (max-width: 1024px) { img { width: 1024px; } }
+  @media (max-width: 900px) { img { width: 900px; } }
+  @media (max-width: 768px) { img { width: 768px; } }
+  @media (max-width: 760px) {
+    .sg-strip { height: 70px; }
+    img { width: 760px; }
+  }
+  @media (max-width: 550px) { img { width: 550px; } }
+  @media (max-width: 390px) { img { width: 390px; } }
+  @media print { .sg-strip { display: none; } }
+</style>

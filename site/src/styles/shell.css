@@ -1,0 +1,7 @@
+/* Fixes to the docs shell that are about access, not look. */
+
+/* The visible shortcut hint is not part of the button's accessible name "Search" (WCAG 2.5.3);
+   the shortcut itself still works and is announced through aria-keyshortcuts. */
+button[data-open-modal] > kbd {
+  display: none;
+}

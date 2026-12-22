@@ -1,0 +1,37 @@
+---
+import grok from "../../assets/crew/grok.png";
+import opencode from "../../assets/crew/opencode.png";
+import { isPublic, release } from "../../release.ts";
+import Replay from "../Replay.astro";
+import Scene from "./Scene.astro";
+---
+<section class="lp-hero" aria-labelledby="hero-title">
+  <Scene kind="port" first />
+  <div class="lp-pitch">
+    <h1 id="hero-title">Give Claude Code <br />a crew.</h1>
+    <p class="lp-lede">Run other coding agents and follow their work in one Claude Code pane.</p>
+    <div class="lp-act">
+      <a href="#demo" class="lp-button"><svg width="13" height="15" viewBox="0 0 13 15" fill="currentColor" aria-hidden="true"><path d="M1 2q0-2 2-1l9 5.3q1.7 1.2 0 2.4L3 14q-2 1-2-1z"/></svg>See it in action</a>
+      {!isPublic(release) && <p class="lp-soon">Not released yet. <a href="/docs/">The docs are open.</a></p>}
+    </div>
+  </div>
+  <div class="lp-show" id="demo">
+    {/* The two agents with a request waiting stand on the window; landing scripts hide one when its request is answered. */}
+    <div class="lp-pair" aria-hidden="true">
+      <img src={grok.src} width="38" height="46" alt="" data-waits="grok:question" />
+      <img src={opencode.src} width="38" height="46" alt="" data-waits="opencode:permission" />
+    </div>
+    <Replay caption="Checkout demo recreated from ShipGang captures. Sample data." />
+  </div>
+</section>
+
+<script>
+  const waiting = [...document.querySelectorAll<HTMLElement>(".lp-pair [data-waits]")];
+  document.addEventListener("shipgang:replay", event => {
+    const { statuses } = (event as CustomEvent<{ statuses: Record<string, string> }>).detail;
+    for (const worker of waiting) {
+      const [agent = "", state] = (worker.dataset.waits ?? "").split(":");
+      worker.classList.toggle("is-away", statuses[agent] !== state);
+    }
+  });
+</script>

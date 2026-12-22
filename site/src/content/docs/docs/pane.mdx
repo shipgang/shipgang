@@ -1,0 +1,32 @@
+---
+title: "Find your way around the pane"
+description: "Find a running session, narrow the list to requests, or check the connection without starting another task."
+sidebar:
+  order: 4
+---
+
+import Terminal from "../../../components/Terminal.astro";
+
+Type `/shipgang` in Claude Code. Look beside the chat or above the prompt. Reopening it may take you back to **Board** or an unfinished form. Select **Sessions** to see your agents.
+
+Use a terminal that passes clicks and scrolling to Claude Code. Click the field you want if typing still goes to the main chat. **Expand** and **Compact** request more or less space. At narrow widths, **Home** means Sessions and **Setup** means Settings.
+
+<Terminal frame="sessions" view="pane" caption="Sample data. Select “2 asks” to see just the Grok question and the OpenCode permission request." />
+
+## Find one session
+
+1. Check **Recently opened** or **Recent & active**. This list shows up to four cards. Click either line of a card to open it.
+2. Choose **All sessions** (**All** in compact mode). Search by name, CLI, project or ID. Combine words to distinguish two sessions in the same project. Use the filters, scroll or page through the results.
+3. Choose **Back** to return to the list. **Reset** clears the search and filters. Use **Refresh** on the unfiltered list to check again.
+
+Opening Sessions from the terminal can scan for local conversations. Searching the list doesn’t send them anything. For a conversation you started elsewhere, try [Find terminal](/docs/terminals/).
+
+## Find work that needs you
+
+Click the **asks** count when it appears. A yellow bar flags a [question or permission](/docs/sessions/) on a managed agent’s card. For a dedicated worker, use [Board](/docs/board/). To see Claude background tasks alongside managed sessions, open [Map](/docs/plan-roles/).
+
+## Check status
+
+**More → Context & log** (**Usage** in less space) shows the main chat’s reported usage and recent events. **Turn timing** bars compare when turns ran and for how long, not how close they are to finishing. **More → History** lists recently closed sessions on this server.
+
+**Settings → Diagnostics** checks the connection. **Retry** checks status without repeating a task. **CLIs** looks for installed programs. If the pane only has an old count, [restore the connection](/docs/troubleshooting/) before acting on it.

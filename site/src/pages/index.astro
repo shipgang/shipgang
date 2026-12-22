@@ -1,0 +1,25 @@
+---
+import "../styles/landing.css";
+import Crew from "../components/landing/Crew.astro";
+import Header from "../components/landing/Header.astro";
+import Port from "../components/landing/Port.astro";
+import Release from "../components/landing/Release.astro";
+import Review from "../components/landing/Review.astro";
+import display from "../fonts/chivo.woff2?url";
+import text from "../fonts/inter.woff2?url";
+import Base from "../layouts/Base.astro";
+import { homeStructuredData } from "../seo.ts";
+
+const structuredData = homeStructuredData();
+---
+<Base title="ShipGang: Give Claude Code a crew" structuredData={structuredData}>
+  <Fragment slot="head">
+    <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={text} as="font" type="font/woff2" crossorigin />
+  </Fragment>
+  <Header slot="header" />
+  <Port />
+  <Crew />
+  <Review />
+  <Release />
+</Base>

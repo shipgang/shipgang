@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in ShipGang did not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a small example that someone else can run, such as an invented project at `/work/checkout`.
+        **Do not paste transcripts, prompts, file contents, session IDs, paths or account details from private work.** Transcripts hold your prompts and what the agent read from your code; redaction can miss secrets.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The controls you used, what you expected and the last message you saw. Say what you observed, separately from what you think caused it.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open /shipgang
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: ShipGang, Claude Code (`claude --version`), Node.js, operating system, and the agent CLI with its version
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: For connection problems, the status from Settings → Diagnostics and whether CLIs found the executable. Only the lines that show the error.
+      render: text

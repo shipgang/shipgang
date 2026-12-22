@@ -1,0 +1,16 @@
+---
+import Default from "@astrojs/starlight/components/Head.astro";
+import display from "../../fonts/chivo.woff2?url";
+import text from "../../fonts/inter.woff2?url";
+import { markdownPath } from "../../markdown.ts";
+import ThemeColor from "../ThemeColor.astro";
+import JsonLd from "../seo/JsonLd.astro";
+
+const { entry } = Astro.locals.starlightRoute;
+---
+<Default />
+<link rel="alternate" type="text/markdown" href={markdownPath(entry.id)} />
+<link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={text} as="font" type="font/woff2" crossorigin />
+<ThemeColor />
+<JsonLd />

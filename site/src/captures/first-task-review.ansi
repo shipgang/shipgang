@@ -1,0 +1,30 @@
+                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                              [38;2;168;168;168m✕[39m 
+[38;2;168;168;168m[48;2;50;50;50m❯ [38;2;255;255;255mHand out the checkout fixes: OpenCode fixes the expiry [39m    [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [1m[38;2;215;119;87m› Sessions[0m[39m[48;2;38;38;38m [1m[38;2;255;193;7m2 waiting[0m[39m[48;2;38;38;38m [38;2;175;135;255mBoard[39m [38;2;175;135;255mSettings[39m [38;2;175;135;255mTerminals[39m  
+[48;2;50;50;50m  [38;2;255;255;255mmonth check, Grok rewords the declined-card message, Codex[39m [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[48;2;50;50;50m  [38;2;255;255;255madds payment retries, agy writes the changelog.[39m            [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [38;2;175;135;255m‹ Edit[39m  [1m[38;2;255;255;255mReview task[0m[39m[48;2;38;38;38m                     [38;2;168;168;168mExpand[39m 
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[38;2;255;255;255m[49m●[39m I'll start one session per fix in /work/checkout.          [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [1mTo · codex · CLI default[0m[39m[48;2;38;38;38m                       
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m Task · "Read README.md. Which command does it  
+[49m  [38;2;168;168;168mCalled plugin:shipgang:shipgang [1m4[0m[38;2;168;168;168m[49m times[39m                    [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m recommend for running the tests? Quote the     
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m relevant line. If there's no command, say so.  
+[38;2;255;255;255m[49m●[39m Sessions are up. Briefing each agent with its fix.         [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m Don't run anything or edit files."             
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m Collapse task ▴                                
+[49m  [38;2;168;168;168mCalled plugin:shipgang:shipgang [1m4[0m[38;2;168;168;168m[49m times[39m                    [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m Only this task goes to codex. No main chat     
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m context.                                       
+[38;2;255;255;255m[49m●[39m Four sessions are working in /work/checkout:               [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[49m  - OpenCode wants permission to run the card form tests.    [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m Project · "/work/checkout"                     
+[49m  - Grok is asking which tone to use.                        [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [38;2;255;255;255mAccess · read-only[39m                             
+[49m  - Codex is running the payment client tests.               [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [38;2;255;193;7mRead-only · Codex controls access[39m              
+[49m  - agy added the 1.4.1 changelog entry.                     [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m [1m[38;2;255;193;7m┆ May cost money. Check Chat for delivery.[0m[39m[48;2;38;38;38m     
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[49m  Answer the two waiting agents in /shipgang.                [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m ‹ Edit                         [1m[38;2;0;0;0m[48;2;215;119;87m Send to codex [0m[39m[48;2;38;38;38m 
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[38;2;168;168;168m[49m✻[39m [38;2;168;168;168mBaked for 7s · done 2:50 PM[39m                                [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[38;2;168;168;168m[48;2;50;50;50m❯[39m [38;2;255;255;255m/shipgang[39m [49m                                                 [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[38;2;168;168;168m[49m  ⎿  [39mshipgang: ShipGang opened.                              [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[49m                                                             [2m[48;2;38;38;38m│[0m[39m[48;2;38;38;38m                                                
+[38;2;136;136;136m[49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7m 
+[0m[38;2;136;136;136m[49m──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;2;168;168;168m⏸ manual mode on · ? for shortcuts

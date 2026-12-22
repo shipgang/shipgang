@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: mailto:security@shipgang.dev
+    about: Email security@shipgang.dev privately. Don't open a public issue with vulnerability details.
+  - name: Documentation
+    url: https://shipgang.dev/docs/troubleshooting/
+    about: Check troubleshooting and known limits before reporting a problem.

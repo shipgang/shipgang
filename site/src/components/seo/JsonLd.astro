@@ -1,0 +1,7 @@
+---
+import { docsStructuredData } from "../../seo.ts";
+
+const { entry } = Astro.locals.starlightRoute;
+const data = docsStructuredData(Astro.url.pathname, entry.data.title);
+---
+<script type="application/ld+json" set:html={JSON.stringify(data)} />

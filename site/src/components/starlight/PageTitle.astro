@@ -1,0 +1,22 @@
+---
+// Where the page sits in the docs, its title and one-line summary; on phones also the Markdown link the masthead
+// has no room for.
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import { markdownPath } from "../../markdown.ts";
+
+const { entry, sidebar } = Astro.locals.starlightRoute;
+const group = sidebar.find(item => item.type === "group" && item.entries.some(link => link.type === "link" && link.isCurrent));
+const href = markdownPath(entry.id);
+---
+
+{group && (
+  <nav class="sg-trail" aria-label="Breadcrumb">
+    <a href="/docs/">Docs</a><span aria-hidden="true">/</span><span>{group.label}</span>
+  </nav>
+)}
+<Default />
+<p class="sg-lede">{entry.data.description}</p>
+<a class="sg-md sg-md--title print:hidden" href={href} type="text/markdown" download data-pagefind-ignore>
+  <span class="sr-only">Download this page as </span>Markdown
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v11M3.5 8.5 8 13l4.5-4.5" /></svg>
+</a>

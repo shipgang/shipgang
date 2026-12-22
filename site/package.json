@@ -1,0 +1,48 @@
+{
+  "name": "shipgang-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "wrangler dev",
+    "check": "astro check && npm test",
+    "test": "node --test \"test/*.spec.ts\"",
+    "check:private": "node scripts/check-private.mjs",
+    "check:seo": "node scripts/check-seo.mjs",
+    "check:edge": "node scripts/check-edge.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:layout": "node scripts/check-layout.mjs",
+    "check:a11y": "node scripts/check-a11y.mjs",
+    "check:live": "node scripts/check-live.mjs",
+    "check:lighthouse": "node scripts/check-lighthouse.mjs",
+    "verify": "npm run build && npm run check && npm run check:seo && npm run check:private && npm run check:edge && npm run check:links && npm run check:layout && npm run check:a11y && npm run check:lighthouse",
+    "captures": "node captures/harness/run.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.14.1",
+    "chrome-launcher": "1.2.3",
+    "fontace": "0.4.1",
+    "html-validate": "10.17.1",
+    "lighthouse": "13.9.1",
+    "playwright-core": "1.66.1",
+    "starlight-links-validator": "0.27.2",
+    "starlight-llms-txt": "0.12.0",
+    "typescript": "6.0.3",
+    "wrangler": "4.176.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261217.1": true,
+    "fsevents@2.3.3": true
+  }
+}

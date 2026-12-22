@@ -1,0 +1,26 @@
+[38;2;168;168;168m[48;2;50;50;50m❯ [38;2;255;255;255mHand out the checkout fixes: OpenCode fixes the expiry month check, Grok rewords the declined-card message,[39m 
+  [38;2;255;255;255mCodex adds payment retries, agy writes the changelog.[39m                                                       
+
+[38;2;255;255;255m[49m●[39m I'll start one session per fix in /work/checkout.                                                           
+
+  [38;2;168;168;168mCalled plugin:shipgang:shipgang [1m4[0m[38;2;168;168;168m[49m times[39m          
+
+[38;2;255;255;255m●[39m Sessions are up. Briefing each agent with its fix.
+
+  [38;2;168;168;168mCalled plugin:shipgang:shipgang [1m4[0m[38;2;168;168;168m[49m times[39m           
+
+[38;2;255;255;255m●[39m Four sessions are working in /work/checkout:  
+  - OpenCode wants permission to run the card form tests.
+  - Grok is asking which tone to use.
+  - Codex is running the payment client tests.
+  - agy added the 1.4.1 changelog entry.
+                                              
+  Answer the two waiting agents in /shipgang.
+                                                                                                       
+[38;2;168;168;168m✻[39m [38;2;168;168;168mBaked for 7s · done 2:50 PM[39m                                                                           
+/shipgang[38;2;255;193;7m  opencode needs input  ·  grok needs input  ·  codex running[39m                                    [38;2;168;168;168m[-]
+
+[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7m [0m[39m[49m                                                              
+[38;2;136;136;136m──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;2;168;168;168m⏸ manual mode on · ? for shortcuts · ← for agents[39m 

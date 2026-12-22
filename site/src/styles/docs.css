@@ -1,0 +1,823 @@
+/* Starlight theme for the docs: the night port, dark only. Colours and type come from tokens.css; the few hexes
+   below are shades of those tokens that only the docs use. Starlight keeps its own CSS in cascade layers, so these
+   unlayered rules win without raising specificity. */
+@import "./shared.css";
+
+:root,
+::backdrop {
+  --sl-font: var(--sg-font);
+  --sl-font-mono: var(--sg-mono);
+
+  /* Starlight's scale: "white" is the strongest text, "black" the page ground. */
+  --sl-color-white: var(--sg-ink);
+  --sl-color-gray-1: #edf1e8;
+  --sl-color-gray-2: var(--sg-prose);
+  --sl-color-gray-3: #adbfbe;
+  --sl-color-gray-4: #7d9b9a;
+  --sl-color-gray-5: #2b4144;
+  --sl-color-gray-6: var(--sg-raised);
+  --sl-color-black: var(--sg-ground);
+  --sl-color-accent-low: #241f1b;
+  --sl-color-accent: var(--sg-action);
+  --sl-color-accent-high: var(--sg-pen);
+  --sl-color-text-invert: var(--sg-on-action);
+  --sl-color-bg-nav: color-mix(in srgb, var(--sg-ground) 97%, transparent);
+  --sl-color-bg-sidebar: var(--sg-ground);
+  --sl-color-hairline: var(--sg-rule);
+  --sl-color-hairline-light: #2b4144;
+  --sl-color-hairline-shade: var(--sg-rule);
+}
+
+:root {
+  --sl-nav-height: 4rem;
+  --sl-nav-pad-x: 5.5vw;
+  --sl-menu-button-size: 2.75rem;
+  /* The contents list sits in the flow above the article, so nothing is pinned under the masthead. */
+  --sl-mobile-toc-height: 0rem;
+  --sl-sidebar-width: 14.375rem;
+  --sl-content-width: 48.4375rem;
+  --sg-toc-width: 12.1875rem;
+  --sg-docs-gap: clamp(2.25rem, 4vw, 4.6875rem);
+  --sg-docs-width: 89%;
+  --sg-docs-link: #9db3b2;
+  --sg-docs-current: #ffae75;
+}
+
+@media (min-width: 50rem) {
+  :root {
+    --sl-nav-height: 4.75rem;
+    --sg-docs-width: min(92%, 90.625rem);
+  }
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The same focus ring as the landing page. */
+:focus-visible {
+  outline: 3px solid var(--sl-color-text-accent);
+  outline-offset: 2px;
+}
+
+.sl-skip-link:focus {
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+/* Frame: a sticky masthead, the strip, then navigation and article in one centred column. */
+.sg-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.sg-frame > .header {
+  position: sticky;
+  top: 0;
+  z-index: var(--sl-z-index-navbar);
+  height: var(--sl-nav-height);
+  background: var(--sl-color-bg-nav);
+  border-block-end: 1px solid var(--sg-rule);
+}
+
+.sg-frame__body {
+  flex: 1 0 auto;
+  inline-size: var(--sg-docs-width);
+  margin: 1.5rem auto 0;
+}
+
+@media (min-width: 50rem) {
+  .sg-frame__body {
+    display: grid;
+    grid-template-columns: var(--sl-sidebar-width) minmax(0, 1fr);
+    column-gap: var(--sg-docs-gap);
+    align-items: start;
+    margin-block-start: 2.75rem;
+  }
+}
+
+/* Masthead */
+.sg-mast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  block-size: 100%;
+  margin-inline: var(--sl-nav-pad-x) calc(var(--sl-nav-pad-x) + var(--sl-menu-button-size) + 0.5rem);
+}
+
+@media (min-width: 50rem) {
+  .sg-mast {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    inline-size: var(--sg-docs-width);
+    margin-inline: auto;
+  }
+}
+
+.sg-mast__id {
+  display: flex;
+  align-items: center;
+  gap: 0.5625rem;
+  min-inline-size: 0;
+  color: #e0e7df;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sg-mast__id a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sg-mast__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--sg-ink);
+  font-family: var(--sg-display);
+  font-size: 1.1875rem;
+  font-weight: 680;
+  letter-spacing: var(--sg-display-tracking);
+}
+
+.sg-mast__brand .sg-mark {
+  inline-size: 1.75rem;
+  block-size: auto;
+  color: var(--sg-action);
+}
+
+.sg-mast__sep {
+  color: #587171;
+}
+
+.sg-mast__docs:hover,
+.sg-mast__brand:hover {
+  color: var(--sg-glow);
+}
+
+@media (min-width: 50rem) {
+  .sg-mast__id { gap: 0.875rem; font-size: 1.0625rem; }
+  .sg-mast__brand { font-size: 1.4375rem; }
+  .sg-mast__brand .sg-mark { inline-size: 2.25rem; }
+}
+
+.sg-mast__search {
+  display: flex;
+  justify-content: center;
+}
+
+.sg-mast__search button[data-open-modal] {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid #2b4144;
+  border-radius: 8px;
+  background: var(--sg-raised);
+  color: #adc4c0;
+  font-size: 0.875rem;
+}
+
+@media (min-width: 50rem) {
+  .sg-mast__search button[data-open-modal] {
+    inline-size: min(32vw, 25.625rem);
+    max-inline-size: none;
+    block-size: 2.625rem;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding-inline: 0.75rem;
+  }
+}
+
+.sg-mast__search button[data-open-modal]:hover {
+  border-color: #769191;
+  color: var(--sg-ink);
+}
+
+/* The page as Markdown: in the masthead from 50rem, under the title below that. */
+.sg-md {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  color: #e0e7df;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.sg-md svg {
+  color: var(--sg-glow);
+}
+
+.sg-md:hover {
+  color: var(--sg-glow);
+}
+
+.sg-mast__md {
+  display: none;
+  justify-self: end;
+}
+
+@media (min-width: 50rem) {
+  .sg-mast__md { display: inline-flex; }
+  .sl-container > .sg-md--title { display: none; }
+}
+
+.sl-container > .sg-md--title {
+  margin-block-start: 0.25rem;
+  color: var(--sg-docs-current);
+}
+
+/* Menu button and the drawer it opens on phones. */
+.sl-menu-button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0.6875rem;
+  background: transparent;
+  color: var(--sg-ink);
+  box-shadow: none;
+}
+
+.sl-menu-button:has(~ :popover-open) {
+  border-color: #2b4144;
+  background: var(--sg-raised);
+}
+
+.sidebar-pane {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: var(--sg-ground);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #284144 transparent;
+}
+
+@media (max-width: 49.99rem) {
+  .sidebar-pane {
+    position: fixed;
+    inset: var(--sl-nav-height) 0 0 auto;
+    z-index: var(--sl-z-index-menu);
+    inline-size: min(87vw, 21.25rem);
+    block-size: auto;
+    max-block-size: none;
+    border-inline-start: 1px solid var(--sg-rule-strong);
+  }
+
+  .sidebar-pane::backdrop {
+    background: rgb(1 11 16 / 0.74);
+  }
+
+  .sidebar-content {
+    padding: 1.125rem 1rem 2.5rem;
+  }
+}
+
+@media (min-width: 50rem) {
+  /* Without scripts the pane keeps its popover attribute; show it as a column anyway. */
+  .sidebar-pane {
+    display: block;
+    position: sticky;
+    inset: auto;
+    top: calc(var(--sl-nav-height) + 1.5rem);
+    inline-size: auto;
+    block-size: auto;
+    max-block-size: calc(100dvh - var(--sl-nav-height) - 3rem);
+  }
+
+  .sidebar-content {
+    padding: 0 0.875rem 2rem 0;
+  }
+
+  /* Sticky parts need a parent as tall as the article to travel in. */
+  .sg-frame__body > .sidebar {
+    align-self: stretch;
+  }
+}
+
+.sidebar-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sidebar-content .top-level > li + li {
+  margin-block-start: 1.5rem;
+}
+
+.sidebar-content summary {
+  padding: 0 0.625rem 0.5rem;
+}
+
+.sidebar-content .group-label .large {
+  color: #f0f3ea;
+  font-size: 0.9375rem;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-content .caret {
+  color: var(--sl-color-gray-4);
+}
+
+.sidebar-content ul ul,
+.sidebar-content ul ul li {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sidebar-content a {
+  padding: 0.4375rem 0.625rem;
+  border-radius: 6px;
+  color: var(--sl-color-gray-3);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.sidebar-content a:hover {
+  background: #12272a;
+  color: #fff;
+}
+
+.sidebar-content a[aria-current="page"] {
+  background: color-mix(in srgb, #ff9440 9%, transparent);
+  color: var(--sg-docs-current);
+  font-weight: 630;
+}
+
+@media (max-width: 49.99rem) {
+  .sidebar-content a {
+    padding-block: 0.625rem;
+    font-size: 1rem;
+  }
+}
+
+/* Article and contents list */
+.sg-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 72rem) {
+  .sg-columns {
+    grid-template-columns: minmax(0, var(--sl-content-width)) var(--sg-toc-width);
+    column-gap: var(--sg-docs-gap);
+    align-items: start;
+  }
+
+  .sg-columns > .right-sidebar-container { grid-column: 2; grid-row: 1; align-self: stretch; }
+  .sg-columns > .main-pane { grid-column: 1; grid-row: 1; }
+
+  .right-sidebar {
+    position: sticky;
+    top: calc(var(--sl-nav-height) + 1.5rem);
+    max-block-size: calc(100dvh - var(--sl-nav-height) - 3rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #284144 transparent;
+  }
+}
+
+.right-sidebar-panel {
+  padding: 0;
+}
+
+.right-sidebar-panel .sl-container {
+  inline-size: auto;
+  max-inline-size: none;
+}
+
+.right-sidebar-panel h2 {
+  margin: 0 0 0.5rem;
+  color: var(--sg-ink);
+  font-size: 0.9375rem;
+  font-weight: 620;
+}
+
+.right-sidebar-panel a {
+  padding-block: 0.4375rem;
+  padding-inline: calc(0.875rem * var(--depth, 0)) 0;
+  color: var(--sg-docs-link);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.right-sidebar-panel a:hover,
+.right-sidebar-panel a[aria-current="true"] {
+  color: #ffac73;
+}
+
+/* Below 72rem: "On this page" opens in place above the title. */
+mobile-starlight-toc nav {
+  position: static;
+  border: 0;
+  background: none;
+}
+
+mobile-starlight-toc summary {
+  block-size: auto;
+  padding: 0;
+  border: 0;
+  font-size: 0.875rem;
+}
+
+mobile-starlight-toc .toggle {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #b9cecb;
+}
+
+mobile-starlight-toc details[open] .toggle,
+mobile-starlight-toc details .toggle:hover {
+  color: var(--sg-ink);
+}
+
+mobile-starlight-toc .display-current {
+  display: none;
+}
+
+mobile-starlight-toc .dropdown {
+  max-block-size: none;
+  margin: 0 0 1rem;
+  border: 0;
+  border-inline-start: 1px solid var(--sg-rule-strong);
+  background: none;
+  box-shadow: none;
+}
+
+mobile-starlight-toc .dropdown a {
+  border: 0;
+  color: var(--sg-docs-link);
+  font-size: 0.9375rem;
+}
+
+mobile-starlight-toc .dropdown a[aria-current="true"] {
+  color: #ffac73;
+}
+
+/* Article */
+.main-frame main {
+  padding: 0 0 3rem;
+}
+
+.content-panel {
+  padding: 0;
+}
+
+.content-panel + .content-panel {
+  border-block-start: 0;
+  padding-block-start: 1.5rem;
+}
+
+.content-panel .sl-container {
+  max-inline-size: none;
+  margin-inline: 0;
+}
+
+.sg-trail {
+  display: none;
+}
+
+@media (min-width: 72rem) {
+  .sg-trail {
+    display: flex;
+    gap: 0.625rem;
+    color: var(--sg-docs-current);
+    font-size: 0.875rem;
+  }
+
+  .sg-trail a { color: #b7cac8; text-decoration: none; }
+  .sg-trail a:hover { color: var(--sg-ink); }
+  .sg-trail > span[aria-hidden] { color: #6f8e8d; }
+  .sl-container > .sg-trail + h1 { margin-block-start: 0.8125rem; }
+}
+
+h1#_top {
+  color: var(--sg-ink);
+  font-family: var(--sg-display);
+  font-size: clamp(2.1875rem, 3.4vw, 3.25rem);
+  font-weight: var(--sg-display-weight);
+  line-height: 1.1;
+  letter-spacing: var(--sg-display-tracking);
+  text-wrap: balance;
+}
+
+.sl-container > .sg-lede {
+  max-inline-size: 63ch;
+  margin-block-start: 0.75rem;
+  color: #a6baba;
+  font-size: 1.0625rem;
+  line-height: 1.54;
+  text-wrap: balance;
+}
+
+@media (min-width: 50rem) {
+  .sl-container > .sg-lede { font-size: 1.125rem; }
+}
+
+.sl-markdown-content {
+  color: var(--sg-prose);
+  font-size: 1rem;
+  line-height: 1.68;
+}
+
+@media (min-width: 58.8125rem) {
+  .sl-markdown-content { font-size: 1.03125rem; }
+}
+
+.sl-markdown-content :is(h2, h3, h4):not(:where(.not-content *)) {
+  color: var(--sg-ink);
+  font-family: var(--sg-display);
+  font-weight: var(--sg-display-weight);
+  letter-spacing: -0.032em;
+  line-height: 1.15;
+}
+
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  margin-block-start: 1.45em;
+  font-size: 1.6875rem;
+}
+
+@media (min-width: 58.8125rem) {
+  .sl-markdown-content h2:not(:where(.not-content *)) { font-size: 1.9375rem; }
+}
+
+.sl-markdown-content h3:not(:where(.not-content *)) {
+  margin-block-start: 1.45em;
+  font-size: 1.1875rem;
+  letter-spacing: -0.022em;
+}
+
+@media (min-width: 50rem) {
+  .sl-markdown-content h3:not(:where(.not-content *)) { font-size: 1.3125rem; }
+}
+
+.sl-markdown-content :is(h2, h3, h4) + :not(:where(.not-content *)) {
+  margin-block-start: 1rem;
+}
+
+.sl-markdown-content strong:not(:where(.not-content *)) {
+  color: #f2f2e9;
+  font-weight: 630;
+}
+
+.sl-markdown-content a:not(:where(.not-content *, .sl-anchor-link)) {
+  color: var(--sg-pen);
+  text-decoration: underline;
+  text-decoration-color: #aa6642;
+  text-underline-offset: 0.16em;
+}
+
+.sl-markdown-content a:not(:where(.not-content *, .sl-anchor-link)):hover {
+  color: #ffd4b5;
+  text-decoration-color: currentColor;
+}
+
+.sl-markdown-content :is(ul, ol):not(:where(.not-content *)) {
+  padding-inline-start: 1.35em;
+}
+
+.sl-markdown-content li:not(:where(.not-content *)) {
+  margin-block: 0.75em;
+}
+
+.sl-markdown-content li:not(:where(.not-content *))::marker {
+  color: #ff974d;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  padding: 0.125rem 0.3125rem;
+  border-radius: 4px;
+  background: var(--sg-raised-2);
+  color: #99e2cd;
+  font-family: var(--sg-mono);
+  font-size: 0.87em;
+}
+
+/* A short code label moves to the next line whole instead of breaking at a hyphen; a long one still wraps inside. */
+.sl-markdown-content :not(pre, a) > code:not(:where(.not-content *)) {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: break-word;
+}
+
+/* Asides: a lamp-lit note. Danger keeps Starlight's red. */
+.starlight-aside:is(.starlight-aside--note, .starlight-aside--tip, .starlight-aside--caution) {
+  --sl-color-asides-text-accent: #ffac67;
+  --sl-color-asides-border: var(--sg-glow);
+  background: #241f1b;
+}
+
+.starlight-aside {
+  margin-block: 1.875rem;
+  padding: 1.25rem 1.625rem;
+  border-inline-start-width: 3px;
+  border-radius: 0 9px 9px 0;
+  color: #efddcc;
+}
+
+.starlight-aside__title {
+  gap: 0.5625rem;
+  font-size: 1.0625rem;
+  font-weight: 610;
+  letter-spacing: -0.02em;
+}
+
+.starlight-aside__content p {
+  margin-block-start: 0.5rem;
+  font-size: 1rem;
+}
+
+@media (max-width: 44.99rem) {
+  .starlight-aside { padding: 0.9375rem 1.125rem; margin-block: 1.375rem; }
+}
+
+/* Tables: tighter lines than prose, a lit header row, and a shadow on the side that has more to scroll to. */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  background:
+    linear-gradient(to right, var(--sl-color-bg) 40%, transparent) local left / 2.5rem 100% no-repeat,
+    linear-gradient(to left, var(--sl-color-bg) 40%, transparent) local right / 2.5rem 100% no-repeat,
+    linear-gradient(to right, color-mix(in srgb, var(--sl-color-white) 22%, transparent), transparent) scroll left / 0.75rem 100% no-repeat,
+    linear-gradient(to left, color-mix(in srgb, var(--sl-color-white) 22%, transparent), transparent) scroll right / 0.75rem 100% no-repeat;
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  padding: 0.9375rem 0.875rem;
+  border-block-end: 1px solid #263437;
+  vertical-align: top;
+}
+
+.sl-markdown-content thead th:not(:where(.not-content *)) {
+  background: #142327;
+  color: #edf1e8;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.sl-markdown-content td:first-child:not(:where(.not-content *)) {
+  color: #edf2e9;
+  font-weight: 550;
+}
+
+.sl-markdown-content :is(th, td):not(:first-child, :where(.not-content *)) {
+  min-inline-size: 8.5rem;
+}
+
+@media (max-width: 71.99rem) {
+  .sl-markdown-content :is(th, td):not(:where(.not-content *)) { padding: 0.6875rem 0.5625rem; }
+}
+
+/* Below 45rem a labelled table stops scrolling: each row is a block, its first cell the title, then "Label: value". */
+@media (width < 45rem) {
+  .sl-markdown-content table:has(td[data-label]):not(:where(.not-content *)) {
+    overflow: visible;
+    background: none;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) :is(tbody, tr, td):not(:where(.not-content *)) {
+    display: block;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) thead:not(:where(.not-content *)) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) tr:not(:where(.not-content *)) {
+    padding-block-end: 0.875rem;
+    border-block-end: 1px solid #263437;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) td:not(:where(.not-content *)) {
+    min-inline-size: 0;
+    padding: 0.1875rem 0;
+    border: 0;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) td:first-child:not(:where(.not-content *)) {
+    padding: 0.875rem 0 0.375rem;
+    color: #f7f7ea;
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  .sl-markdown-content table:has(td[data-label]) td:not(:first-child)::before {
+    content: attr(data-label) ": ";
+    content: attr(data-label) ": " / "";
+    color: #90aaa8;
+    font-weight: 550;
+  }
+}
+
+/* Code blocks: the frame comes from Expressive Code (astro.config.ts); this keeps the spacing. */
+.sl-markdown-content .expressive-code {
+  margin-block: 1.5rem;
+}
+
+/* "Copied!" after a code copy: a deeper green than the default, well clear of the contrast floor. */
+.sl-markdown-content .expressive-code .copy .feedback {
+  --tooltip-bg: #0f5c3f;
+  color: #fff;
+}
+
+/* Captured terminal frames: the site's terminal colours, a hairline border, and room around the grid. */
+.sg-terminal {
+  --sg-term-border: 1px solid var(--sg-terminal-border, #41605e);
+  --sg-term-radius: var(--sg-terminal-radius, 12px);
+  --sg-term-pad: 1.25rem;
+  --sg-term-max-font: 16px;
+  --sg-term-line: 1.32;
+}
+
+.sl-markdown-content .sg-terminal {
+  margin-block: 1.625rem;
+}
+
+.sg-terminal__caption {
+  margin-block-start: 0.6875rem;
+  color: #9fb4b3;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 44.99rem) {
+  .sg-terminal { --sg-term-pad: 0.625rem; }
+  .sg-terminal__caption { font-size: 0.8125rem; }
+}
+
+/* The link icon beside a heading: a 24 px target at every heading size, with the icon left where it was. */
+.sl-markdown-content .sl-anchor-link {
+  --sg-anchor-pad: max(0px, (1.5rem - var(--sl-anchor-icon-size)) / 2);
+  padding: var(--sg-anchor-pad);
+  margin-block: calc(-1 * var(--sg-anchor-pad));
+  margin-inline: calc(-1 * var(--sl-anchor-icon-size) - var(--sg-anchor-pad)) calc(-1 * var(--sg-anchor-pad));
+}
+
+/* Previous and next */
+.pagination-links {
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-block-start: 3rem;
+}
+
+.pagination-links > a {
+  display: block;
+  padding: 1rem 1.25rem;
+  border: 1px solid #304347;
+  border-radius: 8px;
+  box-shadow: none;
+  color: #ffac72;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.pagination-links > a:hover {
+  border-color: #769191;
+}
+
+.pagination-links > a > svg,
+.pagination-links br {
+  display: none;
+}
+
+.pagination-links .link-title {
+  display: block;
+  margin-block-start: 0.375rem;
+  color: var(--sg-ink);
+  font-size: 1rem;
+}
+
+.pagination-links > a[rel="next"] {
+  grid-column: 2;
+  text-align: end;
+}
+
+@media (max-width: 44.99rem) {
+  .pagination-links { grid-template-columns: 1fr; }
+  .pagination-links > a[rel="next"] { grid-column: 1; }
+}
+
+/* Inside the docs column the footer follows the column, not the page width. */
+.sg-footer {
+  inline-size: auto;
+  margin: 2rem 0 0;
+  padding: 1.5rem 0 0;
+  border-block-start: 1px solid var(--sg-rule);
+  font-size: var(--sl-text-sm);
+}

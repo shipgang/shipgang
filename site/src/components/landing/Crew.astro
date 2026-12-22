@@ -1,0 +1,52 @@
+---
+// Six dockworkers, one per agent. The pose is the agent's state at the point of the replay where two requests wait;
+// Pi and Muse Code are not in the replay, so they are off duty. Radio buttons keep it working without scripts.
+import type { ImageMetadata } from "astro";
+
+const sprites = import.meta.glob<{ default: ImageMetadata }>("../../assets/crew/*.png", { eager: true });
+const sprite = (key: string) => sprites[`../../assets/crew/${key}.png`]!.default;
+
+const crew = [
+  { key: "codex", name: "Codex", state: "Running", access: "Full access", text: "Codex can write outside the project, run commands and use the network without asking. For a review, choose read-only instead." },
+  { key: "grok", name: "Grok", state: "Question", access: "Workspace sandbox", text: "Grok can write inside the project, run commands and use the network. It checks actions and may ask before proceeding." },
+  { key: "opencode", name: "OpenCode", state: "Permission", access: "Your policy", text: "OpenCode uses your settings for edits, commands and permission requests. ShipGang adds no sandbox." },
+  { key: "agy", name: "Antigravity", state: "Done", access: "Full access", text: "Antigravity can write outside the project, run commands and use the network without asking. Its default profile skips permission prompts." },
+  { key: "pi", name: "Pi", state: "Off duty", access: "No added sandbox", text: "Pi can edit files and run commands without asking. ShipGang sets no project or network limits. Check your Pi settings before launch." },
+  { key: "muse", name: "Muse Code", state: "Off duty", access: "Full access", text: "Muse Code starts without a sandbox. It can write outside the project, run commands and use the network without asking." },
+];
+---
+<section id="agents" class="lp-layout lp-crew" aria-labelledby="agents-title">
+  <div class="lp-hgroup">
+    <h2 id="agents-title">Meet the crew.</h2>
+    <p>Four agents on the checkout fixes, two off duty.<br />Pick a worker to check their default access.</p>
+  </div>
+  <div class="lp-quay" role="radiogroup" aria-label="Agents at the two-ask point in the replay">
+    {crew.map((agent, i) => (
+      <label class="lp-hand" style={`--paint:var(--sg-${agent.key});--i:${i};--j:${i % 3}`}>
+        <input class="lp-sr" type="radio" name="crew" value={agent.key} checked={i === 0} aria-describedby={`crew-${agent.key}`} />
+        <span class="lp-pose"><img src={sprite(agent.key).src} width="38" height="46" alt="" /></span>
+        <span class="lp-freight"><b>{agent.name}</b><span>{agent.state}</span></span>
+      </label>
+    ))}
+    {crew.map(agent => (
+      <article class="lp-bio" id={`crew-${agent.key}`}>
+        <h3><span style={`background:var(--sg-${agent.key})`}></span>{agent.name} <i aria-hidden="true">/</i> {agent.access}</h3>
+        <p>{agent.text}</p>
+      </article>
+    ))}
+    <aside class="lp-warning">
+      <h3><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 19 18H1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 7V12M10 14V16" stroke="currentColor" stroke-width="2"/></svg> Full access by default</h3>
+      <p>Antigravity, Muse Code and Codex can act without asking. Agents use your accounts and can incur charges.</p>
+      <a href="/docs/access/">Compare permissions <span aria-hidden="true">↗</span></a>
+    </aside>
+  </div>
+</section>
+
+<script>
+  // On a phone the note can open below the screen; bring it into view.
+  for (const input of document.querySelectorAll<HTMLInputElement>(".lp-quay input")) {
+    input.addEventListener("change", () => {
+      document.getElementById("crew-" + input.value)?.scrollIntoView({ block: "nearest" });
+    });
+  }
+</script>

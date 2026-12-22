@@ -1,0 +1,96 @@
+/* Pieces of the shell that appear on every page, docs included. */
+
+.sg-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sg-ink);
+  font-family: var(--sg-display);
+  font-size: 24px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+
+.sg-mark {
+  flex: none;
+  block-size: auto;
+  color: var(--sg-glow);
+}
+
+.sg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-block-size: 120px;
+  font-family: var(--sg-font);
+}
+
+.sg-footer p,
+.sg-footer nav {
+  margin: 0;
+  color: var(--sg-ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sg-footer nav {
+  display: flex;
+  gap: 24px;
+}
+
+.sg-footer nav a {
+  padding-block: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sg-footer nav a:hover {
+  color: #fff;
+}
+
+.sg-install {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  /* Wrap instead of scrolling sideways, so there is no scroll region to reach by keyboard. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--sg-term);
+  color: var(--sg-ink);
+  border: 1px solid var(--sg-rule-strong);
+  border-radius: var(--sg-radius);
+  font-family: var(--sg-mono);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  text-align: start;
+}
+
+.sg-install-soon {
+  margin: 0;
+}
+
+@media (max-width: 990px) {
+  .sg-footer {
+    flex-wrap: wrap;
+    min-block-size: 0;
+    padding-block: 24px 38px;
+  }
+
+  .sg-footer p {
+    order: 3;
+    inline-size: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .sg-brand {
+    gap: 7px;
+    font-size: 20px;
+  }
+
+  .sg-mark {
+    inline-size: 31px;
+  }
+}

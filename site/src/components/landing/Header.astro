@@ -1,0 +1,20 @@
+---
+import { isPublic, release } from "../../release.ts";
+import Mark from "../Mark.astro";
+
+interface Props {
+  /** False on pages other than the home page: section links then lead back to it. */
+  home?: boolean;
+}
+const { home = true } = Astro.props;
+const section = (id: string) => (home ? "#" : "/#") + id;
+---
+<header class="lp-top">
+  <a class="sg-brand" href="/" aria-current={home ? "page" : undefined}><Mark />ShipGang</a>
+  <nav class="lp-nav" aria-label="Main">
+    <a href={section("agents")}>Agents</a>
+    <a class="lp-nav-wide" href={section("permission")}>Permissions</a>
+    <a class="lp-nav-wide" href={section("release")}>{isPublic(release) ? "Install" : "Release"}</a>
+    <a class="lp-book" href="/docs/"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 5q-3-2-8-1v12q4-1 8 1 4-2 8-1V4q-5-1-8 1v12"/></svg>Docs</a>
+  </nav>
+</header>

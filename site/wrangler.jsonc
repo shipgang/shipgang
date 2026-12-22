@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Static assets only: no Worker script runs, so _headers and _redirects in dist apply to every response.
+  "name": "shipgang-site",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  // www is attached so it gets a certificate; a zone redirect rule sends it to the apex with a 301.
+  "routes": [
+    { "pattern": "shipgang.dev", "custom_domain": true },
+    { "pattern": "www.shipgang.dev", "custom_domain": true }
+  ],
+  // Off: those addresses carry the account's own subdomain, which would name the Cloudflare account.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "send_metrics": false
+}

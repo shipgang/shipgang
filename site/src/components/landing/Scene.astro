@@ -1,0 +1,33 @@
+---
+// A pixel scene behind a section: a still picture first, a live canvas over it once scripts have drawn one.
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  kind: "port" | "lighthouse";
+  /** True for the scene at the top of the page, which is its first large paint. */
+  first?: boolean;
+}
+const { kind, first = false } = Astro.props;
+
+// Rendered by brand/render-stills.mjs, one per layout step of the scene; landing.css shows each at its whole-number scale.
+const WIDTHS = [390, 550, 760, 768, 900, 1024, 1200, 1440, 1680, 1920, 2560];
+const files = import.meta.glob<{ default: ImageMetadata }>("../../assets/port/*.webp", { eager: true });
+const still = (width: number) => {
+  const file = files[`../../assets/port/${kind}-${width}.webp`];
+  if (!file) throw new Error(`No still for ${kind} at ${width}px. Run node brand/render-stills.mjs.`);
+  return file.default;
+};
+const widest = still(WIDTHS.at(-1)!);
+---
+<div class:list={["lp-scene", `lp-scene--${kind}`]}>
+  <picture class="lp-still">
+    {WIDTHS.slice(0, -1).map(width => <source media={`(max-width: ${width}px)`} srcset={still(width).src} width={still(width).width} height={still(width).height} />)}
+    <img src={widest.src} width={widest.width} height={widest.height} alt="" loading={first ? "eager" : "lazy"} fetchpriority={first ? "high" : undefined} decoding="async" />
+  </picture>
+  <canvas class="lp-canvas" data-scene={kind} aria-hidden="true"></canvas>
+</div>
+
+<script>
+  import { mountScenes } from "../../port/mount.ts";
+  mountScenes();
+</script>

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { loadAgents } from "../src/config.ts";
+import { inventory } from "../src/mcp/discovery.ts";
+
+test("inventory is passive, limited to built-ins, uses child PATH rules and matches the bundled MCP server", async t => {
+  const home = mkdtempSync(join(tmpdir(), "shipgang check "));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const marker = join(home, "unexpected");
+  const stub = (name: string) => writeFileSync(join(home, name), '#!/bin/sh\n/usr/bin/touch "' + marker + '"\n', { mode: 0o700 });
+  const local = join(home, "node_modules/.bin");
+  mkdirSync(local, { recursive: true });
+  stub("node_modules/.bin/grok");
+  stub("npx");
+  stub("agy");
+  chmodSync(join(home, "agy"), 0o600);
+  mkdirSync(join(home, "muse"));
+  symlinkSync(join(home, "npx"), join(home, "codex"));
+  stub("opencode");
+  const server = join(import.meta.dirname, "../dist/server.mjs");
+  const env = { HOME: home, SHIPGANG_CONFIG: join(home, "agents.json"), PATH: ["", ".", "relative", local, home, home].join(":") };
+  const check = () => JSON.parse(execFileSync(process.execPath, [server, "--check-agents"], { env, encoding: "utf8", timeout: 5000 }));
+  const first = check();
+  assert.deepEqual(first.checks.map((c: { status: string }) => c.status), ["found", "missing", "missing", "found",
+    process.versions.node.startsWith("22.18.") ? "node-version" : "npx-only", "missing"]);
+  const previous = process.env.SHIPGANG_CONFIG;
+  process.env.SHIPGANG_CONFIG = env.SHIPGANG_CONFIG;
+  const agents = loadAgents();
+  if (previous == null) delete process.env.SHIPGANG_CONFIG;
+  else process.env.SHIPGANG_CONFIG = previous;
+  const status = async (path: string) => (await inventory(agents, path)).checks[0].status;
+  chmodSync(join(home, "npx"), 0o777);
+  assert.equal(await status(home), "unknown");
+  chmodSync(join(home, "npx"), 0o700);
+  const unsafe = join(home, "writable");
+  mkdirSync(unsafe);
+  stub("writable/codex");
+  chmodSync(unsafe, 0o777);
+  assert.equal(await status(unsafe + ":" + home), "unknown");
+  const many = Array.from({ length: 129 }, (_, i) => join(home, String(i)));
+  assert.equal(await status([...many, home].join(":")), "unknown");
+  assert.equal((await inventory(agents, home, "22.18.0")).checks.find(c => c.agent === "pi")?.status, "node-version");
+  assert.equal((await inventory(agents, home, "22.19.0")).checks.find(c => c.agent === "pi")?.status, "npx-only");
+  chmodSync(join(home, "npx"), 0o600);
+  writeFileSync(env.SHIPGANG_CONFIG, JSON.stringify({ agents: {
+    opencode: { url: "ws://127.0.0.1:1/private" }, grok: { command: "/private", env: { KEY: "secret" } }, other: { command: "private" },
+  } }));
+  const expected = check();
+  assert.equal(expected.checks[0].status, "no-npx");
+  assert.equal(expected.checks[1].status, "custom");
+  assert.equal(expected.checks[3].status, "attached");
+  assert.doesNotMatch(JSON.stringify(expected), /secret|private|127\.0|other|shipgang check/);
+  const client = new Client({ name: "check", version: "1" });
+  t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env, stderr: "ignore" }));
+  const reply = await client.callTool({ name: "agent_check", arguments: {} });
+  assert.deepEqual(JSON.parse((reply.content as { text: string }[])[0].text), expected);
+  assert.equal(existsSync(marker), false);
+});

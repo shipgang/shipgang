@@ -1,0 +1,25 @@
+---
+import { isPublic, release } from "../../release.ts";
+import { site } from "../../site.ts";
+import Install from "../release/Install.astro";
+import Scene from "./Scene.astro";
+
+const book = `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 5q-3-2-8-1v12q4-1 8 1 4-2 8-1V4q-5-1-8 1v12"/></svg>`;
+---
+<section id="release" class="lp-release" aria-labelledby="release-title">
+  <Scene kind="lighthouse" />
+  {isPublic(release) ? (
+    <div class="lp-endcopy">
+      <h2 id="release-title">Bring the crew aboard.</h2>
+      <p>Version {site.version} is early. We’ve tested the agents mostly on macOS. In Claude Code:</p>
+      <Install />
+      <a class="lp-button" href="/docs/install/">Install guide <Fragment set:html={book} /></a>
+    </div>
+  ) : (
+    <div class="lp-endcopy">
+      <h2 id="release-title">Before we set sail.</h2>
+      <p>We’re preparing ShipGang for public release. <br />Version {site.version} is early. We’ve tested the agents mostly on macOS.</p>
+      <a class="lp-button" href="/docs/">Read the docs <Fragment set:html={book} /></a>
+    </div>
+  )}
+</section>

@@ -1,0 +1,104 @@
+/* Design tokens read by the landing page and by the Starlight theme. One scheme: a port at night. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Headings and product names: capitals and lowercase are easy to tell apart at 630. */
+@font-face {
+  font-family: "Chivo";
+  src: url("../fonts/chivo.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Arial resized to each face's metrics, so text does not move when the web font arrives. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Chivo Fallback";
+  src: local("Arial Bold"), local("Arial");
+  font-weight: 500 700;
+  size-adjust: 101.12%;
+  ascent-override: 92.96%;
+  descent-override: 24.72%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: dark;
+
+  --sg-sea: #050f12;
+  --sg-ground: #071316;
+  --sg-raised: #122326;
+  --sg-raised-2: #162628;
+  --sg-ink: #fcf9ed;
+  --sg-ink-soft: #b5c5c4;
+  --sg-prose: #cddbd8;
+  --sg-rule: #203235;
+  --sg-rule-strong: #365358;
+
+  /* Sodium lamps: links, the one action, and what needs a look. */
+  --sg-pen: #ffa970;
+  --sg-on-pen: #1a120c;
+  --sg-action: #ff833d;
+  --sg-on-action: #1a120c;
+  --sg-hi: #ff913e;
+  --sg-glow: #ff9753;
+  --sg-on-hi: #1a120c;
+  --sg-terminal-ground: #0d171a;
+  --sg-terminal-pane: #172628;
+  --sg-terminal-surface: #263639;
+  --sg-terminal-border: #41605e;
+  --sg-terminal-radius: 12px;
+  --sg-term: var(--sg-terminal-ground);
+
+  /* Container paint, one per agent. */
+  --sg-codex: #d75828;
+  --sg-grok: #246d98;
+  --sg-opencode: #218266;
+  --sg-agy: #b53f52;
+  --sg-pi: #ab6726;
+  --sg-muse: #505b99;
+
+  --sg-font: "Inter", "Inter Fallback", system-ui, Arial, sans-serif;
+  --sg-display: "Chivo", "Chivo Fallback", Arial, sans-serif;
+  --sg-display-weight: 630;
+  --sg-display-tracking: -0.034em;
+  --sg-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Glyph width of the capture frames' own font (0.602 em), rounded up; the frames size themselves by it. */
+  --sg-term-ch: 0.603;
+
+  --sg-page: 77.5rem;
+  --sg-gutter: clamp(1.25rem, 7vw, 6.25rem);
+  --sg-radius: 9px;
+}

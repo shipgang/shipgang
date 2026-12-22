@@ -1,0 +1,18 @@
+node_modules/
+*.log
+.DS_Store
+.e2e/
+.claude-plugin/types/
+
+# Website package build output and local tool state
+/site/dist/
+/site/.astro/
+/site/.wrangler/
+/site/.starlight-links-validator/
+/site/.lighthouse/
+/site/.private-terms
+
+# Local Claude tools and per-user state
+/.claude/
+__pycache__/
+*.py[cod]

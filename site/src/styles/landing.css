@@ -1,0 +1,971 @@
+/* The landing page and the 404: a pixel port at night. Layout numbers follow the approved drawing. */
+
+:root {
+  --lp-top: 88px;
+  /* Height of the port scene; scene.js computes the same number for the canvas. */
+  --lp-sky: clamp(880px, 71vw, 1300px);
+  /* Height of the lighthouse scene, by the same rule. */
+  --lp-shore: clamp(640px, 49vw, 870px);
+  /* Share of that scene, from the bottom, that text must leave clear: the lamp and all below it. */
+  --lp-shore-clear: 0.54;
+}
+
+.lp-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header */
+
+.lp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inline-size: min(86%, 1240px);
+  block-size: var(--lp-top);
+  margin-inline: auto;
+  position: relative;
+  z-index: 1;
+}
+
+.lp-nav {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.lp-nav > a {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: #e0e7e3;
+  transition: color 0.2s, background 0.2s;
+}
+
+.lp-nav > a:hover {
+  color: #fff;
+}
+
+.lp-nav > .lp-book {
+  gap: 9px;
+  min-block-size: 0;
+  padding: 10px 16px;
+  background: #ffffff0d;
+  border: 1px solid #ffffff44;
+  border-radius: var(--sg-radius);
+}
+
+.lp-nav > .lp-book:hover {
+  background: #ffffff20;
+}
+
+/* Scenes: a clipped layer behind the section. The picture sits at the centre at a whole-number scale; the canvas
+   replaces it once drawn. */
+
+.lp-scene {
+  position: absolute;
+  inset-inline: 0;
+  z-index: -1;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.lp-scene--port {
+  inset-block-start: calc(-1 * var(--lp-top));
+  block-size: var(--lp-sky);
+}
+
+.lp-scene--lighthouse {
+  inset-block-end: 0;
+  block-size: var(--lp-shore);
+}
+
+.lp-still {
+  display: block;
+}
+
+.lp-still img {
+  display: block;
+  position: relative;
+  inset-inline-start: 50%;
+  inline-size: 2562px;
+  max-inline-size: none;
+  block-size: auto;
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+
+@media (max-width: 1920px) {
+  .lp-still img {
+    inline-size: 1920px;
+  }
+}
+
+@media (max-width: 1680px) {
+  .lp-still img {
+    inline-size: 1680px;
+  }
+}
+
+@media (max-width: 1440px) {
+  .lp-still img {
+    inline-size: 1440px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .lp-still img {
+    inline-size: 1200px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .lp-still img {
+    inline-size: 1024px;
+  }
+}
+
+@media (max-width: 900px) {
+  .lp-still img {
+    inline-size: 900px;
+  }
+}
+
+@media (max-width: 768px) {
+  .lp-still img {
+    inline-size: 768px;
+  }
+}
+
+@media (max-width: 760px) {
+  .lp-still img {
+    inline-size: 760px;
+  }
+}
+
+@media (max-width: 550px) {
+  .lp-still img {
+    inline-size: 550px;
+  }
+}
+
+@media (max-width: 390px) {
+  .lp-still img {
+    inline-size: 390px;
+  }
+}
+
+.lp-canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  image-rendering: pixelated;
+  opacity: 0;
+}
+
+.lp-canvas.is-drawn {
+  opacity: 1;
+}
+
+/* First screen */
+
+.lp-hero {
+  display: flow-root;
+  position: relative;
+  isolation: isolate;
+  padding-block-end: 25px;
+}
+
+.lp-pitch {
+  position: absolute;
+  inset: calc(var(--lp-sky) * 0.123 - var(--lp-top)) 0 auto;
+  inline-size: min(86%, 1240px);
+  margin: auto;
+}
+
+.lp-pitch h1 {
+  font-size: clamp(46px, 5.26vw, 96px);
+  line-height: 1.015;
+}
+
+.lp-lede {
+  max-inline-size: 22em;
+  margin-block-start: 16px;
+  color: #d2e4de;
+  font-size: clamp(18px, 1.47vw, 25px);
+  line-height: 1.38;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  text-shadow: 0 1px 10px #061819;
+}
+
+.lp-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-block-start: 22px;
+}
+
+.lp-soon {
+  position: relative;
+  isolation: isolate;
+  color: #d2e4de;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 10px #061819;
+}
+
+/* A soft shade behind the line: crane lamps sit right under it and would wash the link out. */
+.lp-soon::before {
+  content: "";
+  position: absolute;
+  inset: -7px -12px;
+  z-index: -1;
+  background: #050f12bb;
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.lp-soon a,
+.lp-other a {
+  color: var(--sg-pen);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.lp-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 24px;
+  background: var(--sg-action);
+  color: var(--sg-on-action);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.21;
+  letter-spacing: -0.012em;
+  border-radius: var(--sg-radius);
+  box-shadow: inset 0 1px #ffbf89, 0 6px 24px #02121066;
+  transition: background 0.2s, transform 0.2s;
+}
+
+.lp-button:hover {
+  background: #ffaa67;
+  transform: translateY(-2px);
+}
+
+.lp-show {
+  position: relative;
+  isolation: isolate;
+  inline-size: min(72%, 1030px);
+  margin: calc(var(--lp-sky) * 0.586 - var(--lp-top)) auto 0;
+  scroll-margin-top: 7vh;
+}
+
+.lp-pair {
+  display: flex;
+  gap: 6px;
+  position: absolute;
+  inset-inline-start: 6%;
+  inset-block-end: calc(100% - 3px);
+  z-index: 2;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #031111e6);
+}
+
+.lp-pair img {
+  inline-size: 76px;
+  block-size: 92px;
+  image-rendering: pixelated;
+  transition: opacity 0.22s;
+}
+
+.lp-pair .is-away {
+  opacity: 0;
+}
+
+/* The window in the port: a glass frame around it, and a title bar with lit buttons. */
+.lp-show .sg-replay__window {
+  background:
+    linear-gradient(#ffffff59, #ffffff59) border-box top / 100% 1px no-repeat,
+    linear-gradient(var(--sg-terminal-ground), var(--sg-terminal-ground)) padding-box,
+    linear-gradient(160deg, #e8e3bb4d, #a5d8cf26 28%, #33515070 70%, #92dcca22) border-box;
+  border: 7px solid transparent;
+  border-radius: 21px;
+  outline-color: #fff3;
+}
+
+/* The inner edge warms up while agents wait. */
+.lp-show .sg-replay__window::after {
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sg-hi) calc(var(--sg-warm) * 60%), var(--sg-terminal-border));
+}
+
+.lp-show .sg-replay__chrome {
+  block-size: 44px;
+  background: linear-gradient(#283334, #1a282b);
+  border-block-end-color: #0009;
+}
+
+.lp-show .sg-replay__chrome span:nth-child(1) {
+  background: #ff6b5d;
+}
+
+.lp-show .sg-replay__chrome span:nth-child(2) {
+  background: #ffbd48;
+}
+
+.lp-show .sg-replay__chrome span:nth-child(3) {
+  background: #44c95e;
+}
+
+.lp-show .sg-replay__chrome b {
+  color: #e0ebe8;
+  font-size: 14px;
+}
+
+.lp-show .sg-replay__under {
+  line-height: 1.5;
+}
+
+.lp-show .sg-replay__toggle {
+  border-radius: 8px;
+}
+
+.lp-show:has(.is-paused) .lp-pair img {
+  transition: none;
+}
+
+@container sg-replay (max-width: 40rem) {
+  .lp-show .sg-replay__screen {
+    background: var(--sg-terminal-pane);
+  }
+}
+
+/* Sections */
+
+.lp-layout {
+  inline-size: min(86%, 1230px);
+  margin-inline: auto;
+}
+
+.lp-hgroup,
+.lp-endcopy {
+  text-align: center;
+}
+
+.lp-hgroup h2,
+.lp-endcopy :is(h1, h2) {
+  font-size: clamp(40px, 4.35vw, 68px);
+  line-height: 1.08;
+}
+
+.lp-hgroup p,
+.lp-endcopy p {
+  max-inline-size: 48ch;
+  margin: 15px auto 0;
+  color: var(--sg-ink-soft);
+  font-size: 19px;
+  line-height: 1.55;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* Crew: one grid holds the six workers, their six notes and the warning, so a note can sit under its own row on
+   small screens. Only the note of the checked worker shows. */
+
+.lp-crew {
+  margin-block-start: 115px;
+  scroll-margin-top: 60px;
+}
+
+.lp-quay {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: auto minmax(219px, auto);
+  column-gap: 6px;
+  padding-block-start: 52px;
+  isolation: isolate;
+}
+
+.lp-quay::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / -1;
+  margin-block-start: -52px;
+  background: radial-gradient(ellipse 63% 76% at 50% 100%, #143739, transparent);
+}
+
+.lp-hand {
+  display: block;
+  grid-row: 1;
+  grid-column: calc(var(--i) + 1);
+  min-inline-size: 0;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  cursor: pointer;
+}
+
+.lp-hand:has(:focus-visible) {
+  outline: 2px solid #ffc499;
+  outline-offset: 2px;
+}
+
+.lp-pose {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-block-size: 100cqi;
+  position: relative;
+  z-index: 1;
+}
+
+.lp-pose img {
+  display: block;
+  inline-size: 76px;
+  block-size: auto;
+  image-rendering: pixelated;
+  filter: saturate(0.9) brightness(0.96) drop-shadow(0 4px #020a0a);
+  transition: transform 0.3s;
+}
+
+/* The largest whole multiple of the 38 px sprite that fits the worker's column. */
+@supports (inline-size: round(down, 1px, 1px)) {
+  .lp-pose img {
+    inline-size: max(76px, round(down, 100cqi, 38px));
+  }
+}
+
+.lp-hand:hover .lp-pose img {
+  transform: translateY(-5px);
+}
+
+.lp-hand:is(:hover, :has(:checked)) .lp-pose img {
+  filter: drop-shadow(0 4px #020a0a);
+}
+
+.lp-hand:has(:checked) .lp-pose {
+  background: radial-gradient(closest-side at 50% 64%, color-mix(in srgb, var(--paint) 35%, transparent), transparent);
+}
+
+/* A shipping container in the agent's paint. The dark wash keeps white text readable on every colour. */
+.lp-freight {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  position: relative;
+  block-size: clamp(88px, 51cqi, 116px);
+  margin-block-start: -3px;
+  color: #fff;
+  background:
+    linear-gradient(180deg, #04111400 0%, #0411144b 15%, #0411145a 78%, #04111430),
+    repeating-linear-gradient(90deg, #03171d55 0 2px, #ffffff06 2px 8px, #fff2 8px 10px, transparent 10px 14px),
+    var(--paint);
+  border: 4px solid color-mix(in srgb, var(--paint) 84%, #11252b);
+  box-shadow:
+    inset 0 3px 3px #0006,
+    inset 0 -3px #fff2,
+    0 -3px color-mix(in srgb, var(--paint) 70%, #fff),
+    0 5px color-mix(in srgb, var(--paint) 50%, #061b1d);
+  text-shadow: 0 1px 4px #071a1dcc;
+}
+
+.lp-freight::before,
+.lp-freight::after {
+  content: "";
+  position: absolute;
+  inset: 2px 3px auto;
+  block-size: 3px;
+  border-inline: 7px solid #ffdd96;
+}
+
+.lp-freight::after {
+  inset: auto 3px 3px;
+}
+
+.lp-freight b {
+  font: 630 clamp(16px, 12.6cqi, 26px) / 1 var(--sg-display);
+  letter-spacing: -0.022em;
+}
+
+.lp-freight span {
+  font-size: clamp(12px, 8cqi, 15px);
+  font-weight: 570;
+}
+
+.lp-hand:has(:checked) .lp-freight {
+  background:
+    linear-gradient(180deg, #fff2 0%, #04111436 14%, #04111452 76%, transparent),
+    repeating-linear-gradient(90deg, #03171d55 0 2px, #ffffff06 2px 8px, #fff2 8px 10px, transparent 10px 14px),
+    var(--paint);
+  outline: 2px solid #ffdca1;
+  box-shadow:
+    inset 0 0 0 1px #fff7,
+    0 4px 26px color-mix(in srgb, var(--paint) 45%, transparent);
+}
+
+.lp-hand:has(:checked) .lp-freight b {
+  text-shadow: 0 1px 3px #151211de;
+}
+
+.lp-hand:has(:checked)::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -23px;
+  inset-inline-start: 50%;
+  border-inline: 11px solid transparent;
+  border-block-end: 11px solid var(--sg-glow);
+  transform: translateX(-50%);
+}
+
+.lp-bio {
+  display: none;
+  grid-area: 2 / 1 / 3 / 4;
+  margin: 42px 4.4% 0 6%;
+}
+
+.lp-quay:has([value="codex"]:checked) #crew-codex,
+.lp-quay:has([value="grok"]:checked) #crew-grok,
+.lp-quay:has([value="opencode"]:checked) #crew-opencode,
+.lp-quay:has([value="agy"]:checked) #crew-agy,
+.lp-quay:has([value="pi"]:checked) #crew-pi,
+.lp-quay:has([value="muse"]:checked) #crew-muse {
+  display: block;
+}
+
+/* Without :has() no note could be picked, so all six show. */
+@supports not selector(:has(*)) {
+  .lp-bio {
+    display: block;
+    grid-area: auto / 1 / auto / 4;
+  }
+}
+
+.lp-warning {
+  grid-area: 2 / 4 / 3 / 7;
+  margin: 42px 6% 0 12.5%;
+}
+
+:is(.lp-bio, .lp-warning) h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  font-weight: 570;
+  letter-spacing: -0.03em;
+}
+
+.lp-bio h3 span {
+  flex: none;
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+.lp-bio h3 i {
+  color: #63767a;
+  font-style: normal;
+  font-weight: 400;
+}
+
+:is(.lp-bio, .lp-warning) p {
+  max-inline-size: 52ch;
+  margin-block-start: 12px;
+  color: var(--sg-ink-soft);
+  font-size: 17px;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+}
+
+.lp-warning h3,
+.lp-warning a {
+  color: #ffab71;
+}
+
+.lp-warning a {
+  display: inline-block;
+  margin-block-start: 6px;
+  padding-block: 11px;
+  font-size: 15px;
+}
+
+.lp-warning a:hover {
+  text-decoration: underline;
+}
+
+.lp-warning a:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Permission review */
+
+.lp-review {
+  inline-size: min(96%, 1270px);
+  margin: 105px auto 60px;
+  scroll-margin-top: 60px;
+}
+
+.lp-review .lp-hgroup {
+  margin-block-end: 55px;
+}
+
+.lp-review .sg-perm {
+  padding-block: 8px 56px;
+}
+
+.lp-review .sg-perm__notes b {
+  margin-block-end: 4px;
+  font-size: 17px;
+}
+
+@container sg-perm (min-width: 44rem) and (max-width: 67.99rem) {
+  .lp-review .sg-perm__notes {
+    grid-template-columns: 1fr 1fr;
+    max-inline-size: 680px;
+    margin-inline: auto;
+  }
+
+  .lp-review .sg-perm__cap {
+    text-align: center;
+  }
+}
+
+/* Release, and the 404, under the lighthouse */
+
+.lp-release {
+  position: relative;
+  isolation: isolate;
+  min-block-size: var(--lp-shore);
+  /* The text stays above the lamp however long it runs; the scene keeps to the bottom. */
+  padding: clamp(60px, 6vw, 100px) 20px calc(var(--lp-shore) * var(--lp-shore-clear));
+  text-align: center;
+}
+
+.lp-endcopy p {
+  max-inline-size: 49ch;
+  color: #ccdddc;
+}
+
+.lp-endcopy .lp-button {
+  margin-block-start: 24px;
+}
+
+.lp-endcopy .sg-install {
+  max-inline-size: 34rem;
+  margin: 20px auto 0;
+}
+
+.lp-endcopy .lp-other {
+  font-size: 15px;
+}
+
+@media (min-width: 1100px) {
+  .lp-review {
+    margin-block-start: 104px;
+  }
+
+  .lp-review .lp-hgroup {
+    margin-block-end: 43px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .lp-show {
+    inline-size: 84%;
+  }
+
+  .lp-lede {
+    max-inline-size: 21em;
+    font-size: 18px;
+  }
+
+  .lp-layout {
+    inline-size: 93%;
+  }
+
+  .lp-bio {
+    margin-inline: 2% 1.5%;
+  }
+
+  .lp-warning {
+    margin-inline: 10.3% 2%;
+  }
+}
+
+/* Below this the two-column window would set its text under 12 px, so the pane stands alone in a narrower frame. */
+@media (max-width: 1004px) {
+  .lp-show {
+    max-inline-size: 520px;
+  }
+
+  .lp-pair img {
+    inline-size: 38px;
+    block-size: 46px;
+  }
+}
+
+@media (max-width: 990px) {
+  .lp-nav {
+    gap: 20px;
+  }
+
+  .lp-lede {
+    max-inline-size: 19em;
+    font-size: 17px;
+  }
+
+  .lp-layout {
+    max-inline-size: 692px;
+  }
+
+  /* Rows: three workers, their note, three workers, their note, the warning. */
+  .lp-quay {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: none;
+    column-gap: 5px;
+  }
+
+  .lp-quay::before {
+    display: none;
+  }
+
+  .lp-hand {
+    grid-column: calc(var(--j) + 1);
+    margin-block-end: 36px;
+  }
+
+  .lp-hand:nth-of-type(n + 4) {
+    grid-row: 3;
+  }
+
+  .lp-hand:has(:checked)::after {
+    inset-block-end: -22px;
+  }
+
+  .lp-bio {
+    grid-area: 2 / 1 / 3 / -1;
+    margin: 0 0 36px;
+    padding-inline: 8px;
+  }
+
+  .lp-bio:nth-of-type(n + 4) {
+    grid-row: 4;
+  }
+
+  .lp-bio h3 {
+    gap: 8px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.025em;
+  }
+
+  .lp-bio h3 span {
+    inline-size: 11px;
+    block-size: 11px;
+  }
+
+  .lp-bio h3 i {
+    color: #829490;
+  }
+
+  .lp-bio p {
+    margin-block-start: 10px;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .lp-warning {
+    grid-area: 5 / 1 / 6 / -1;
+    margin: 0;
+    padding: 24px 8px 0;
+    border-block-start: 1px solid #273a39;
+  }
+
+  .lp-review {
+    inline-size: 92%;
+    max-inline-size: 710px;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --lp-top: 70px;
+    --lp-sky: 810px;
+    --lp-shore: 546px;
+    --lp-shore-clear: 0.38;
+  }
+
+  .lp-top {
+    inline-size: 89%;
+  }
+
+  .lp-nav {
+    gap: 18px;
+    font-size: 14px;
+  }
+
+  .lp-nav > .lp-book {
+    padding: 7px 12px;
+  }
+
+  .lp-book svg,
+  .lp-nav > .lp-nav-wide {
+    display: none;
+  }
+
+  .lp-pitch {
+    inset-block-start: 28px;
+    inline-size: 89%;
+  }
+
+  .lp-pitch h1 {
+    font-size: min(9.85vw, 51px);
+  }
+
+  .lp-lede {
+    max-inline-size: 20em;
+    margin-block-start: 14px;
+    font-size: 16px;
+    line-height: 1.36;
+  }
+
+  .lp-act {
+    margin-block-start: 18px;
+  }
+
+  .lp-button {
+    padding: 13px 18px;
+    font-size: 15px;
+  }
+
+  .lp-show {
+    inline-size: 92%;
+    max-inline-size: 520px;
+    margin-block-start: 465px;
+  }
+
+  .lp-show .sg-replay__window {
+    border-width: 4px;
+    border-radius: 16px;
+  }
+
+  .lp-show .sg-replay__window::after {
+    border-radius: 12px;
+  }
+
+  .lp-show .sg-replay__chrome {
+    block-size: 38px;
+  }
+
+  .lp-show .sg-replay__under {
+    flex-direction: row;
+    align-items: center;
+    margin-block-start: 12px;
+    font-size: 12px;
+  }
+
+  .lp-show .sg-replay__toggle {
+    min-inline-size: 4rem;
+    padding-inline: 10px;
+  }
+
+  .lp-hgroup h2,
+  .lp-endcopy :is(h1, h2) {
+    font-size: clamp(34px, 9.7vw, 42px);
+  }
+
+  .lp-hgroup p,
+  .lp-endcopy p {
+    max-inline-size: 34ch;
+    font-size: 16px;
+  }
+
+  .lp-crew {
+    margin-block-start: 64px;
+  }
+
+  .lp-quay {
+    padding-block-start: 31px;
+  }
+
+  :is(.lp-bio, .lp-warning) h3 {
+    gap: 7px;
+    font-size: 18px;
+  }
+
+  :is(.lp-bio, .lp-warning) p {
+    font-size: 16px;
+  }
+
+  .lp-review {
+    margin: 72px auto 0;
+  }
+
+  .lp-review .lp-hgroup {
+    margin-block-end: 28px;
+  }
+
+  .lp-review .sg-perm__notes {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .lp-review .sg-perm__notes b {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .lp-review .sg-perm__cap {
+    text-align: start;
+  }
+
+  .lp-release {
+    padding: 62px 18px calc(var(--lp-shore) * var(--lp-shore-clear));
+  }
+
+  .lp-endcopy br {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .lp-pair {
+    inset-inline-start: 5%;
+    gap: 3px;
+  }
+
+  :is(.lp-bio, .lp-warning) h3 {
+    font-size: 16px;
+  }
+
+  .lp-freight b {
+    font-size: clamp(14px, 13.8cqi, 18px);
+  }
+}
+
+@media (max-width: 370px) {
+  .lp-lede {
+    font-size: 15px;
+  }
+
+  .lp-freight {
+    block-size: 74px;
+  }
+}
+
+@media (max-width: 360px) {
+  .lp-pitch h1 {
+    font-size: 9.3vw;
+  }
+
+  .lp-lede {
+    font-size: 14px;
+  }
+}
