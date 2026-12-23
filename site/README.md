@@ -25,7 +25,7 @@ Put names and other terms that must not ship in `.private-terms`, one per line, 
 
 ## Release state
 
-`src/release.ts` controls installation commands, calls to action, source links and the licence. Keep the state at `soon` until the repository is public. For `public`, supply the repository URL and SPDX licence identifier. Set `SHIPGANG_PUBLIC_REPOSITORY` to that exact URL when running the privacy check or `verify`.
+`src/release.ts` controls installation commands, calls to action, source links and the licence. The `public` state needs the repository URL and SPDX licence identifier; `soon` hides the install commands and source links. Set `SHIPGANG_PUBLIC_REPOSITORY` to that exact URL when running the privacy check or `verify`.
 
 Use `<Install />` (`src/components/release/Install.astro`) instead of writing commands by hand, and `isPublic()` from `src/release.ts` for anything that changes once the source is public. Any MDX component in a docs page other than `<Install />` and `<Terminal />` fails the build, because it would leak into the Markdown copy.
 

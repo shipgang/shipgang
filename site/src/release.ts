@@ -1,5 +1,5 @@
 // Every install command, source link and call to action reads this one value.
-// It stays "soon" until the source is published under a licence.
+// "soon" hides the install commands and source links.
 export type Release =
   | { readonly state: "soon" }
   | {
@@ -12,7 +12,7 @@ export type Release =
 
 export type PublicRelease = Extract<Release, { state: "public" }>;
 
-export const release: Release = { state: "soon" };
+export const release: Release = { state: "public", repository: "https://github.com/shipgang/shipgang", licence: "GPL-3.0-only" };
 
 export function isPublic(value: Release = release): value is PublicRelease {
   return value.state === "public";
