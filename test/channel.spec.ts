@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { LOCAL_APP, QUESTION_MS } from "../shared/channel.ts";
-import { questions, type Delivery } from "../src/channel/questions.ts";
+import { outgoing, questions, type Delivery } from "../src/channel/questions.ts";
 
 function setup() {
   let time = 1000;
@@ -22,12 +22,9 @@ function setup() {
   function read() {
     const claimed = store.identify(wakes[0]);
     assert.ok("ticket" in claimed && claimed.ticket);
-    assert.ok(!("text" in claimed));
+    assert.equal(claimed.text, ask.text);
     const ticket = claimed.ticket;
     assert.deepEqual(store.identify(wakes[0]), { error: "unavailable" });
-    assert.deepEqual(store.answer(ticket, "not read"), { error: "unavailable" });
-    assert.ok("text" in store.read(ticket));
-    assert.deepEqual(store.read(ticket), { error: "unavailable" });
     return ticket;
   }
   return { one, two, wakes, signal, ask, status, store, read, advance: (n: number) => { time += n; },
@@ -82,7 +79,6 @@ test("auto release needs the owner setting and a marked Local question, up to th
     await deliver("queued");
     const claimed = store.identify(wakes.at(-1)!);
     assert.ok("ticket" in claimed && claimed.ticket);
-    store.read(claimed.ticket);
     const review = store.review(claimed.ticket, text);
     if (stop) store.auto(false);
     store.answer(claimed.ticket, text, "auto" in review && review.auto);
@@ -97,6 +93,20 @@ test("auto release needs the owner setting and a marked Local question, up to th
   assert.deepEqual(await reply(true, "auto", true), ["refused", undefined]);
   assert.deepEqual(await reply(true, "auto", false, "sk-ant-" + "a".repeat(40)), ["refused", undefined]);
   assert.deepEqual(await one({ ...ask, release: "auto" }, signal), { error: "invalid" });
+});
+
+test("only an exact work mode lets a question change the project, and a client never sends answer mode", async () => {
+  const { store, ask, wakes, signal, advance, deliver } = setup();
+  const send = store.grant("third");
+  for (const [mode, work] of [["work", true], ["answer", false], ["WORK", false], [undefined, false]] as const) {
+    await send({ ...ask, requestId: randomUUID(), mode }, signal);
+    const claimed = store.identify(wakes.at(-1)!);
+    assert.equal("work" in claimed && claimed.work, work);
+    store.answer("ticket" in claimed ? claimed.ticket! : "", null);
+    await deliver("queued");
+    advance(10_000);
+  }
+  assert.ok(!("mode" in outgoing({ ...ask, mode: "answer" })));
 });
 
 for (const reason of ["cancel", "revoke", "timeout", "sensitive"]) test(reason + " closes a question even during review", async () => {

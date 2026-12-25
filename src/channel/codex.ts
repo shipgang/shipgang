@@ -44,7 +44,7 @@ async function daemon<T>(fn: (rpc: Rpc, identity: string) => Promise<T>) {
   };
   try {
     await opened.promise;
-    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.6.0" }, capabilities: { experimentalApi: true } });
+    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.6.1" }, capabilities: { experimentalApi: true } });
     socket.send(JSON.stringify({ method: "initialized" }));
     return await fn(rpc, identity);
   } finally { clearTimeout(timeout); socket.terminate(); }

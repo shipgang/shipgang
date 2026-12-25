@@ -52,12 +52,12 @@ async function client(app: string, alias: string) {
 async function exchange(channel: ReturnType<typeof createChannel>) {
   for await (const data of lines()) {
     if (!record(data)) { send({ error: "invalid" }); continue; }
-    const { op, to, requestId, threadId, text } = data;
+    const { op, to, requestId, threadId, text, mode } = data;
     try {
       if (op === "session") { send(await channel.session()); continue; }
       if (typeof requestId !== "string") { send({ error: "invalid" }); continue; }
       if (op === "ask" && typeof to === "string" && typeof threadId === "string" && typeof text === "string") {
-        send(await channel.ask(to, { requestId, threadId, text }));
+        send(await channel.ask(to, { requestId, threadId, text, mode: mode === "work" ? mode : undefined }));
       } else if (op === "get" || op === "wait" || op === "cancel") send(await channel[op](requestId));
       else send({ error: "invalid" });
     } catch (error) { send({ error: error instanceof Unconfirmed ? "unknown" : error instanceof SelectionError ? "select_session" : "offline" }); }

@@ -6,7 +6,7 @@ export const site = {
   name: "ShipGang",
   url: "https://shipgang.dev",
   /** The plugin version the site describes. */
-  version: "0.6.0",
+  version: "0.6.1",
   description,
   socialImage: {
     path: "/social.png",

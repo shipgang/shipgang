@@ -1,6 +1,6 @@
 {
   "name": "shipgang",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Claude Code plugin that hands tasks to other coding agents (Grok, Antigravity, Muse Code, Codex, Pi, OpenCode) over the Agent Client Protocol and shows their sessions in one pane",
   "keywords": [
     "claude-code",

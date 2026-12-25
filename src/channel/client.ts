@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { CHANNEL_DIR, NAME, UUID } from "../../shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
-import { record, type Ask, type Target } from "./questions.ts";
+import { outgoing, record, type Ask, type Target } from "./questions.ts";
 import { askOnce } from "./local.ts";
 import { advertise } from "./offers.ts";
 import { call, fingerprint, pathFor } from "./wire.ts";
@@ -50,7 +50,7 @@ export function createChannel(app: string, alias: string) {
     },
     async ask(to: string, input: Ask) {
       if (!binding || (to !== "@" + alias && to !== binding.target.sessionId)) throw new SelectionError("Select the paired session");
-      return request("ask", { ...input, text: input.text.replaceAll("\r\n", "\n") });
+      return request("ask", outgoing(input));
     },
     get: (requestId: string) => request("get", { requestId }),
     wait: (requestId: string) => request("wait", { requestId }),

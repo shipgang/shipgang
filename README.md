@@ -53,7 +53,7 @@ You can review requests an agent sends, not every action it takes. When Claude d
 
 ## Limits
 
-[ShipGang 0.6.0](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
+[ShipGang 0.6.1](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
 
 Agents in the same folder can overwrite each other’s work. Give each writer a separate worktree and check the actual diff. Session history isn’t a backup or a way to resume a closed session.
 

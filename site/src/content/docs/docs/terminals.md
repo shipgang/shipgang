@@ -38,13 +38,18 @@ Open `/shipgang live`. Choose a listening session, write one question and click 
 
 ## Let an app ask Claude
 
-Open **Settings → App access** in the receiving session. Questions can trigger paid Claude work before you review the reply.
+Open **Settings → App access** in the receiving session. **The app marks what each message may do:**
+
+- **Answer only** is the default. ShipGang tells Claude to read the project if needed, but change nothing.
+- **Work** lets Claude edit files, run commands and change project configuration for that message, but not Claude’s own permission settings or hooks.
+
+These are instructions to Claude, not a sandbox, and ShipGang can’t check who typed the message. The session’s permission mode still decides what needs your approval. In a mode that skips prompts, work runs without asking. It can start before you review the reply and may cost money. Share only with apps you trust, especially if an app passes on text from other people.
 
 - **Pair one app:** start pairing in the app, click **Refresh**, select its request and compare the codes. If they match and you trust the app, confirm **Pair app**. Choose **Keep private** or **Send reply** for each answer. Select a paired app to **Revoke** it. Pair again after restart.
 - **Any app on this account:** Local sharing lets any app running as your OS user ask. Choose **This session only** or **This & future sessions**. The latter includes new and resumed terminal chats across projects. Check **Here** and **New** separately.
 
-Local replies normally need review. If you enable **Auto reply** for the session, **the app chooses which questions skip review** by marking them. Unmarked questions still ask. Reloading keeps this setting. `/clear` resets it.
+Local replies normally need review. If you enable **Auto reply** for the session, **the app chooses which questions skip review** by marking them. Unmarked questions still ask. A reply sent this way can quote project files. Reloading keeps this setting. `/clear` resets it.
 
 To switch from Local to pairing, stop Local here first. To switch the other way, revoke paired apps first.
 
-**Stop here** leaves future sharing unchanged. **Stop all Local** also turns off automatic sharing, without revoking paired apps. Stopping sharing doesn’t stop Claude or recall a sent answer. See [What leaves your machine](/docs/privacy/).
+**Stop here** leaves future sharing unchanged. **Stop all Local** also turns off automatic sharing, without revoking paired apps. Stopping sharing or revoking an app doesn’t stop Claude or recall a sent answer. A message that has already arrived can still start work. See [What leaves your machine](/docs/privacy/).

@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { LOCAL_APP, NAME, UUID } from "../../shared/channel.ts";
 import { listEndpoints } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
-import { record, type Ask } from "./questions.ts";
+import { outgoing, record, type Ask, type Mode } from "./questions.ts";
 import { call, fingerprint, pathFor } from "./wire.ts";
 
-export async function askOnce(send: (ask: Ask) => Promise<unknown>, wait: (id: string) => Promise<unknown>, text: string) {
+export async function askOnce(send: (ask: Ask) => Promise<unknown>, wait: (id: string) => Promise<unknown>, text: string, mode?: Mode) {
   const requestId = randomUUID();
-  const receipt = await send({ text, threadId: "main", requestId });
+  const receipt = await send({ text, threadId: "main", requestId, mode });
   if (record(receipt) && receipt.state === "pending" && receipt.requestId === requestId) {
     // A lost wait is not proof the question failed. Never replay the turn.
     return wait(requestId).catch(() => ({ requestId, state: "unknown" }));
@@ -41,10 +41,10 @@ export function localSessions(dir: string) {
     if (!record(target) || target.sessionId !== sessionId || target.alias !== alias
       || typeof target.instanceId !== "string" || !UUID.test(target.instanceId)) throw new Error("Session changed");
     const instance = target.instanceId;
-    const send = (input: Ask) => rpc({ ...input, op: "ask", instanceId: instance, text: input.text.replaceAll("\r\n", "\n") });
+    const send = (input: Ask) => rpc({ ...outgoing(input), op: "ask", instanceId: instance });
     const wait = (requestId: string) => rpc({ op: "wait", requestId, instanceId: instance }, true);
     return {
-      alias, sessionId, ask: (text: string) => askOnce(send, wait, text), send, wait,
+      alias, sessionId, ask: (text: string, { mode }: { mode?: Mode } = {}) => askOnce(send, wait, text, mode), send, wait,
       // A snapshot. The answered result carries the mode that applied.
       async release() {
         const now = await rpc({ op: "session" });

@@ -8,7 +8,7 @@ sidebar:
   order: 19
 ---
 
-ShipGang 0.6.0 is early. Use a trusted local account and a project you can recover.
+ShipGang 0.6.1 is early. Use a trusted local account and a project you can recover.
 
 ## Platform coverage
 

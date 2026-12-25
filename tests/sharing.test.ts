@@ -26,12 +26,12 @@ function fixture(on: On) {
   return state;
 }
 
-test("Interactive pairing is composer-only, needs both listed tools and never opts into the external relay", async ($, on) => {
+test("Interactive pairing is composer-only, needs its listed reply tool and never opts into the external relay", async ($, on) => {
   const state = fixture(on);
   mock.clock(on);
   const registered: string[] = [];
   const cmd = { ...command, args: "share review --interactive --app demo " + "a".repeat(24) };
-  on("tool.list", () => ({ value: [{ name: "mcp__shipgang__read_question", description: "test", mcp: true,
+  on("tool.list", () => ({ value: [{ name: "mcp__shipgang__team_proposal", description: "test", mcp: true,
     registeredBy: { plugin: "shipgang@fixture", tier: "user" as const } }] }));
   on("tool.register", (_, e) => {
     registered.push(e.name);

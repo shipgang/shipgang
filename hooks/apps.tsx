@@ -116,19 +116,20 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
   const policy = issue ? [{ text: issue, warn: true }] : auto ? [
     { text: "The app marks which ones skip review.", warn: true },
     { text: "Unmarked questions still ask you." },
+    { text: "Replies can quote project files." },
     { text: "Secret-like text is still blocked." },
     { text: "Stays on after reload. Off after /clear." },
   ] : enable || offer ? [
     ...(remember ? [{ text: "New & resumed terminal chats share" }, { text: "across projects until you turn it off." }] : []),
     { text: "May start paid turns.", warn: true },
-    { text: "Claude may read and draft automatically." },
+    { text: "Apps can ask Claude to do project work." },
     { text: remember ? "Apps can steer Claude within its rights." : "Your tool permissions still apply." },
     { text: "You review every reply." },
     ...(remember ? [] : [{ text: enable ? "Ends with this session." : "Re-pair after restart." }]),
   ] : [
     ...(allOff ? [{ text: "Turns off automatic sharing." }, { text: "Stops manual and automatic Local." }, { text: "Paired apps are not affected." }]
       : local && snapshot.pref.automatic ? [{ text: "New chats (even /clear) still share." }] : []),
-    { text: "Stops new questions." }, { text: "Drops pending replies." }, { text: "Does not stop Claude." },
+    { text: "Stops new questions." }, { text: "Drops pending replies." }, { text: "Work already sent can still run." },
   ];
   const lines = [...identity, ...policy].flatMap(({ text, ...style }, i) => {
     const chunks = [];

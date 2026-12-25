@@ -14,13 +14,17 @@ export type Delivery = "queued" | "refused" | "busy" | "unknown";
 type State = Delivery | "pending" | "answered" | "cancelled" | "timeout" | "expired";
 export type Release = "auto" | "manual";
 export type Target = { alias: string; sessionId: string; instanceId: string };
-export type Ask = { requestId: string; threadId: string; text: string; release?: Release };
-type Entry = Omit<Ask, "release"> & { digest: string; state: State; deadline: number; wake: string; ticket?: string; read?: boolean; reviewed?: string;
-  answer?: string; auto: boolean; release?: Release; draft: boolean; app: string; waiters: Set<() => void> };
+/** "work" lets Claude change the project. A missing mode means answer only. */
+export type Mode = "work" | "answer";
+export type Ask = { requestId: string; threadId: string; text: string; release?: Release; mode?: Mode };
+type Entry = Omit<Ask, "release" | "mode"> & { digest: string; state: State; deadline: number; wake: string; ticket?: string; reviewed?: string;
+  answer?: string; auto: boolean; work: boolean; release?: Release; draft: boolean; app: string; waiters: Set<() => void> };
 const invalid = { error: "invalid" };
 const unavailable = { error: "unavailable" };
 const safe = (text: unknown, limit: number): text is string => typeof text === "string" && text.length <= limit && !!text.trim()
   && !hiddenCharacters(text) && !/(?!\n)\p{Cc}/u.test(text) && redact(text) === text;
+/** What a client sends. Sessions on 0.6.0 refuse a mode, so only "work" goes over the wire and "answer" still reaches them. */
+export const outgoing = ({ mode, ...ask }: Ask) => ({ ...ask, ...(mode === "work" && { mode }), text: ask.text.replaceAll("\r\n", "\n") });
 const snapshot = ({ requestId, threadId, state, answer, release }: Entry) => ({ requestId, threadId, state, answer, release });
 export function record(data: unknown): data is Record<string, unknown> {
   return !!data && typeof data === "object" && !Array.isArray(data);
@@ -57,17 +61,11 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
     const q = active();
     if (!q || q.wake !== wake || q.ticket) return unavailable;
     q.ticket = randomUUID();
-    return { ticket: q.ticket, deadline: q.deadline, draft: q.draft, auto: auto && q.auto };
-  }
-  function read(ticket: string) {
-    const q = active();
-    if (!q || !ticket || ticket !== q.ticket || q.read) return unavailable;
-    q.read = true;
-    return { app: q.app, text: q.text, threadId: q.threadId, deadline: q.deadline };
+    return { ticket: q.ticket, deadline: q.deadline, draft: q.draft, auto: auto && q.auto, work: q.work, app: q.app, threadId: q.threadId, text: q.text };
   }
   function review(ticket: string, text: unknown) {
     const q = active();
-    if (!q?.read || !ticket || q.ticket !== ticket) return unavailable;
+    if (!q || !ticket || q.ticket !== ticket) return unavailable;
     if (!safe(text, MAX_REPLY)) {
       settle(q, "refused");
       return invalid;
@@ -77,7 +75,7 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
   }
   function answer(ticket: string, text: unknown, unreviewed = false) {
     const q = active();
-    if (!q?.read || !ticket || q.ticket !== ticket) return unavailable;
+    if (!q || !ticket || q.ticket !== ticket) return unavailable;
     if (text !== null && (typeof text !== "string" || text !== q.reviewed)) return invalid;
     // The user can turn this off after the hook decided to skip the dialog.
     if (unreviewed && !(auto && q.auto)) {
@@ -104,10 +102,11 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
       const prior = history.get(id);
       if (op === "ask") {
         if (!safe(text, MAX_QUESTION) || typeof threadId !== "string" || !NAME.test(threadId)
-          || Object.keys(data).some(k => !["op", "instanceId", "requestId", "threadId", "text", ...(local ? ["release"] : [])].includes(k))) return invalid;
-        // Anything but the exact word stays reviewed.
+          || Object.keys(data).some(k => !["op", "instanceId", "requestId", "threadId", "text", "mode", ...(local ? ["release"] : [])].includes(k))) return invalid;
+        // Anything but the exact words stays reviewed and answer-only.
         const unreviewed = data.release === "auto";
-        const digest = createHash("sha256").update(JSON.stringify([threadId, text, unreviewed])).digest("hex");
+        const work = data.mode === "work";
+        const digest = createHash("sha256").update(JSON.stringify([threadId, text, unreviewed, work])).digest("hex");
         if (prior) return prior.digest === digest ? snapshot(prior) : { error: "conflict" };
         if (current || sending) return { error: "busy" };
         const time = now();
@@ -122,7 +121,7 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
         if (recent.length >= BURST || (recent.at(-1) ?? -Infinity) > time - INTERVAL) return { error: "rate_limited" };
         recent.push(time);
         const entry: Entry = { requestId, threadId, app, text, digest, state: "pending", deadline: time + QUESTION_MS,
-          waiters: new Set(), draft, auto: unreviewed, wake: randomUUID() };
+          waiters: new Set(), draft, auto: unreviewed, work, wake: randomUUID() };
         pending = entry;
         history.set(id, entry);
         deadline = setTimeout(() => settle(entry, "timeout"), QUESTION_MS).unref();
@@ -149,5 +148,5 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
       return snapshot(prior);
     };
   }
-  return { grant, identify, read, review, answer, revoke, auto: (on: boolean) => { auto = on; } };
+  return { grant, identify, review, answer, revoke, auto: (on: boolean) => { auto = on; } };
 }

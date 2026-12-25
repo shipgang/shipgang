@@ -7,7 +7,7 @@
       "name": "shipgang",
       "displayName": "ShipGang",
       "description": "Hand tasks to Grok, Antigravity, Muse Code, Codex, Pi and OpenCode over the Agent Client Protocol, and follow each session, question and permission request in one Claude Code pane.",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "license": "GPL-3.0-only",
       "source": "./"
     }

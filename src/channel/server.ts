@@ -110,7 +110,6 @@ export async function serve(dir: string, cli: string, input: unknown) {
       return { ok: true, empty: !apps.size };
     }
     if (data.op === "identify" && typeof data.wake === "string") return store.identify(data.wake);
-    if (data.op === "read" && typeof data.ticket === "string") return store.read(data.ticket);
     if (data.op === "review" && typeof data.ticket === "string") return store.review(data.ticket, data.text);
     if (data.op === "answer" && typeof data.ticket === "string") return store.answer(data.ticket, data.text, data.auto === true);
     return { error: "invalid" };

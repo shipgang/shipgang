@@ -244,7 +244,6 @@ declare module "claude-code" {
     };
     "mcp__plugin_shipgang_shipgang__agent_manage": { payload: string; intent: string };
     "mcp__plugin_shipgang_shipgang__team_control": { payload: string; intent: string };
-    "mcp__shipgang__read_question": { ticket: string };
     "mcp__shipgang__submit_answer": { ticket: string; answer: string };
     "mcp__shipgang__team_proposal": { ticket: string; members: unknown; links: unknown };
   }

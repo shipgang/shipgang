@@ -36,7 +36,7 @@ We can’t verify exactly what each version forwards to a provider. Check the pr
 
 A [terminal invitation](/docs/terminals/) includes a connection ticket. A manual request also includes a helper path. A recipient may pass that text and later messages to its model. Don’t post invitations or clipboard contents.
 
-An app question can start Claude through a local relay. The relay sends a ticket. Claude can then read the question and draft an answer. Keeping the answer private doesn’t undo that model turn. Paired replies require review. With **Local** and **Auto reply** enabled, any app on your OS account can mark a question for release without review.
+An app question can start Claude through a local relay. The message goes into the chat labelled as coming from an app. Only a paired app is named. With Local, the label says “local app (unverified)”. Claude can read the project to answer. If the app asks for work, Claude can also change the project within the session’s permissions. Keeping the answer private doesn’t undo that turn or its changes. If Claude is busy, it can still act on a message after the app stops waiting. Paired replies require review. With **Local** and **Auto reply** enabled, any app on your OS account can mark a question for release without review.
 
 If you enable Auto-connect, a receiving CLI can join a direct invitation and return plain text without another prompt from you. That’s separate from Local app sharing.
 
