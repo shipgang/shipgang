@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.2] - 2026-12-29
+
+### Added
+
+- An app can wait up to 30 minutes for a reply instead of five, and read a session’s limits before it asks.
+
+### Changed
+
+- While Claude answers an app’s question, ShipGang blocks every tool except reading and searching the project, in any permission mode. Files outside the project, common secret files and files your own Read rules deny are blocked too. Messages marked as work aren’t affected.
+- If Claude is already working when a question arrives, the app is told at once that it’s busy.
+- If you send Claude a message during an answer turn, that turn stops so Claude can work for you, and the app is told it’s busy.
+- If a turn ends without a reply, the app is told at once instead of waiting for the time limit.
+- A message whose question has already closed is dropped instead of starting a turn later.
+- Messages and replies can be up to 8,000 characters, up from 4,000 and 2,000.
+- App messages arrive in a clearly marked block, so their text can’t pass for ShipGang’s own instructions.
+
+### Fixed
+
+- A reply too long for the review dialog was dropped without asking. It is now printed in the chat first.
+- Text from an agent’s question or error could look like a ShipGang status line.
+
 ## [0.6.1] - 2026-12-25
 
 ### Changed

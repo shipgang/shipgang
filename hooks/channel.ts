@@ -1,14 +1,14 @@
 import type { EngineInterface, On } from "claude-code";
-import { CODE, isOffer, LOCAL_APP, MAX_APPS, NAME, UUID, WAKE, type PairOffer } from "../shared/channel";
-import { childIdentity, closedRequest, draftChecks, questionPrompt, reviewReply, toolIssue, TOOL, validReply, type Question } from "./channel-tools";
+import { CODE, isOffer, LOCAL_APP, MAX_APPS, NAME, UUID, type PairOffer } from "../shared/channel";
+import { childIdentity, closedRequest, draftChecks, expired, questionPrompt, reply, SEARCH, toolIssue, TOOL, unconfirmed, validReply, wakeIn, type Question } from "./channel-tools";
 import { automaticLocal, preference, rememberLocal, saveAuto, savedAuto, sessionChoice, stopAllLocal, type Preference } from "./local-default";
+import { answerLock, busyFor, endTurn, enter, leave, noteTyped, received, tickets, typedInto, typedWaiting } from "./answer-lock";
 import { readWithDeadline } from "./deadline";
 
 const CLOSE_MS = 500;
 const HELPER_MS = 2500;
 const USAGE = "Usage: /shipgang share <alias> --interactive --app <app> <pairing fingerprint>";
 const unavailable = "Sharing unconfirmed. Refresh Apps and check local messaging.";
-const expired = { deny: "No matching open question. Do not retry." };
 type Host = { local: boolean; auto?: boolean; sent: number; sessionId: string; key: string; alias: string; identity: string; child: ReturnType<EngineInterface["process"]["spawn"]> };
 let host: Host | undefined;
 let pending: Question | undefined;
@@ -237,62 +237,90 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
   finally { changing = false; }
 }
 
+/** Names its question: another one can have opened during an await. */
+async function closeOpen($: EngineInterface, q: Question | undefined, body: { op: "busy" } | { op: "answer"; text: null }) {
+  const current = host;
+  if (pending === q) pending = undefined;
+  if (!current || !q) return;
+  const close = () => control($, current, { ...body, ticket: q.ticket });
+  // Closing twice is harmless. Not closing leaves the app waiting.
+  await close().catch(close).catch(() => undefined);
+}
+
 export function channelHooks(on: On) {
   draftChecks(on, () => host && !changing ? pending : undefined);
+  answerLock(on);
+  on("turn.complete", async ($, e, next) => {
+    // The app would otherwise wait out its limit, and a later reply would come from a turn without the lock.
+    const q = pending;
+    if (endTurn($, e) && q?.entered) await closeOpen($, q, { op: "answer", text: null });
+    return next(e);
+  });
   on("session.receive", async ($, e, next) => {
     const current = host;
-    if (e.origin.kind !== "peer" || e.agentId !== undefined || !e.text.includes(WAKE)) return next(e);
-    // Native terminal deliveries already include the host's peer frame. Keep its origin intact.
-    const framed = /^<cross-session-message [^>\n]+>\n([^\n]+)\n<\/cross-session-message>$/.exec(e.text);
-    const body = framed?.[1] ?? e.text;
-    if (!body.startsWith(WAKE)) return next(e);
-    const wake = body.slice(WAKE.length);
-    if (!UUID.test(wake)) return next(e);
+    const delivery = e.origin.kind === "peer" && e.agentId === undefined && wakeIn(e.text);
+    if (!delivery) return next(e);
+    const { wake, frame } = delivery;
     const stale = { consumed: "Unavailable ShipGang question" };
     if (!current) return stale;
-    const found: Question & { text: string } | undefined = await control($, current, { op: "identify", wake }).catch(() => undefined);
-    if (!found?.ticket || !UUID.test(found.ticket) || !(found.deadline > await $.clock.now()) || current !== host
+    let found: Question & { text: string };
+    try { found = await control($, current, { op: "identify", wake, busy: busyFor() }); }
+    catch {
+      // It may have been identified all the same. Don't leave the app waiting for a turn that won't come.
+      return control($, current, { op: "busy", ticket: wake }).then(() => stale, () => stale);
+    }
+    if (!found.ticket || !UUID.test(found.ticket) || !(found.deadline > await $.clock.now()) || current !== host
       || typeof found.text !== "string" || (current.local ? found.app !== LOCAL_APP : !NAME.test(found.app)) || !NAME.test(found.threadId)) return stale;
     const { text: asked, ...rest } = found;
     const q: Question = pending = { ...rest, app: current.local ? "local app (unverified)" : found.app };
-    const text = questionPrompt(q, asked);
-    const result = await next({ ...e, text: framed ? e.text.slice(0, e.text.indexOf("\n") + 1) + text + "\n</cross-session-message>" : text });
-    if (result.consumed !== undefined && pending === q) pending = undefined;
+    received(q);
+    const text = questionPrompt(q, asked, await $.clock.now());
+    const result = await next({ ...e, text: frame(text) });
+    if (result.consumed !== undefined) await closeOpen($, q, { op: "busy" });
     return result;
   });
-  on("tool.offer", { tool: TOOL }, (_, e, next) =>
+  // A turn can start between receipt and delivery.
+  on("prompt.submit", async ($, e, next) => {
+    // The person comes first: end the answer turn, so their words get a turn without the lock.
+    const turnId = typedInto(e), q = pending;
+    noteTyped(e);
+    const waiting = typedWaiting();
+    if (turnId) {
+      // Not together: the abort would stop this call too.
+      await closeOpen($, q, { op: "busy" });
+      await $.turn.abort({ turnId }).catch(() => { if (typedInto(e)) $.ui.toast("Claude is still answering an app · press Esc, then send again"); });
+    }
+    const asked = e.origin.kind === "peer" ? tickets(e.text) : [];
+    if (!asked.length) return next(e);
+    const open = q && asked.includes(q.ticket) && host && await control($, host, { op: "enter", ticket: q.ticket }).catch(() => undefined);
+    if (!q || !open?.ok || pending !== q) {
+      // Claude Code submits held messages together, and a drop costs the others their turn too.
+      if (!q?.entered) await closeOpen($, q, { op: "busy" });
+      return { drop: "The app's question was already closed." };
+    }
+    if (e.turnId ? !q.work || busyFor() === "all" : !q.work && (waiting || typedWaiting())) {
+      await closeOpen($, q, { op: "busy" });
+      return { drop: "Claude is busy. The app was told to try again." };
+    }
+    q.entered = true;
+    if (!e.turnId) enter(e.text);
+    const entered = await next(e);
+    if ("drop" in entered && entered.drop !== undefined) {
+      if (!e.turnId) leave();
+      await closeOpen($, q, { op: "busy" });
+    }
+    return entered;
+  });
+  for (const tool of [TOOL, SEARCH]) on("tool.offer", { tool }, (_, e, next) =>
     e.agentId !== undefined || e.subagentType || (e.for === "call" && !pending)
       ? { isOffered: false } : next(e)).catch(() => ({ isOffered: false }));
   on("tool.run", { tool: TOOL }, async ($, e) => {
-    const current = host, q = pending;
-    const answer = e.answer;
-    if (!current || !q || e.agentId !== undefined || e.ticket !== q.ticket || !validReply(answer)) return expired;
-    pending = undefined;
-    let release = false, auto = false;
-    if (answer.trim()) {
-      const review = await control($, current, { op: "review", ticket: q.ticket, text: answer });
-      if (review.error === "invalid") return { deny: "Reply blocked by sensitive text checks. Not released." };
-      const remaining = q.deadline - await $.clock.now();
-      if (!review.ok || typeof review.question !== "string" || remaining <= 0 || current !== host) return expired;
-      auto = review.auto === true;
-      release = auto || await readWithDeadline($, reviewReply($, q, review.question, answer), remaining).catch(() => false);
-    }
-    if (host !== current || q.deadline <= await $.clock.now()) {
-      $.ui.toast("Not sent · question closed");
-      return expired;
-    }
-    const result = await control($, current, { op: "answer", ticket: q.ticket, text: release ? answer : null, auto }).catch(() => undefined);
-    if (!result) {
-      $.ui.toast("Reply unconfirmed · do not retry");
-      return { deny: "Reply unconfirmed. Do not retry." };
-    }
-    if (result.ok !== true) { $.ui.toast("Not sent · question closed"); return expired; }
-    if (auto) {
-      current.sent++;
-      $.ui.toast("Auto reply sent · " + q.app + (q.threadId === "main" ? "" : " · " + q.threadId));
-      $.ui.invalidate("ui.render");
-      return { result: "Reply released without review." };
-    }
-    return { result: release ? "Reply released." : "No reply released." };
-  }).catch(() => ({ deny: "Reply unconfirmed. Do not retry." }));
+    const current = host, q = pending, answer = e.answer;
+    if (!current || !q || e.agentId !== undefined || q.replying || e.ticket !== q.ticket || !validReply(answer)) return expired;
+    // Stays pending, so the question can still be closed if the person types, the turn ends or this reply can't be confirmed.
+    q.replying = true;
+    const done = await reply($, q, answer, { send: body => control($, current, body), live: () => current === host, sent: () => { current.sent++; } }).catch(() => unconfirmed);
+    if (done !== unconfirmed && pending === q) pending = undefined;
+    return done;
+  }).catch(() => unconfirmed);
 }

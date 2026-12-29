@@ -70,7 +70,7 @@ test("Pair one app precedes account-wide access; choosing the audience neither s
   expect(await ui.find({ type: "Text", text: /@review/ })).toBeDefined();
   await clock.advance(500);
   await ui.press({ key: "local-share" });
-  expect(state.register).toBe(1);
+  expect(state.register).toBe(2);
   expect(state.calls).toBe(0);
   expect(await ui.find({ type: "Text", text: /not listed/ })).toBeDefined();
   await ui.unmount();
@@ -117,7 +117,7 @@ test("Apps: scan only on demand; review app, alias, code, cost, session and repl
   await clock.advance(500);
   expect(state.calls).toBe(1);
   await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(1);
+  expect(state.register).toBe(2);
   expect(await ui.find({ type: "Text", text: /Tools not listed/ })).toBeDefined();
   expect(await ui.find({ key: "apps-pair" })).toBeUndefined();
   expect(state.calls).toBe(2);
@@ -198,7 +198,7 @@ test("Persistent scope survives a compact review and is never saved before tool 
   expect(state.register).toBe(0);
   await clock.advance(500);
   await ui.press({ key: "local-save" });
-  expect(state.register).toBe(1);
+  expect(state.register).toBe(2);
   await ui.redraw(pane.props);
   await ui.press({ key: "apps-refresh" });
   expect(await ui.find({ type: "Text", text: /Here Off · New Off/ })).toBeDefined();
@@ -244,7 +244,7 @@ for (const { surface, isInteractive } of [{ surface: "terminal", isInteractive: 
 
 test("Auto reply: full consent to turn on, one press to turn off, and it fits both sizes", async ($, on) => {
   const { state, clock } = setup(on, true);
-  state.tools = ["AskUserQuestion", "mcp__shipgang__submit_answer"];
+  state.tools = ["AskUserQuestion", "mcp__shipgang__submit_answer", "mcp__shipgang__search_project"];
   on("ui.toast", () => ({ value: undefined }));
   on("session.info", () => ({ value: { transcriptPath: "", isHosted: false } }));
   on("process.spawn", async function* () {

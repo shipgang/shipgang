@@ -4,7 +4,7 @@ import { chmodSync, realpathSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { basename, join } from "node:path";
 import { forget, markOwner } from "../messaging/channel-owners.ts";
-import { CHANNEL_DIR, CODE, QUESTION_MS, UUID } from "../../shared/channel.ts";
+import { CHANNEL_DIR, CODE, MAX_QUESTION_MS, UUID } from "../../shared/channel.ts";
 import { endpoint, frames } from "../platform/ipc.ts";
 
 export class Unconfirmed extends Error {}
@@ -59,7 +59,7 @@ export async function listen(dir: string, app: string, code: string, handle: Han
       const { key, data } = JSON.parse(line);
       if (typeof key !== "string" || !UUID.test(key) || !timingSafeEqual(Buffer.from(code), Buffer.from(fingerprint(app, key)))) return socket.destroy();
       clearTimeout(timer);
-      socket.setTimeout(QUESTION_MS + HANDSHAKE_MS, () => socket.destroy());
+      socket.setTimeout(MAX_QUESTION_MS + HANDSHAKE_MS, () => socket.destroy());
       void Promise.resolve(handle(data, stop.signal)).then(result => {
         const output = JSON.stringify(result) + "\n";
         if (!live || socket.destroyed || Buffer.byteLength(output) > FRAME) return socket.destroy();
@@ -84,7 +84,7 @@ export function call(path: string, identity: string, key: string, data: unknown,
     const line = JSON.stringify({ key, data }) + "\n";
     if (Buffer.byteLength(line) > FRAME) throw new Error("Message too large");
     const socket = connect(path);
-    const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS + (wait ? QUESTION_MS : 0));
+    const timer = setTimeout(() => socket.destroy(), HANDSHAKE_MS + (wait ? MAX_QUESTION_MS : 0));
     let sent = false;
     socket.once("error", () => socket.destroy());
     socket.once("close", () => {

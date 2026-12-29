@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { LOCAL_APP, NAME, UUID } from "../../shared/channel.ts";
+import { LOCAL_APP, NAME, QUESTION_MS, UUID } from "../../shared/channel.ts";
 import { listEndpoints } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
-import { outgoing, record, type Ask, type Mode } from "./questions.ts";
+import { outgoing, record, type Ask, type Limits, type Mode } from "./questions.ts";
 import { call, fingerprint, pathFor } from "./wire.ts";
 
-export async function askOnce(send: (ask: Ask) => Promise<unknown>, wait: (id: string) => Promise<unknown>, text: string, mode?: Mode) {
+const OLD_TEXT = 4000;
+const OLD_REPLY = 2000;
+
+export async function askOnce(send: (ask: Ask) => Promise<unknown>, wait: (id: string) => Promise<unknown>, text: string, options: Pick<Ask, "mode" | "waitMs"> = {}) {
   const requestId = randomUUID();
-  const receipt = await send({ text, threadId: "main", requestId, mode });
+  const receipt = await send({ text, threadId: "main", requestId, ...options });
   if (record(receipt) && receipt.state === "pending" && receipt.requestId === requestId) {
     // A lost wait is not proof the question failed. Never replay the turn.
     return wait(requestId).catch(() => ({ requestId, state: "unknown" }));
@@ -44,11 +47,16 @@ export function localSessions(dir: string) {
     const send = (input: Ask) => rpc({ ...outgoing(input), op: "ask", instanceId: instance });
     const wait = (requestId: string) => rpc({ op: "wait", requestId, instanceId: instance }, true);
     return {
-      alias, sessionId, ask: (text: string, { mode }: { mode?: Mode } = {}) => askOnce(send, wait, text, mode), send, wait,
+      alias, sessionId, ask: (text: string, { mode, waitMs }: { mode?: Mode; waitMs?: number } = {}) => askOnce(send, wait, text, { mode, waitMs }), send, wait,
       // A snapshot. The answered result carries the mode that applied.
       async release() {
         const now = await rpc({ op: "session" });
         return record(now) && now.release === "auto" ? "auto" : "manual";
+      },
+      /** What this session accepts. Before 0.6.2 it doesn't say, and the old limits apply. */
+      async limits(): Promise<Limits> {
+        const now = await rpc({ op: "session" });
+        return record(now) && record(now.limits) ? now.limits as Limits : { text: OLD_TEXT, reply: OLD_REPLY, waitMs: QUESTION_MS };
       },
       get: (requestId: string) => rpc({ op: "get", requestId, instanceId: instance }),
       cancel: (requestId: string) => rpc({ op: "cancel", requestId, instanceId: instance }),

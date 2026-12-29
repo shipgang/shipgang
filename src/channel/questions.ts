@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LOCAL_APP, MAX_REPLY, NAME, QUESTION_MS, UUID } from "../../shared/channel.ts";
+import { LOCAL_APP, MAX_QUESTION, MAX_QUESTION_MS, MAX_REPLY, NAME, QUESTION_MS, UUID } from "../../shared/channel.ts";
 import { hiddenCharacters } from "../../shared/characters.ts";
 import { redact } from "../redaction.ts";
 
-const MAX_QUESTION = 4000;
 const MAX_REQUESTS = 512;
 const MAX_WAITERS = 3;
 const INTERVAL = 10_000;
@@ -16,15 +15,18 @@ export type Release = "auto" | "manual";
 export type Target = { alias: string; sessionId: string; instanceId: string };
 /** "work" lets Claude change the project. A missing mode means answer only. */
 export type Mode = "work" | "answer";
-export type Ask = { requestId: string; threadId: string; text: string; release?: Release; mode?: Mode };
-type Entry = Omit<Ask, "release" | "mode"> & { digest: string; state: State; deadline: number; wake: string; ticket?: string; reviewed?: string;
+/** `waitMs` is how long the reply may take, from 5 to 30 minutes. */
+export type Ask = { requestId: string; threadId: string; text: string; release?: Release; mode?: Mode; waitMs?: number };
+export type Limits = { text: number; reply: number; waitMs: number };
+const limits: Limits = { text: MAX_QUESTION, reply: MAX_REPLY, waitMs: MAX_QUESTION_MS };
+type Entry = Omit<Ask, "release" | "mode" | "waitMs"> & { digest: string; state: State; deadline: number; wake: string; ticket?: string; entered?: boolean; reviewed?: string;
   answer?: string; auto: boolean; work: boolean; release?: Release; draft: boolean; app: string; waiters: Set<() => void> };
 const invalid = { error: "invalid" };
 const unavailable = { error: "unavailable" };
 const safe = (text: unknown, limit: number): text is string => typeof text === "string" && text.length <= limit && !!text.trim()
   && !hiddenCharacters(text) && !/(?!\n)\p{Cc}/u.test(text) && redact(text) === text;
-/** What a client sends. Sessions on 0.6.0 refuse a mode, so only "work" goes over the wire and "answer" still reaches them. */
-export const outgoing = ({ mode, ...ask }: Ask) => ({ ...ask, ...(mode === "work" && { mode }), text: ask.text.replaceAll("\r\n", "\n") });
+/** What a client sends. Older sessions refuse keys they don't know, so the defaults never go over the wire. */
+export const outgoing = ({ mode, waitMs, ...ask }: Ask) => ({ ...ask, ...(mode === "work" && { mode }), ...(waitMs !== undefined && waitMs !== QUESTION_MS && { waitMs }), text: ask.text.replaceAll("\r\n", "\n") });
 const snapshot = ({ requestId, threadId, state, answer, release }: Entry) => ({ requestId, threadId, state, answer, release });
 export function record(data: unknown): data is Record<string, unknown> {
   return !!data && typeof data === "object" && !Array.isArray(data);
@@ -57,11 +59,29 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
     if (pending?.app === app) settle(pending, "cancelled");
     histories.delete(app);
   }
-  function identify(wake: string) {
+  function identify(wake: string, busy?: unknown) {
     const q = active();
     if (!q || q.wake !== wake || q.ticket) return unavailable;
+    if (busy === "all" || (busy === "answer" && !q.work)) {
+      settle(q, "busy");
+      return unavailable;
+    }
     q.ticket = randomUUID();
     return { ticket: q.ticket, deadline: q.deadline, draft: q.draft, auto: auto && q.auto, work: q.work, app: q.app, threadId: q.threadId, text: q.text };
+  }
+  /** Whether this question may still start a turn. The app can cancel it while Claude Code holds the message. */
+  function enter(ticket: string) {
+    const q = active();
+    if (!q || !ticket || q.ticket !== ticket) return unavailable;
+    q.entered = true;
+    return { ok: true };
+  }
+  /** Takes the wake instead when the session never learned the ticket, so only before a turn has it. */
+  function busy(id: string) {
+    const q = active();
+    if (!q || !id || (q.ticket !== id && (q.entered || q.wake !== id))) return unavailable;
+    settle(q, "busy");
+    return { ok: true };
   }
   function review(ticket: string, text: unknown) {
     const q = active();
@@ -93,7 +113,7 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
     return (data: unknown, signal: AbortSignal, client?: string) => {
       if (history !== histories.get(app) || !record(data)) return unavailable;
       const local = app === LOCAL_APP;
-      if (data.op === "session") return local ? { ...target, release: auto ? "auto" : "manual" } : target;
+      if (data.op === "session") return local ? { ...target, release: auto ? "auto" : "manual", limits } : target;
       const { op, instanceId, requestId, threadId, text } = data;
       if (instanceId !== target.instanceId || typeof requestId !== "string" || !UUID.test(requestId)) return invalid;
       const current = active();
@@ -102,11 +122,13 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
       const prior = history.get(id);
       if (op === "ask") {
         if (!safe(text, MAX_QUESTION) || typeof threadId !== "string" || !NAME.test(threadId)
-          || Object.keys(data).some(k => !["op", "instanceId", "requestId", "threadId", "text", "mode", ...(local ? ["release"] : [])].includes(k))) return invalid;
+          || Object.keys(data).some(k => !["op", "instanceId", "requestId", "threadId", "text", "mode", "waitMs", ...(local ? ["release"] : [])].includes(k))) return invalid;
+        const waitMs = data.waitMs ?? QUESTION_MS;
+        if (typeof waitMs !== "number" || !Number.isInteger(waitMs) || waitMs < QUESTION_MS || waitMs > MAX_QUESTION_MS) return invalid;
         // Anything but the exact words stays reviewed and answer-only.
         const unreviewed = data.release === "auto";
         const work = data.mode === "work";
-        const digest = createHash("sha256").update(JSON.stringify([threadId, text, unreviewed, work])).digest("hex");
+        const digest = createHash("sha256").update(JSON.stringify([threadId, text, unreviewed, work, waitMs])).digest("hex");
         if (prior) return prior.digest === digest ? snapshot(prior) : { error: "conflict" };
         if (current || sending) return { error: "busy" };
         const time = now();
@@ -120,11 +142,11 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
         recent = recent.filter(start => start > time - WINDOW);
         if (recent.length >= BURST || (recent.at(-1) ?? -Infinity) > time - INTERVAL) return { error: "rate_limited" };
         recent.push(time);
-        const entry: Entry = { requestId, threadId, app, text, digest, state: "pending", deadline: time + QUESTION_MS,
+        const entry: Entry = { requestId, threadId, app, text, digest, state: "pending", deadline: time + waitMs,
           waiters: new Set(), draft, auto: unreviewed, work, wake: randomUUID() };
         pending = entry;
         history.set(id, entry);
-        deadline = setTimeout(() => settle(entry, "timeout"), QUESTION_MS).unref();
+        deadline = setTimeout(() => settle(entry, "timeout"), waitMs).unref();
         sending = true;
         void dispatch(entry.wake).catch(() => "unknown" as const).then(state => {
           sending = false;
@@ -148,5 +170,5 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
       return snapshot(prior);
     };
   }
-  return { grant, identify, review, answer, revoke, auto: (on: boolean) => { auto = on; } };
+  return { grant, identify, enter, busy, review, answer, revoke, auto: (on: boolean) => { auto = on; } };
 }

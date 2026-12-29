@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { LOCAL_APP, QUESTION_MS } from "../shared/channel.ts";
+import { LOCAL_APP, MAX_QUESTION_MS, QUESTION_MS } from "../shared/channel.ts";
 import { outgoing, questions, type Delivery } from "../src/channel/questions.ts";
 
 function setup() {
@@ -107,6 +107,22 @@ test("only an exact work mode lets a question change the project, and a client n
     advance(10_000);
   }
   assert.ok(!("mode" in outgoing({ ...ask, mode: "answer" })));
+});
+
+test("an app can wait up to 30 minutes, and the default never goes to an older session", async () => {
+  const { one, signal, ask, store, status, wakes, advance, deliver } = setup();
+  for (const waitMs of [QUESTION_MS - 1, MAX_QUESTION_MS + 1, QUESTION_MS + 0.5, "600000"]) {
+    assert.deepEqual(await one({ ...ask, waitMs }, signal), { error: "invalid" });
+  }
+  await one({ ...ask, waitMs: MAX_QUESTION_MS }, signal);
+  await deliver("queued");
+  assert.deepEqual(await one(ask, signal), { error: "conflict" });
+  advance(MAX_QUESTION_MS - 1);
+  assert.ok("ticket" in store.identify(wakes[0]));
+  assert.equal((await status() as { state: string }).state, "queued");
+  advance(1);
+  assert.equal((await status() as { state: string }).state, "timeout");
+  assert.ok(!("waitMs" in outgoing({ ...ask, waitMs: QUESTION_MS })));
 });
 
 for (const reason of ["cancel", "revoke", "timeout", "sensitive"]) test(reason + " closes a question even during review", async () => {

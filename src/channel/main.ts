@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNEL_DIR, UUID } from "../../shared/channel.ts";
 import { autoConnect } from "./auto-connect.ts";
+import { find } from "./find.ts";
 import { createChannel, SelectionError } from "./client.ts";
 import { localEpoch } from "./epoch.ts";
 import { localSessions } from "./local.ts";
@@ -18,6 +19,7 @@ export const shipgang = localSessions(dir);
 // Other programs import bridge from dist/channel.mjs.
 export { shipgang as bridge };
 const LIFE_MS = 10_000;
+const FIND_MS = 3000;
 const send = (data: unknown) => process.stdout.write(JSON.stringify(data) + "\n");
 
 function parse(line: string) {
@@ -52,12 +54,12 @@ async function client(app: string, alias: string) {
 async function exchange(channel: ReturnType<typeof createChannel>) {
   for await (const data of lines()) {
     if (!record(data)) { send({ error: "invalid" }); continue; }
-    const { op, to, requestId, threadId, text, mode } = data;
+    const { op, to, requestId, threadId, text, mode, waitMs } = data;
     try {
       if (op === "session") { send(await channel.session()); continue; }
       if (typeof requestId !== "string") { send({ error: "invalid" }); continue; }
       if (op === "ask" && typeof to === "string" && typeof threadId === "string" && typeof text === "string") {
-        send(await channel.ask(to, { requestId, threadId, text, mode: mode === "work" ? mode : undefined }));
+        send(await channel.ask(to, { requestId, threadId, text, mode: mode === "work" ? mode : undefined, waitMs: waitMs as number | undefined }));
       } else if (op === "get" || op === "wait" || op === "cancel") send(await channel[op](requestId));
       else send({ error: "invalid" });
     } catch (error) { send({ error: error instanceof Unconfirmed ? "unknown" : error instanceof SelectionError ? "select_session" : "offline" }); }
@@ -73,6 +75,12 @@ async function main([op, app, alias]: string[]) {
   if (op === "stop-local" && app && UUID.test(app)) { send(await localEpoch(dir, app)); return; }
   if (op === "discover") { send(await discover(dir)); return; }
   if (op === "client") return client(app, alias);
+  if (op === "find") {
+    const { value } = await lines().next();
+    if (!record(value) || typeof value.root !== "string" || typeof value.query !== "string") throw new Error("Invalid input");
+    send(await find(value.root, value.query, Date.now() + FIND_MS));
+    return;
+  }
   if (op !== "serve" && op !== "control") throw new Error("Invalid command");
   const first = await lines().next();
   const input = first.value;

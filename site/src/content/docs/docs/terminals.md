@@ -40,10 +40,16 @@ Open `/shipgang live`. Choose a listening session, write one question and click 
 
 Open **Settings → App access** in the receiving session. **The app marks what each message may do:**
 
-- **Answer only** is the default. ShipGang tells Claude to read the project if needed, but change nothing.
-- **Work** lets Claude edit files, run commands and change project configuration for that message, but not Claude’s own permission settings or hooks.
+- **Answer only** is the default. For that turn, ShipGang blocks every tool except reading and searching the project, in any permission mode. Files outside the project, common secret files such as `.env` and private keys, and files your own **Read** rules deny are blocked too.
+- **Work** lets Claude edit files, run commands and change project configuration for that message. ShipGang tells Claude not to change its own permission settings or hooks, but doesn’t enforce it.
 
-These are instructions to Claude, not a sandbox, and ShipGang can’t check who typed the message. The session’s permission mode still decides what needs your approval. In a mode that skips prompts, work runs without asking. It can start before you review the reply and may cost money. Share only with apps you trust, especially if an app passes on text from other people.
+The session’s permission mode decides what work needs your approval. In a mode that skips prompts, work runs without asking. It can start before you review the reply and may cost money. ShipGang can’t check who typed a message or recognize every secret. An answer can also draw on what’s already in the chat. In Claude Code’s experimental Code Mode, a script that’s still running when the answer turn ends is no longer limited to reading; your session’s permissions still apply. Share only with apps you trust, especially if an app passes on text from other people.
+
+An answer needs its own turn. If Claude is already working, or a message you typed is still waiting, the app is told it’s busy. If you send a message during an answer turn, that turn stops, Claude turns to you and the app is told it’s busy. Pressing **Esc** also stops it and closes the app’s question. Work can join the running turn. If a turn ends without a reply, the app is told right away, even if work was done.
+
+After you press **Esc**, Claude Code holds new app messages until you send something. ShipGang drops a held message if its question has closed by then.
+
+An app waits five minutes for a reply, or up to 30 if it asks to. Messages and replies can be up to 8,000 characters. A long reply is printed in the chat before you choose whether to send it.
 
 - **Pair one app:** start pairing in the app, click **Refresh**, select its request and compare the codes. If they match and you trust the app, confirm **Pair app**. Choose **Keep private** or **Send reply** for each answer. Select a paired app to **Revoke** it. Pair again after restart.
 - **Any app on this account:** Local sharing lets any app running as your OS user ask. Choose **This session only** or **This & future sessions**. The latter includes new and resumed terminal chats across projects. Check **Here** and **New** separately.
@@ -52,4 +58,4 @@ Local replies normally need review. If you enable **Auto reply** for the session
 
 To switch from Local to pairing, stop Local here first. To switch the other way, revoke paired apps first.
 
-**Stop here** leaves future sharing unchanged. **Stop all Local** also turns off automatic sharing, without revoking paired apps. Stopping sharing or revoking an app doesn’t stop Claude or recall a sent answer. A message that has already arrived can still start work. See [What leaves your machine](/docs/privacy/).
+**Stop here** leaves future sharing unchanged. **Stop all Local** also turns off automatic sharing, without revoking paired apps. Stopping sharing or revoking an app doesn’t stop Claude or recall a sent answer. A message Claude has already started on continues. See [What leaves your machine](/docs/privacy/).

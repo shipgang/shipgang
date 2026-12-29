@@ -23,7 +23,7 @@ const inspector = { cwd: receipt.cwd, description: receipt.description, id: "rev
 const instance = "7900c180-678d-4f3a-b807-b82416c03068";
 function fixture(t) {
   const hooks = {};
-  reportHooks((name, hook) => { hooks[name] = hook; });
+  reportHooks((name, ...args) => { hooks[name] = args.at(-1); });
   const calls = [], notices = [], timers = new Set();
   const $ = {
     plan: { attempts: { reviewer: { launch: receipt.launch, agent: "claude", result: "started" } } },

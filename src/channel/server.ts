@@ -109,7 +109,9 @@ export async function serve(dir: string, cli: string, input: unknown) {
       revoke(data.app);
       return { ok: true, empty: !apps.size };
     }
-    if (data.op === "identify" && typeof data.wake === "string") return store.identify(data.wake);
+    if (data.op === "identify" && typeof data.wake === "string") return store.identify(data.wake, data.busy);
+    if (data.op === "enter" && typeof data.ticket === "string") return store.enter(data.ticket);
+    if (data.op === "busy" && typeof data.ticket === "string") return store.busy(data.ticket);
     if (data.op === "review" && typeof data.ticket === "string") return store.review(data.ticket, data.text);
     if (data.op === "answer" && typeof data.ticket === "string") return store.answer(data.ticket, data.text, data.auto === true);
     return { error: "invalid" };

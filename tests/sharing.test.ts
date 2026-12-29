@@ -42,7 +42,7 @@ test("Interactive pairing is composer-only, needs its listed reply tool and neve
   expect((await $.command.run({ ...cmd, args: "share review --interactive" })).text).toContain("Usage");
   expect(registered).toHaveLength(0);
   expect((await $.command.run(cmd)).text).toContain("not listed");
-  expect(registered).toEqual(["submit_answer"]);
+  expect(registered).toEqual(["submit_answer", "search_project"]);
   expect((await $.command.run({ ...cmd, args: "channels" })).text).toContain("off");
   expect(state.calls).toHaveLength(0);
 });

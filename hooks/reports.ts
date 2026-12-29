@@ -178,7 +178,7 @@ async function complete($: EngineInterface, event: TurnCompleteInput) {
 }
 
 export function reportHooks(on: On) {
-  on("turn.complete", async ($, e, next) => {
+  on("turn.complete", { agentId: /./ }, async ($, e, next) => {
     await complete($, e);
     return next(e);
   });
