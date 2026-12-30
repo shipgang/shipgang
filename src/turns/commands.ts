@@ -15,12 +15,17 @@ export class Commands {
     for (const command of advertised) {
       const name: unknown = command?.name;
       if (typeof name === "string" && COMMAND.test(name) && name === redact(name)) this.names.add(name);
-      if (this.names.size === MAX_COMMANDS) break;
     }
   }
 
   list(sessionId: string) {
-    return this.sessionId === sessionId ? [...this.names] : [];
+    if (this.sessionId !== sessionId) return [];
+    const shown: string[] = [];
+    for (const name of this.names) {
+      shown.push(name);
+      if (shown.length === MAX_COMMANDS) break;
+    }
+    return shown;
   }
 
   check(sessionId: string, text: string) {

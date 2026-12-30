@@ -15,8 +15,11 @@ const c = (code: string, s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
 // the most recently written file flips constantly.
 function newest(match?: string): string | undefined {
   if (!existsSync(TRANSCRIPT_DIR)) return;
-  const files = readdirSync(TRANSCRIPT_DIR).filter((f) => f.endsWith(".log") && (!match || f.includes(match))).sort();
-  return files.length ? join(TRANSCRIPT_DIR, files[files.length - 1]) : undefined;
+  let latest = "";
+  for (const name of readdirSync(TRANSCRIPT_DIR)) {
+    if (name > latest && name.endsWith(".log") && (!match || name.includes(match))) latest = name;
+  }
+  return latest ? join(TRANSCRIPT_DIR, latest) : undefined;
 }
 
 function paint(line: string): string {
@@ -45,13 +48,7 @@ const BLOCK_SIZE = 65_536;
 const offsets = new Map<string, Cursor>();
 
 /** Prints one block; true while the file has more to read. */
-function readLatest(): boolean {
-  const follow = !arg;
-  const latest = follow ? newest() : file ?? newest(arg);
-  if (latest && latest !== file) {
-    if (file) process.stdout.write(c("2", `\n\n── switched to ${singleLine(latest)} ──\n`));
-    file = latest;
-  }
+function readBlock(): boolean {
   if (!file) return false;
   const fd = openSync(file, "r");
   try {
@@ -84,32 +81,27 @@ function readLatest(): boolean {
   }
 }
 
-function step(): boolean {
+let pumping = false;
+// Pick the transcript once per refresh. Drain its backlog only as fast as the terminal or pipe takes it.
+async function pump() {
+  if (pumping) return;
+  pumping = true;
   try {
-    const more = readLatest();
+    const latest = arg ? file ?? newest(arg) : newest();
+    if (latest && latest !== file) {
+      if (file) process.stdout.write(c("2", `\n\n── switched to ${singleLine(latest)} ──\n`));
+      file = latest;
+    }
+    while (readBlock()) await (process.stdout.writableNeedDrain ? once(process.stdout, "drain") : new Promise(setImmediate));
     denied = false;
-    return more;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "EACCES" || code === "EPERM") {
       if (!denied) console.error("Transcript temporarily inaccessible. Waiting for read access…");
       denied = true;
-      return false;
-    }
-    if (code !== "ENOENT") throw error;
-    if (file) offsets.delete(file);
-    return false;
-  }
-}
-
-let pumping = false;
-// A backlog is read block after block, each one only after the terminal or pipe has taken the last, so a busy
-// agent cannot outrun the viewer and unread output does not pile up in memory.
-async function pump() {
-  if (pumping) return;
-  pumping = true;
-  try {
-    while (step()) await (process.stdout.writableNeedDrain ? once(process.stdout, "drain") : new Promise(setImmediate));
+    } else if (code === "ENOENT") {
+      if (file) offsets.delete(file);
+    } else throw error;
   } finally {
     pumping = false;
   }

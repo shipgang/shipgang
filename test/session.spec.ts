@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { randomBytes } from "node:crypto";
+import { Commands } from "../src/turns/commands.ts";
 
 process.env.SHIPGANG_HOME = mkdtempSync(join(tmpdir(), "sg-test-"));
 process.env.SHIPGANG_START_TIMEOUT_MS = "1500";
@@ -624,6 +625,14 @@ test("the pane can answer a supported question without changing turn attribution
   assert.equal(result.text, "choice: blue");
   assert.equal(s.overview(true).pending, undefined);
   await s.close();
+});
+
+test("the display limit does not reject the 65th advertised slash command", () => {
+  const commands = new Commands();
+  commands.replace("session", Array.from({ length: 65 }, (_, i) => ({ name: "run" + (i + 1) })));
+  assert.equal(commands.list("session").length, 64);
+  commands.check("session", "/run65 with arguments");
+  assert.throws(() => commands.check("session", "/run66"), /not advertised/);
 });
 
 test("native slash prompts require the current session's live ACP advertisement", async () => {

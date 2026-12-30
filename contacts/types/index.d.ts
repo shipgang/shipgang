@@ -54,6 +54,7 @@ declare module "claude-code" {
   }
   interface McpToolInputs {
     "mcp__shipgang-contacts__search_project": { query: string };
+    "mcp__shipgang-contacts__shared_notes": { save?: string; corrects?: string; find?: string };
     "mcp__shipgang-contacts__message_contact": {
       to?: string; text?: string; thread?: string; replyTo?: string; status?: string;
     };

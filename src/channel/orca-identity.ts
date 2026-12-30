@@ -4,12 +4,11 @@ import { dirname, join } from "node:path";
 import { UUID } from "../../shared/channel.ts";
 
 const OTHER = 0o077;
-const MAX_PANES = 512;
 
 // Orca IDs and vendor IDs are different namespaces. Never infer a link from a display name.
 export async function providerIds(ids: { cli: string; id: string }[], home = homedir()) {
   const result = new Map<string, { cli: string; id: string }>();
-  if (!ids.length || ids.length > MAX_PANES || !process.geteuid) return result;
+  if (!ids.length || !process.geteuid) return result;
   const root = process.platform === "darwin" ? join(home, "Library/Application Support") : join(home, ".config");
   const file = join(root, "Orca/agent-hooks/agent-identities.db");
   const uid = process.geteuid();

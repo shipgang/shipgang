@@ -7,8 +7,9 @@ const paneAt = (bodyColumns: number) => ({
   plugin: ID, component: "Pane", requestId: ID, surface: "terminal",
   props: { title: "Machines", isFocused: true, bodyColumns, placement: "dock", scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const);
-const BASE = "http://100.101.7.3:47621";
-const LINE = "/contacts join 100.101.7.3:47621 K7MPQ-3XHTR";
+const BASE = "https://100.101.7.3:47621";
+const PIN = "S".repeat(43) + "=";
+const LINE = "/contacts join 100.101.7.3:47621 K7MPQ-3XHTR " + PIN;
 const HOUR = 3_600_000;
 // sha256 of "machine-key", as the relay keeps it.
 const KEY_HASH = "07e9236af2ff422fe354b6152f4f57b73f956d59d8fa22632d3965259c1e1034";
@@ -17,7 +18,7 @@ type Options = { joined?: boolean; host?: boolean; other?: boolean };
 async function setup($: Engine, on: On, { joined = true, host = false, other = false }: Options = {}) {
   const clock = mock.clock(on);
   const now = clock.now();
-  mock.store(on, joined ? { relay: { base: BASE, key: "machine-key", machine: "studio" } } : {});
+  mock.store(on, joined ? { relay: { base: BASE, key: "machine-key", machine: "studio", pin: PIN } } : {});
   const hosted: Record<string, { hash: string }> = other ? { someone: { hash: "0".repeat(64) } } : { studio: { hash: KEY_HASH } };
   const relay = {
     answers: true, known: true, me: "studio", hosted, paths: [] as string[], focus: [] as string[], admin: [] as string[][], copied: "",
@@ -32,27 +33,33 @@ async function setup($: Engine, on: On, { joined = true, host = false, other = f
     if (host && e.path === "/home/me/.shipgang-contacts/relay.json") return { value: JSON.stringify({ port: 47621, admin: "never shown", machines: relay.hosted }) };
     throw new Error("ENOENT");
   });
-  on("http.fetch", (_, e) => {
-    if (!relay.answers) throw new Error("ECONNREFUSED");
-    const path = e.url.replace(/^http:\/\/[^/]+/, "");
-    const body = e.init?.body ? JSON.parse(String(e.init.body)) as { name?: string; machine?: string } : {};
+  // The relay, as curl reaches it: the call is in the config on stdin.
+  const relayCall = (config: string) => {
+    const done = (exitCode: number, stdout = "") => ({ value: { exitCode, stdout, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
+    if (!relay.answers) return done(7);
+    const pin = /^pinnedpubkey = "sha256\/\/(.*)"$/m.exec(config)?.[1];
+    if (pin !== undefined && pin !== PIN) return done(90);
+    const path = /^url = "https:\/\/[^/]+([^"]*)"/m.exec(config)![1]!;
+    const raw = /^data-raw = "(.*)"$/m.exec(config)?.[1] ?? "{}";
+    const body = JSON.parse(raw.replace(/\\(.)/g, "$1")) as { name?: string; machine?: string };
     relay.paths.push(path);
-    const reply = (status: number, value?: unknown) => ({ value: { status, ok: status === 200, headers: {}, text: value === undefined ? "" : JSON.stringify(value) } });
-    if (path === "/hello") return reply(200, { relay: "shipgang-contacts" });
+    const reply = (status: number, value?: unknown) => done(0, (value === undefined ? "" : JSON.stringify(value)) + "\n" + status);
+    if (path === "/hello") return reply(200, { relay: "shipgang-contacts", pin: PIN });
     if (path === "/machines") return relay.known ? reply(200, { me: relay.me, machines: relay.machines }) : reply(401, { say: "Unknown machine." });
     if (path === "/rename" && body.name === "linuxbox") return reply(409, { say: "linuxbox is taken." });
     if (path === "/rename") return reply(200, { machine: relay.me = body.name! });
-    if (path === "/join") return reply(200, { machine: relay.me = body.machine!, key: "new-key" });
+    if (path === "/join") return reply(200, { machine: relay.me = body.machine!, key: "new-key-0123456789" });
     return reply(200, path === "/inbox" || path === "/contacts" ? [] : {});
-  });
+  };
   on("process.run", (_, e) => {
+    if (e.argv[0] === "curl") return relayCall(e.init?.stdin ?? "");
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
     if (e.argv[0] === "node") {
       relay.admin.push([...e.argv]);
       return ok(e.argv[2] === "code" ? "Join code: K7MPQ-3XHTR (one use, 10 min)\nOn another machine, in Claude Code: " + LINE : "Removed.");
     }
     if (e.argv[0] === "hostname") return ok("laptop\n");
-    if (e.argv[1] === "status") return ok(JSON.stringify({ Peer: { a: { DNSName: "studio.tail.ts.net.", TailscaleIPs: ["100.101.7.3"], Online: true } } }));
+    if (e.argv[1] === "status") return ok(JSON.stringify({ BackendState: "Running", Peer: { a: { DNSName: "studio.tail.ts.net.", TailscaleIPs: ["100.101.7.3"], Online: true } } }));
     throw new Error("unexpected " + e.argv.join(" "));
   });
   on("ui.open", () => ({ value: { isPlaced: true } }));
@@ -117,10 +124,10 @@ test("a machine that has not joined finds a relay on Tailscale and joins from th
   const { ui, relay } = await setup($, on, { joined: false });
   expect(await ui.find({ type: "Text", text: /relay\/relay\.mjs$/ })).toBeDefined();
   await ui.press({ key: "join" });
-  expect(await ui.find({ type: "Text", text: /^Type the relay's address/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /^Paste the line the relay shows/ })).toBeDefined();
   await ui.press({ key: "find" });
   await ui.press({ key: "found-0" });
-  expect(await ui.find({ type: "Text", text: /^Type the relay's address/ })).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: /^Paste the line the relay shows/ })).toBeUndefined();
   expect((await ui.find({ key: "address", type: "Input" }))?.props).toMatchObject({ value: "100.101.7.3:47621" });
   await ui.input({ key: "code", text: "K7MPQ-3XHTR", kind: "submit" });
   expect(relay.paths).toContain("/join");

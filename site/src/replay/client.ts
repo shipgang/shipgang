@@ -34,7 +34,7 @@ export function start(root: HTMLElement) {
     for (const [agent, hand] of Object.entries(crew)) {
       const h = hands[agent];
       if (!h) continue;
-      for (const key of ["busy", "done"] as const) h.toggleAttribute("data-" + key, !!hand[key]);
+      for (const key of ["post", "left", "busy", "done"] as const) h.toggleAttribute("data-" + key, !!hand[key]);
     }
   }
 

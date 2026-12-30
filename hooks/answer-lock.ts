@@ -1,4 +1,5 @@
 import type { EngineInterface, On, PromptSubmitInput, TurnCompleteInput } from "claude-code";
+import { MAX_SEARCH_LINES } from "../shared/channel";
 import { SEARCH as CONTACTS_SEARCH, TOOL as CONTACTS } from "../contacts/hooks/names";
 import { readable } from "../contacts/hooks/read-only";
 import { SEARCH, TOOL, validQuery, type Question } from "./channel-tools";
@@ -63,6 +64,20 @@ export function endTurn($: EngineInterface, e: TurnCompleteInput) {
   return true;
 }
 
+async function searchPage($: EngineInterface, root: string, query: string, after: string, timeoutMs: number) {
+  const cwd = $.plugin.root;
+  const found = await $.process.run(["node", cwd + "/dist/channel.mjs", "find"], {
+    cwd, stdin: JSON.stringify({ root, query, after }), timeoutMs,
+  });
+  if (found.exitCode !== 0 || found.isStdoutTruncated) return;
+  const { matches, partial }: { matches: { path: string; text?: string }[]; partial: boolean } = JSON.parse(found.stdout);
+  const allowed = new Set<string>();
+  await readWithDeadline($, Promise.all([...new Set(matches.map(m => m.path))].map(async path => {
+    if ((await $.tool.check({ tool: "Read", input: { file_path: root + "/" + path } })).decision === "allow") allowed.add(path);
+  })));
+  return { matches, partial, allowed };
+}
+
 export function answerLock(on: On) {
   on("turn.start", (_, e, next) => {
     if (e.agentId === undefined) {
@@ -88,18 +103,35 @@ export function answerLock(on: On) {
   // Claude has no search tool of its own by default: it searches with Bash, which can also change files.
   on("tool.run", { tool: SEARCH }, async ($, e) => {
     if (!locked || e.agentId !== undefined || !validQuery(e.query)) return { deny: "Only for answering an app message." };
-    const cwd = $.plugin.root, root = await $.session.cwd();
-    const found = await $.process.run(["node", cwd + "/dist/channel.mjs", "find"], {
-      cwd, stdin: JSON.stringify({ root, query: e.query }), timeoutMs: SEARCH_MS,
-    });
-    if (found.exitCode !== 0 || found.isStdoutTruncated) return NO_SEARCH;
-    const { matches, partial }: { matches: { path: string; text?: string }[]; partial: boolean } = JSON.parse(found.stdout);
-    // The search runs outside the person's Read rules, so ask them about each file.
-    const readable = new Set<string>();
-    await readWithDeadline($, Promise.all([...new Set(matches.map(m => m.path))].map(async path => {
-      if ((await $.tool.check({ tool: "Read", input: { file_path: root + "/" + path } })).decision === "allow") readable.add(path);
-    })));
-    const lines = matches.filter(m => readable.has(m.path)).map(m => m.path + (m.text ? ":" + m.text : ""));
+    const root = await $.session.cwd();
+    const until = await $.clock.now() + SEARCH_MS;
+    const lines: string[] = [];
+    let after = "", partial = false, keep = 0;
+    while (lines.length < MAX_SEARCH_LINES) {
+      const timeoutMs = until - await $.clock.now();
+      if (timeoutMs <= 0) { partial = true; break; }
+      const page = await searchPage($, root, e.query, after, timeoutMs).catch(() => undefined);
+      if (!page) {
+        if (!after) return NO_SEARCH;
+        partial = true;
+        break;
+      }
+      partial ||= page.partial;
+      // A page can end in the middle of a readable file. Replace the hits after the last refusal
+      // only once their replacement has passed the Read checks.
+      lines.length = keep;
+      after = "";
+      for (const m of page.matches) {
+        if (!page.allowed.has(m.path)) {
+          after = m.path;
+          keep = lines.length;
+        } else {
+          lines.push(m.path + (m.text ? ":" + m.text : ""));
+          if (lines.length === MAX_SEARCH_LINES) break;
+        }
+      }
+      if (!after || !page.partial || page.matches.length < MAX_SEARCH_LINES) break;
+    }
     return { result: (lines.join("\n") || "No match.") + (partial ? "\n(Not everything was searched or shown. Use a narrower text.)" : "") };
   }).catch(() => NO_SEARCH);
 }

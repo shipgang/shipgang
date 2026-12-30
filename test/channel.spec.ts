@@ -31,6 +31,23 @@ function setup() {
     deliver: async (state: Delivery) => { complete(state); await setImmediate(); } };
 }
 
+test("a longer first deadline does not block reclaiming later local requests", async () => {
+  const { ask, store, signal, advance, deliver } = setup();
+  const send = store.grant(LOCAL_APP);
+  const first = { ...ask, waitMs: MAX_QUESTION_MS };
+  await send(first, signal);
+  await deliver("refused");
+  for (let i = 1; i < 512; i++) {
+    await send({ ...ask, requestId: randomUUID() }, signal);
+    await deliver("refused");
+  }
+  advance(3_600_000 + QUESTION_MS);
+  const next = await send({ ...ask, requestId: randomUUID() }, signal);
+  assert.equal((next as { state: string }).state, "pending");
+  await deliver("refused");
+  assert.equal((await send(first, signal) as { state: string }).state, "refused");
+});
+
 test("long-running local sharing preserves recent duplicates and reclaims old history", async () => {
   const { ask, store, signal, advance, wakes, deliver } = setup();
   const send = store.grant(LOCAL_APP);

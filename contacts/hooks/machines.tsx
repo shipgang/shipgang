@@ -1,7 +1,7 @@
 import type { EngineInterface, On, RenderChildren, RenderInput, UiPressArgument } from "claude-code";
 import type { Here } from "./deliver";
 import type { ReadLock } from "./lock";
-import { findRelays, joined, joinRelay, leaveRelay, machinesOf, relayHere, renameMachine, type Found, type Joined, type Machine, type Relay } from "./relay";
+import { at, findRelays, joined, joinRelay, leaveRelay, machinesOf, REFUSED, denied, relayHere, renameMachine, type Failure, type Found, type Joined, type Machine, type Relay } from "./relay";
 
 export const PANE = "shipgang-contacts";
 const REFRESH_MS = 4000;
@@ -12,7 +12,7 @@ const FOCUS_MS = 50;
 // ShipGang's pane colors, copied: this plugin installs on its own.
 const ink = { accent: "claude", running: "success", muted: "subtle" } as const;
 
-type Reach = "ok" | "down" | "removed";
+type Reach = "ok" | "removed" | Failure;
 type Page = {
   joined?: Joined; machines?: Machine[]; reach?: Reach; host: boolean; now: number; leaving?: boolean;
   confirm?: string; rename?: string; renameError?: string; add?: string; addError?: string; copied?: boolean; notice?: string;
@@ -51,9 +51,9 @@ async function load($: EngineInterface, lock: ReadLock, relay: Relay, probe: boo
   if (probe && !lock.locked) page.host = await relayHere($, j).catch(() => false);
   page.joined = j;
   if (got === "removed") relay.removed = true;
-  else if (got) relay.removed = false;
-  page.reach = got === "removed" ? "removed" : got ? "ok" : "down";
-  page.machines = Array.isArray(got) ? got.filter(m => m.machine !== j.machine).sort((a, b) => a.machine.localeCompare(b.machine)) : undefined;
+  else if (Array.isArray(got)) relay.removed = false;
+  page.reach = Array.isArray(got) ? "ok" : got;
+  page.machines = Array.isArray(got) ? got.filter(m => m.machine !== j.machine).sort((a, b) => Number(!a.terminals) - Number(!b.terminals) || a.machine.localeCompare(b.machine)) : undefined;
 }
 
 async function admin($: EngineInterface, args: string[]) {
@@ -103,10 +103,11 @@ function stop() {
 function join($: EngineInterface) {
   if (page.joining || !ctx) return;
   const { here, relay } = ctx;
-  const [address, code] = [page.address.trim(), page.code.trim()];
-  if (!address || !code) return act($, { joinError: "Type the relay's address and the code it shows." });
+  // The whole line the relay printed may be pasted into Address.
+  const [address, code, pin] = (page.address + " " + page.code).trim().replace(/^\/contacts\s+join\s+/, "").split(/\s+/);
+  if (!address || !code) return act($, { joinError: "Paste the line the relay shows, or type its address and its code and pin." });
   return act($, { joining: true, joinError: undefined }, async () => {
-    const done = await joinRelay($, here, relay, address, code).finally(() => { page.joining = false; });
+    const done = await joinRelay($, here, relay, address, code, pin).finally(() => { page.joining = false; });
     if (done.ok) Object.assign(page, { address: "", code: "", found: undefined });
     else page.joinError = done.say;
     await redraw($, true);
@@ -132,7 +133,7 @@ function save($: EngineInterface) {
 
 function add($: EngineInterface) {
   return act($, { addError: undefined, copied: false }, async () => {
-    const line = /in Claude Code: (\/contacts join \S+ \S+)/.exec(await admin($, ["code"]))?.[1];
+    const line = /in Claude Code: (\/contacts join \S+ \S+ \S+)/.exec(await admin($, ["code"]))?.[1];
     if (line) page.add = line;
     else page.addError = "The relay gave no code.";
   }, () => page.add ? "copy" : "add");
@@ -225,11 +226,11 @@ function render($: EngineInterface, e: RenderInput<"Pane">) {
     const found = page.found;
     return <Box flexDirection="column">
       {title}
-      {j && <Text color="warning">The relay at {j.base.slice(7)} no longer knows "{j.machine}".</Text>}
+      {j && <Text color="warning">The relay at {at(j.base)} no longer knows "{j.machine}".</Text>}
       <Text bold>Join a relay</Text>
-      <Input key="address" label="Address" placeholder="100.x.y.z:47621" value={page.address} rows={1} submitLabel="join"
+      <Input key="address" label="Address" placeholder="100.x.y.z:47621, or the whole line" value={page.address} rows={1} submitLabel="join"
         onInput={v => typed({ address: v })} onSubmit={v => { page.address = v; void join($); }} />
-      <Input key="code" label="Code" placeholder="the code the relay machine shows" value={page.code} rows={1} submitLabel="join"
+      <Input key="code" label="Code" placeholder="the code and pin the relay machine shows" value={page.code} rows={1} submitLabel="join"
         onInput={v => typed({ code: v })} onSubmit={v => { page.code = v; void join($); }} />
       {page.joinError && <Text color="error">{page.joinError}</Text>}
       <Box justifyContent="space-between">
@@ -246,7 +247,8 @@ function render($: EngineInterface, e: RenderInput<"Pane">) {
     </Box>;
   }
 
-  const down = page.reach === "down";
+  const refused = !j.machine && ctx?.relay.refused;
+  const down = page.reach !== undefined && page.reach !== "ok" && !refused;
   const ok = page.reach === "ok";
   const host = page.host && ok;
   const self = page.confirm === "leave"
@@ -264,16 +266,19 @@ function render($: EngineInterface, e: RenderInput<"Pane">) {
           <Button plain key="cancel" onPress={() => act($, { rename: undefined, renameError: undefined }, undefined, () => "rename")}>Cancel</Button>
         </Box>
       </Box>
-      : row("self", narrow ? "This machine  " + j.machine : "This machine", narrow ? undefined : <Text bold wrap="truncate-end">{j.machine}</Text>, [
-        !down && <Button plain key="rename" onPress={() => act($, { rename: j.machine, confirm: undefined, add: undefined }, undefined, () => "rename-field")}>Rename</Button>,
+      : row("self", narrow ? "This machine  " + (j.machine || "joining…") : "This machine", narrow ? undefined : <Text bold wrap="truncate-end">{j.machine || "joining…"}</Text>, [
+        !down && !refused && <Button plain key="rename" onPress={() => act($, { rename: j.machine, confirm: undefined, add: undefined }, undefined, () => "rename-field")}>Rename</Button>,
         <Button plain key="leave" onPress={() => act($, { confirm: "leave", rename: undefined, add: undefined }, undefined, () => "cancel")}>Leave</Button>,
       ], true);
   const machines = page.machines ?? [];
   return <Box flexDirection="column">
     {title}
     {self}
-    {row("relay", "Relay", <Text wrap="truncate-end">{j.base.slice(7)}</Text>,
-      down ? <Text color="warning">does not answer</Text> : ok && <Text color={ink.running}>● connected</Text>, true)}
+    {row("relay", "Relay", <Text wrap="truncate-end">{at(j.base)}</Text>,
+      down ? <Text color="warning">{page.reach === "other" ? "another key" : page.reach === "curl" ? "no curl" : page.reach === "unpinned" ? "curl cannot pin" : "does not answer"}</Text>
+        : ok && <Text color={ink.running}>● connected</Text>, true)}
+    {down && page.reach !== "down" && <Text color="warning" wrap="wrap">{denied(page.reach as Failure, j.base)}</Text>}
+    {refused && <Text color="warning" wrap="wrap">{REFUSED}</Text>}
     {ok && <Text color={ink.muted}>{"─".repeat(Math.max(1, e.props.bodyColumns))}</Text>}
     {ok && !machines.length && <Text dimColor>No other machine has joined{host ? " yet." : "."}</Text>}
     {ok && machines.map(m => page.confirm === "remove:" + m.machine

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { build, NAMES, permissionCard, toText, type Geometry, type Replay } from "../src/replay/model.ts";
+import { build, CREW, NAMES, permissionCard, toText, type Geometry, type Replay } from "../src/replay/model.ts";
 import { crop, parse } from "../src/terminal/ansi.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -96,6 +96,22 @@ test("the round starts at the first letter, opens the top row and ends on the an
   assert.equal(r.still.frame, r.steps.filter(s => s.frame?.startsWith("summary-")).at(-1)!.frame);
   assert.deepEqual(toText(r.frames[r.still.frame].chat), toText(r.frames.summary.chat));
   for (const hand of Object.values(r.still.crew)) assert.deepEqual(hand, { done: true });
+});
+
+test("each worker sets off on its own call and returns only after finishing", () => {
+  for (const agent of CREW) {
+    const moves = r.steps.filter(s => s.crew?.[agent]);
+    assert.deepEqual(moves.map(s => s.crew![agent]), [
+      { post: false, left: false, busy: false, done: false },
+      { post: true },
+      { busy: true },
+      { busy: false, done: true },
+      { post: false, left: true, done: false },
+    ], agent);
+    assert.equal(moves[1].frame, "new-" + agent);
+    assert.ok(moves[2].at - moves[1].at >= 600, "the run finishes before the feed starts");
+    assert.ok(r.loop - moves[4].at >= 600, "the return fits before reset");
+  }
 });
 
 const geometry = JSON.parse(read("../src/captures/frames.json"));

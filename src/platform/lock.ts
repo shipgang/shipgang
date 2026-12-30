@@ -8,7 +8,8 @@ const FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW 
 // Darwin sys/fcntl.h; Node accepts numeric open flags but doesn't export O_EXLOCK.
 const DARWIN_EXLOCK = 0x20;
 const LOCK_DELAY_MS = 10;
-const LOCK_TIMEOUT_MS = 400;
+// Several terminals opened at once on a slow machine take turns; half a second was too short for three.
+const LOCK_TIMEOUT_MS = 2000;
 const MS_PER_SECOND = 1000;
 
 // flock(2) belongs to the open file description shared with fd 3, not the helper process.

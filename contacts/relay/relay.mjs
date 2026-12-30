@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // One relay carries contacts messages between the machines of one owner on a LAN or a tailnet.
 // Only this machine needs Node; the others join it from Claude Code with /contacts join.
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual, X509Certificate } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:https";
 import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -12,17 +13,28 @@ const CODE_MS = Number(process.env.CONTACTS_RELAY_CODE_MS) || 600_000;
 // No look-alikes (0 O 1 I L), and long enough that guessing needs no counter, which anyone could use up to close it.
 const CODE_LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTH = 10;
-// A terminal asks every few seconds; one silent this long is closed.
+// A terminal that has stopped waiting and does not ask again this long is closed.
 const GONE_MS = 20_000;
+// A laptop asleep or off the network is silent, not closed: a message for one of its terminals waits this long for it.
+const ABSENT_MS = 86_400_000;
+// Under curl's 35 s and most NAT idle timeouts; set lower by the specs only.
+const HOLD_MS = Number(process.env.CONTACTS_RELAY_HOLD_MS ?? 25_000);
 const KEEP_MS = 7 * 86_400_000;
 const MAX_BODY = 65_536;
+const NOTE_MAX = 2000;
+const NOTES_KEPT = 2000;
+const FOUND = 5;
+const CORRECTIONS_SHOWN = 3;
 const ID = /^[\w.:@-]{1,200}$/;
+const HOLD = Symbol("hold");
+const NAME_MAX = 32;
 
 const usage = `Usage:
   node relay.mjs [--port ${PORT}] [--listen ADDRESS]... [--state FILE]   run the relay
   node relay.mjs code [--state FILE]             a new join code and the line to type on another machine
   node relay.mjs list [--state FILE]             the joined machines
-  node relay.mjs remove MACHINE [--state FILE]   its key stops working`;
+  node relay.mjs remove MACHINE [--state FILE]   its key stops working
+  node relay.mjs key [new | off] [--state FILE]  the join file every machine gets a copy of; new replaces its key, off deletes it`;
 
 function parse(argv) {
   const o = { command: "start", rest: [], port: PORT, listen: [], state: join(homedir(), ".shipgang-contacts", "relay.json") };
@@ -32,14 +44,14 @@ function parse(argv) {
     else if (a === "--listen") o.listen.push(argv[++i]);
     else if (a === "--state") o.state = argv[++i];
     else if (a === "-h" || a === "--help") o.command = "help";
-    else if (i === 0 && ["start", "code", "list", "remove"].includes(a)) o.command = a;
+    else if (i === 0 && ["start", "code", "list", "remove", "key"].includes(a)) o.command = a;
     else o.rest.push(a);
   }
   if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) o.command = "help";
   return o;
 }
 
-/** Plain http is only for networks the owner controls: loopback, the LAN's private ranges and the tailnet. */
+/** Only networks the owner controls: loopback, the LAN's private ranges and the tailnet. */
 function kindOf(ip) {
   if (ip === "127.0.0.1" || ip === "::1") return "this machine";
   // A leading zero reads as octal to some URL parsers: 010.0.0.5 would be 8.0.0.5.
@@ -70,26 +82,64 @@ function same(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-function load(path) {
+function load(path, fresh = { admin: randomBytes(32).toString("base64url"), machines: {}, messages: [] }) {
   try { return JSON.parse(readFileSync(path, "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
-  return { admin: randomBytes(32).toString("base64url"), machines: {}, messages: [] };
+  return fresh;
 }
 function save(path, state) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path + ".tmp", JSON.stringify(state), { mode: 0o600 });
+  writeFileSync(path + ".tmp", typeof state === "string" ? state : JSON.stringify(state), { mode: 0o600 });
   renameSync(path + ".tmp", path);
+}
+
+/** Made once and kept: its key's hash is in every join line and join file, so a new one means joining every machine again. */
+function certificate(dir) {
+  const files = { key: join(dir, "relay.key"), cert: join(dir, "relay.crt") };
+  try {
+    const cert = readFileSync(files.cert);
+    return { key: readFileSync(files.key), cert, pin: pinOf(cert) };
+  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  process.umask(0o077);
+  try {
+    // LibreSSL, macOS's own openssl, writes the curve out in full without ec_param_enc, and curl's handshake then fails.
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve",
+      "-nodes", "-days", "36500", "-subj", "/CN=shipgang-contacts-relay", "-keyout", files.key + ".tmp", "-out", files.cert + ".tmp"], { stdio: "pipe" });
+  } catch (error) {
+    throw new Error(error.code === "ENOENT" ? "The relay makes its certificate once with openssl, and this machine has no openssl. Install it, then start the relay again."
+      : "openssl could not make the relay's certificate: " + String(error.stderr || error.message).trim());
+  }
+  for (const f of [files.key, files.cert]) { chmodSync(f + ".tmp", 0o600); renameSync(f + ".tmp", f); }
+  return certificate(dir);
+}
+/** curl's pinnedpubkey form: the sha256 of the key, so the certificate's dates and name never matter. */
+const pinOf = cert => createHash("sha256").update(new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" })).digest("base64");
+
+/** Over TLS to this machine's own relay, checked against the key in its folder before the admin token goes out. */
+function adminCall(port, pin, path, token, body) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path, method: "POST", agent: false, rejectUnauthorized: false,
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" } }, res => {
+      let text = "";
+      res.setEncoding("utf8").on("data", c => { text += c; }).on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text || "null") }));
+    });
+    req.on("error", reject).on("socket", socket => socket.once("secureConnect", () => {
+      if (pinOf(socket.getPeerX509Certificate().raw) !== pin) return req.destroy(new Error("Another key answers on port " + port + ": not this folder's relay. Nothing was sent."));
+      req.end(body);
+    }));
+  });
 }
 
 async function admin(o) {
   const state = load(o.state);
   if (!state.port) throw new Error("No relay has run with " + o.state);
-  const path = { code: "/admin/code", list: "/admin/list", remove: "/admin/remove" }[o.command];
-  const r = await fetch("http://127.0.0.1:" + state.port + path, {
-    method: "POST", headers: { authorization: "Bearer " + state.admin }, body: JSON.stringify({ machine: o.rest[0] }),
-  }).catch(() => { throw new Error("The relay is not running on this machine (port " + state.port + ")."); });
-  const body = await r.json();
-  if (!r.ok) throw new Error(body?.say ?? "Refused: " + r.status);
+  const pin = pinOf(readFileSync(join(dirname(o.state), "relay.crt")));
+  const path = { code: "/admin/code", list: "/admin/list", remove: "/admin/remove", key: "/admin/key" }[o.command];
+  const r = await adminCall(state.port, pin, path, state.admin, JSON.stringify({ machine: o.rest[0], op: o.rest[0] }))
+    .catch(error => { throw /Another key/.test(error.message) ? error : new Error("The relay is not running on this machine (port " + state.port + ")."); });
+  const body = r.body;
+  if (r.status !== 200) throw new Error(body?.say ?? "Refused: " + r.status);
   if (o.command === "code") return body.say + "\nOn another machine, in Claude Code: " + body.join;
   if (o.command === "list") {
     if (!body.length) return "No machine has joined.";
@@ -105,12 +155,26 @@ function serve(o) {
   state.messages ??= [];
   // Old name → new name after a rename, so a message to an address another machine still lists arrives.
   state.moved ??= {};
+  // The hashes of removed machines' keys: else a machine with the join file would be back in seconds.
+  state.removed ??= [];
+  // A file of their own, so a message moving does not rewrite every note.
+  const notesFile = o.state.replace(/(\.json)?$/, "-notes.json");
+  let notes = load(notesFile, []);
   // The time the relay was down is no terminal's absence.
   for (const m of state.messages) delete m.absent;
+  const tls = certificate(dirname(o.state));
+  // `<address>:<port> <cluster key> <pin>`, the file every machine gets a copy of. Read at each join, so key new or off counts at once.
+  const joinFile = join(dirname(o.state), "join");
+  const clusterKey = () => {
+    try { return /^\S+\s+([\w-]{32,200})\s+\S+\s*$/.exec(readFileSync(joinFile, "utf8"))?.[1]; } catch { return undefined; }
+  };
+  // presence key → the response of the terminal's ask the relay holds until a message comes for it.
+  const waiting = new Map();
   const presence = new Map();
   let code;
   // Written at once: a message the relay said it took survives a kill a moment later.
-  const changed = () => save(o.state, state);
+  let hashes;
+  const changed = () => { hashes = undefined; save(o.state, state); };
   const say = text => console.log(new Date().toISOString().slice(11, 19) + "  " + text);
 
   const shown = letters => letters.slice(0, CODE_LENGTH / 2) + "-" + letters.slice(CODE_LENGTH / 2);
@@ -119,16 +183,19 @@ function serve(o) {
     code = { letters, until: Date.now() + CODE_MS };
     return "Join code: " + shown(letters) + " (one use, " + Math.round(CODE_MS / 60_000) + " min)";
   }
-  const machineOf = key => Object.entries(state.machines).find(([, m]) => same(m.hash, sha(key)))?.[0];
-  const open = now => [...presence.values()].filter(p => now - p.seen < GONE_MS);
+  // Every call of every terminal looks its machine up: a Map, not a walk of all machines.
+  const machineOf = key => (hashes ??= new Map(Object.entries(state.machines).map(([n, m]) => [m.hash, n]))).get(sha(key));
+  const seenAt = (p, now) => waiting.has(p.machine + "/" + p.terminal) ? now : p.seen;
+  const open = now => [...presence.values()].filter(p => now - seenAt(p, now) < GONE_MS);
   // Two projects of one name on a machine get the start of their key's hash, so every address stays one place.
-  function projectNames(machine, now) {
+  function namesOf(terms) {
     const byName = new Map();
-    for (const p of open(now)) if (p.machine === machine) (byName.get(p.name) ?? byName.set(p.name, new Set()).get(p.name)).add(p.project);
+    for (const p of terms) (byName.get(p.name) ?? byName.set(p.name, new Set()).get(p.name)).add(p.project);
     const names = new Map();
     for (const [name, keys] of byName) for (const k of keys) names.set(k, keys.size === 1 ? name : name + "-" + sha(k).slice(0, 4));
     return names;
   }
+  const projectNames = (machine, now) => namesOf(open(now).filter(p => p.machine === machine));
   const address = (p, names) => "relay:" + p.machine + "/" + (names.get(p.project) ?? p.name);
   const label = (p, names) => p.machine + " · " + (names.get(p.project) ?? p.name);
   // Letters of any language stay; "@" and "~" belong to the name around it.
@@ -142,20 +209,30 @@ function serve(o) {
   }
 
   /** title@machine, or the project's name without a title; two that read the same get the start of their terminal id. */
-  function callName(p, now) {
-    const names = projectNames(p.machine, now);
+  function callsOf(terms, names) {
     const nameOf = q => q.title || (names.get(q.project) ?? q.name);
-    const n = nameOf(p);
-    const twice = open(now).filter(q => q.machine === p.machine && nameOf(q).toLowerCase() === n.toLowerCase()).length > 1;
-    return (twice ? n + "~" + p.terminal.slice(0, 4) : n) + "@" + p.machine;
+    const count = new Map();
+    for (const q of terms) count.set(nameOf(q).toLowerCase(), (count.get(nameOf(q).toLowerCase()) ?? 0) + 1);
+    return p => {
+      const n = nameOf(p);
+      return (count.get(n.toLowerCase()) > 1 ? n + "~" + p.terminal.slice(0, 4) : n) + "@" + p.machine;
+    };
+  }
+  function callName(p, now) {
+    const terms = open(now).filter(q => q.machine === p.machine);
+    return callsOf(terms, namesOf(terms))(p);
   }
 
   function contacts(me, d, now) {
     const list = [];
     const mine = me + "/" + d.terminal;
-    for (const machine of [...new Set(open(now).map(p => p.machine))].sort()) {
-      const names = projectNames(machine, now);
-      const terms = open(now).filter(p => p.machine === machine);
+    // Names and groups once per call: a thousand terminals made this quadratic.
+    const byMachine = new Map();
+    for (const p of open(now)) (byMachine.get(p.machine) ?? byMachine.set(p.machine, []).get(p.machine)).push(p);
+    for (const machine of [...byMachine.keys()].sort()) {
+      const terms = byMachine.get(machine);
+      const names = namesOf(terms);
+      const call = callsOf(terms, names);
       for (const key of new Set(terms.map(p => p.project))) {
         const inside = terms.filter(p => p.project === key).sort((a, b) => a.terminal < b.terminal ? -1 : 1);
         const others = inside.filter(p => p.machine + "/" + p.terminal !== mine);
@@ -165,7 +242,7 @@ function serve(o) {
         for (const p of others) {
           const ago = p.typed ? Math.max(0, Math.round((now - p.typed) / 60_000)) : undefined;
           // The id is the terminal; a name is whichever terminal has it when a message is sent.
-          list.push({ id: address(p, names) + "/" + p.terminal, name: callName(p, now),
+          list.push({ id: address(p, names) + "/" + p.terminal, name: call(p),
             note: "on " + machine + " · " + (names.get(p.project) ?? p.name) + (ago === undefined ? "" : " · typed " + (ago ? ago + "m ago" : "just now")) });
         }
       }
@@ -189,7 +266,7 @@ function serve(o) {
       const q = state.messages.find(m => m.id === d.replyTo);
       if (!q || q.kind !== "question" || q.to.machine !== me) return [403, { say: "No question with that id came to this machine." }];
       if (q.answered) return [409, { say: "That question already has its answer." }];
-      if (!state.machines[q.from.machine]) return [404, { say: "The machine that asked was removed. Nothing was sent." }];
+      if (q.from.gone || !state.machines[q.from.machine]) return [404, { say: "The machine that asked was removed. Nothing was sent." }];
       q.answered = true;
       // To the project that asked: the terminal that owns the thread there takes it, also after a /clear.
       to = { machine: q.from.machine, project: q.from.project };
@@ -219,68 +296,129 @@ function serve(o) {
     state.messages.push({ id: d.id, from, to, kind: d.kind, text: d.text, thread, ...(d.kind === "reply" ? { replyTo: d.replyTo } : {}),
       state: "queued", at: now });
     changed();
+    wake(to);
     return [200, { status: "sent" }];
   }
 
   function inbox(me, d, now) {
     const p = seenHere(me, d, now);
     if (!p) return [400, { say: "Say which terminal asks." }];
-    sweep(now);
+    const out = pending(me, p);
+    return out.length || !HOLD_MS ? [200, out] : HOLD;
+  }
+  function pending(me, p) {
     const out = [];
     for (const m of state.messages) {
       if (m.state !== "queued" || m.to.machine !== me || m.to.project !== p.project) continue;
-      const session = m.to.terminal ? presence.get(me + "/" + m.to.terminal)?.session : undefined;
-      if (m.to.terminal && !session) continue;
-      // A message queued before names came has none.
-      const fromName = m.from.call ?? m.from.machine + " · " + m.from.name + " · " + m.from.terminal;
+      // One terminal's message goes to that terminal alone: another could not show it and would ask again every few seconds.
+      if (m.to.terminal && m.to.terminal !== p.terminal) continue;
+      const session = m.to.terminal ? p.session : undefined;
       out.push({ id: m.id, kind: m.kind, text: m.text, thread: m.thread, ...(m.replyTo ? { replyTo: m.replyTo } : {}),
-        from: "relay:" + m.from.machine + "/" + m.from.name + "/" + m.from.terminal, name: fromName, ...(session ? { session } : {}) });
+        from: "relay:" + m.from.machine + "/" + m.from.name + "/" + m.from.terminal, name: m.from.call, ...(session ? { session } : {}) });
     }
-    return [200, out];
+    return out;
   }
+  // A newer ask of the same terminal ends the older one: it carries the session id and title the terminal has now.
+  function hold(key, res) {
+    answer(key, 200, []);
+    const timer = setTimeout(() => answer(key, 200, []), HOLD_MS);
+    waiting.set(key, { res, timer });
+    res.on("close", () => {
+      if (waiting.get(key)?.res !== res) return;
+      clearTimeout(timer);
+      waiting.delete(key);
+      const p = presence.get(key);
+      if (p) p.seen = Date.now();
+    });
+  }
+  function answer(key, code, out) {
+    const w = waiting.get(key);
+    if (!w) return;
+    clearTimeout(w.timer);
+    waiting.delete(key);
+    const p = presence.get(key);
+    if (p) p.seen = Date.now();
+    w.res.writeHead(code, { "content-type": "application/json" });
+    w.res.end(JSON.stringify(out));
+  }
+  /** After a message is queued: the terminals that wait and may take it get it at once. */
+  function wake(to) {
+    for (const key of to.terminal ? [to.machine + "/" + to.terminal] : [...waiting.keys()]) {
+      const p = waiting.has(key) ? presence.get(key) : undefined;
+      if (p?.machine !== to.machine || p.project !== to.project) continue;
+      const out = pending(to.machine, p);
+      if (out.length) answer(key, 200, out);
+    }
+  }
+  /** A Remove, a Leave or a rename: no ask of that machine outlives it. The ones that ask again find out how things are. */
+  const release = (machine, code) => { for (const key of waiting.keys()) if (key.startsWith(machine + "/")) answer(key, code, code === 200 ? [] : { say: "This machine has not joined, or was removed." }); };
 
-  const end = (m, why) => { m.state = "ended"; m.say = why; delete m.absent; };
-  /** A message for one terminal ends with it: it never goes to another. */
+  // Nothing reads the text of a message that was shown or ended: it is not kept for the week the record stays.
+  const end = (m, why) => { m.state = "ended"; m.say = why; delete m.absent; delete m.text; };
+  /** A message for one terminal ends with it: it never goes to another. A terminal that only fell silent may come back. */
   function sweep(now) {
     let ended = false;
     for (const m of state.messages) {
       if (m.state !== "queued") continue;
       if (m.to.terminal) {
         // Missing only since the relay started counts as nothing yet: after a restart no terminal has asked.
-        if (open(now).some(p => p.machine === m.to.machine && p.terminal === m.to.terminal)) delete m.absent;
+        const p = presence.get(m.to.machine + "/" + m.to.terminal);
+        if (p && now - seenAt(p, now) < GONE_MS) delete m.absent;
         else m.absent ??= now;
       }
-      const gone = m.absent !== undefined && now - m.absent >= GONE_MS;
-      if (gone || now - m.at > KEEP_MS) { end(m, gone ? "The terminal closed before it was shown." : "Nobody took it for a week."); ended = true; }
+      const gone = m.absent !== undefined && now - m.absent >= ABSENT_MS;
+      if (gone || now - m.at > KEEP_MS) { end(m, gone ? "Its terminal was gone for a day before it was shown." : "Nobody took it for a week."); ended = true; }
     }
     if (ended) changed();
     const kept = state.messages.filter(m => m.state === "queued" || now - m.at < KEEP_MS);
     if (kept.length !== state.messages.length) { state.messages = kept; changed(); }
     const gone = [];
-    for (const [k, p] of presence) if (now - p.seen >= GONE_MS) { presence.delete(k); gone.push(p); }
+    for (const [k, p] of presence) if (now - seenAt(p, now) >= GONE_MS) { presence.delete(k); gone.push(p); }
     if (gone.map(p => offline(p.machine, p.seen)).includes(true)) changed();
   }
 
   function status(me, d, now) {
     sweep(now);
-    const m = state.messages.find(x => x.id === d.id && (x.from.machine === me || x.to.machine === me));
+    const m = state.messages.find(x => x.id === d.id && ((x.from.machine === me && !x.from.gone) || x.to.machine === me));
     if (!m) return [200, { state: "unknown" }];
     return [200, { state: m.answered ? "answered" : m.state, ...(m.say ? { say: m.say } : {}) }];
   }
 
   // Accents go first, so "Máy Của Tôi" is may-cua-toi rather than m-y-c-a-t-i.
-  const machineName = raw => String(raw ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "machine";
+  const machineName = raw => String(raw ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX) || "machine";
+  /** Never another machine's name, even one that is off, nor a name that still leads to one: a suffix, cut to fit. */
+  function freeName(raw) {
+    const base = machineName(raw);
+    const taken = n => !!state.machines[n] || !!state.moved[n];
+    if (!taken(base)) return base;
+    for (let i = 2; ; i++) {
+      const name = base.slice(0, NAME_MAX - String(i).length - 1).replace(/-+$/, "") + "-" + i;
+      if (!taken(name)) return name;
+    }
+  }
   /** The name a message is addressed to, or the one that machine took since. */
   const current = name => state.machines[name] ? name : state.machines[state.moved[name]] ? state.moved[name] : undefined;
   // A name taken by a join or a rename is that machine's now; the old names of a machine that left lead nowhere.
   function drop(machine) {
     for (const [old, now] of Object.entries(state.moved)) if (now === machine) delete state.moved[old];
   }
+  /** A machine that was removed, that left, or whose name another took by hand. Nothing waits for that name any more,
+   * and what it sent is nobody's: the name may be another machine's tomorrow, and a late answer would go there. */
+  function gone(machine, why) {
+    release(machine, 401);
+    drop(machine);
+    for (const [k, p] of presence) if (p.machine === machine) presence.delete(k);
+    state.messages = state.messages.filter(m => !(m.state === "queued" && m.from.machine === machine));
+    for (const m of state.messages) {
+      if (m.from.machine === machine) m.from.gone = true;
+      if (m.state === "queued" && m.to.machine === machine) end(m, why);
+    }
+  }
   /** Online from its terminals; else the last time it was seen, kept when it went offline. */
   function machines(now) {
     return Object.entries(state.machines).map(([machine, m]) => {
       const terms = open(now).filter(p => p.machine === machine);
-      return { machine, terminals: terms.length, seen: Math.max(0, ...terms.map(p => p.seen)) || m.seen };
+      return { machine, terminals: terms.length, seen: Math.max(0, ...terms.map(p => seenAt(p, now))) || m.seen };
     });
   }
   /** Written once, when its last terminal goes, so a poll every few seconds never writes the disk. */
@@ -300,11 +438,12 @@ function serve(o) {
     delete state.moved[name];
     for (const [old, now] of Object.entries(state.moved)) if (now === me) state.moved[old] = name;
     state.moved[me] = name;
+    release(me, 200);
     const moving = [...presence].filter(([, p]) => p.machine === me);
     for (const [k, p] of moving) { presence.delete(k); presence.set(name + "/" + p.terminal, { ...p, machine: name }); }
     // Every message, not only queued ones: a reply finds its question's machine there.
     for (const m of state.messages) {
-      if (m.from.machine === me) m.from.machine = name;
+      if (m.from.machine === me && !m.from.gone) m.from.machine = name;
       if (m.to.machine === me) m.to.machine = name;
     }
     changed();
@@ -312,18 +451,102 @@ function serve(o) {
     return [200, { machine: name }];
   }
 
+  /** The machine makes its own key, so a join whose answer was lost, sent again, is still one machine. Synchronous, so
+   * twenty machines of one host name joining at once each get a name of their own. */
+  function clusterJoin(d, now) {
+    const cluster = clusterKey();
+    if (!cluster || typeof d.cluster !== "string" || !same(d.cluster, cluster)) return [403, { say: "Not this relay's cluster key." }];
+    if (typeof d.key !== "string" || !/^[\w-]{32,200}$/.test(d.key)) return [400, { say: "A machine key is needed." }];
+    const known = machineOf(d.key);
+    if (known) return [200, { machine: known }];
+    if (state.removed.includes(sha(d.key))) return [403, { say: "This machine was removed from the relay." }];
+    const machine = freeName(d.machine);
+    state.machines[machine] = { hash: sha(d.key), joined: now };
+    changed();
+    say(machine + " joined with the join file.");
+    return [200, { machine }];
+  }
+
+  const rootOf = n => n.corrects ?? n.id;
+  /** Over the number kept, whole notes go with their corrections, the ones nobody touched longest first: a cut by age
+   * alone could drop a note and keep the correction just saved under it. */
+  function capped(all) {
+    if (all.length <= NOTES_KEPT) return all;
+    const groups = new Map();
+    all.forEach((n, i) => {
+      const g = groups.get(rootOf(n)) ?? groups.set(rootOf(n), { size: 0 }).get(rootOf(n));
+      g.size++;
+      // Its place in the list, not its time: after the clock was set back, the note just saved would be the oldest.
+      g.last = i;
+    });
+    const out = new Set();
+    let size = all.length;
+    for (const [root, g] of [...groups].sort((a, b) => a[1].last - b[1].last)) {
+      // The group just written to never goes, though one note with thousands of corrections then passes the number.
+      if (size <= NOTES_KEPT || out.size === groups.size - 1) break;
+      out.add(root);
+      size -= g.size;
+    }
+    return all.filter(n => !out.has(rootOf(n)));
+  }
+  /** A correction keeps the note it corrects as written, so a session with an older view never erases a newer note. */
+  function note(me, d, now) {
+    if (typeof d.text !== "string" || !d.text.trim() || d.text.length > NOTE_MAX) return [400, { say: "A note is 1 to " + NOTE_MAX + " characters." }];
+    const fixed = d.corrects === undefined ? undefined : notes.find(n => n.id === d.corrects);
+    if (d.corrects !== undefined && !fixed) return [404, { say: "No note has the id " + String(d.corrects).slice(0, 200) + "." }];
+    const who = String(d.who ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || "session";
+    const id = randomUUID();
+    const next = capped([...notes, { id, at: now, from: who + "@" + me, project: String(d.project ?? "").slice(0, 80), text: d.text,
+      ...(fixed && { corrects: rootOf(fixed) }) }]);
+    // On disk first: a note the relay said it saved is there after a restart.
+    save(notesFile, next);
+    notes = next;
+    return [200, { id }];
+  }
+  const lower = n => (n.project + "\n" + n.text).toLowerCase();
+  /** The note, its last corrections, and for a word none of those has, the newest correction that has it. */
+  function shownOf(group, words) {
+    if (group.length <= 1 + CORRECTIONS_SHOWN) return group;
+    const show = new Set([group[0], ...group.slice(-CORRECTIONS_SHOWN)]);
+    let has = [...show].map(lower).join("\n");
+    for (const w of words) {
+      const n = has.includes(w) ? undefined : group.findLast(n => lower(n).includes(w));
+      if (!n) continue;
+      show.add(n);
+      has += "\n" + lower(n);
+    }
+    return group.filter(n => show.has(n));
+  }
+  /** The best few notes, each with its corrections: rarest words matched, then newest. */
+  function findNotes(d) {
+    const words = [...new Set(String(d.words ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))];
+    if (!words.length) return [400, { say: "Give words to look for." }];
+    const groups = new Map();
+    for (const n of notes) (groups.get(rootOf(n)) ?? groups.set(rootOf(n), []).get(rootOf(n))).push(n);
+    const found = [...groups.values()].map(group => {
+      const text = group.map(lower).join("\n");
+      return { group, has: words.filter(w => text.includes(w)), at: Math.max(...group.map(n => n.at)) };
+    }).filter(f => f.has.length);
+    // A word most notes have says little, so a long note does not win on common words.
+    const times = new Map();
+    for (const f of found) for (const w of f.has) times.set(w, (times.get(w) ?? 0) + 1);
+    const score = f => f.has.reduce((s, w) => s + 1 / times.get(w), 0);
+    return [200, found.map(f => ({ ...f, score: score(f) })).sort((a, b) => b.score - a.score || b.at - a.at).slice(0, FOUND)
+      .map(f => shownOf(f.group, f.has))];
+  }
+
   function joinWith(d, now) {
+    if (d.cluster !== undefined) return clusterJoin(d, now);
     if (!code || now > code.until) return [403, { say: "No join code is open. On the relay machine run: node relay.mjs code" }];
     if (typeof d.code !== "string" || !same(d.code.toUpperCase().replace(/[^A-Z0-9]/g, ""), code.letters)) return [403, { say: "Wrong code." }];
     code = undefined;
     const machine = machineName(d.machine);
     const key = randomBytes(32).toString("base64url");
     const again = !!state.machines[machine];
-    state.machines[machine] = { hash: sha(key), joined: now };
     delete state.moved[machine];
-    // Names that led to the machine this name was are not the joining one's.
-    drop(machine);
-    for (const [k, p] of presence) if (p.machine === machine) presence.delete(k);
+    // Names that led to the machine this name was are not the joining one's, nor is what waited for it or what it asked.
+    gone(machine, "Another machine joined under its name.");
+    state.machines[machine] = { hash: sha(key), joined: now };
     changed();
     say(machine + (again ? " joined again; its old key no longer works." : " joined."));
     return [200, { machine, key, ...(again ? { say: "A machine called " + machine + " had joined before, and its key no longer works. "
@@ -337,10 +560,11 @@ function serve(o) {
     "/status": status,
     "/ack": (me, d) => {
       const m = state.messages.find(x => x.id === d.id);
-      if (m?.to.machine === me && m.state === "queued") { m.state = "shown"; delete m.absent; changed(); }
+      if (m?.to.machine === me && m.state === "queued") { m.state = "shown"; delete m.absent; delete m.text; changed(); }
       return [200, {}];
     },
     "/leave": (me, d, now) => {
+      answer(me + "/" + d.terminal, 200, []);
       const was = presence.delete(me + "/" + d.terminal);
       const mine = state.messages.filter(m => m.state === "queued" && m.to.machine === me && m.to.terminal === d.terminal);
       for (const m of mine) end(m, "The terminal closed before it was shown.");
@@ -350,25 +574,40 @@ function serve(o) {
     // `me`: a rename whose answer was lost still reaches the machine that made it.
     "/machines": (me, d, now) => [200, { me, machines: machines(now) }],
     "/rename": rename,
+    "/note": note,
+    "/notes": (me, d) => findNotes(d),
     "/forget": me => {
       delete state.machines[me];
-      drop(me);
-      for (const [k, p] of presence) if (p.machine === me) presence.delete(k);
+      gone(me, "The machine left the relay.");
       changed();
       say(me + " left.");
       return [200, {}];
     },
   };
   const adminRoutes = {
+    // The key is only in the file and in this answer to the relay machine's own command, never in the relay's output.
+    "/admin/key": (now, d) => {
+      if (d.op === "off") {
+        rmSync(joinFile, { force: true });
+        say("Joining with the join file is off.");
+        return [200, { say: "Joining with the join file is off: " + joinFile + " is deleted. Machines that joined keep their own keys." }];
+      }
+      if (d.op !== undefined && d.op !== "new") return [400, { say: "Usage: node relay.mjs key [new | off]" }];
+      const line = hostPort(reach, port) + " " + ((d.op !== "new" && clusterKey()) || randomBytes(32).toString("base64url")) + " " + tls.pin;
+      save(joinFile, line + "\n");
+      if (d.op === "new") say("A new cluster key is in the join file; the old one no longer joins.");
+      const where = joinFile === join(homedir(), ".shipgang-contacts", "join") ? " on every other machine; this one reads it where it is. " : " on every machine, this one too. ";
+      // Not the key itself: the answer lands in scrollback or a transcript.
+      return [200, { say: "The join file for " + hostPort(reach, port) + " is " + joinFile + ".\nCopy it to ~/.shipgang-contacts/join" + where
+        + "Claude Code there joins by itself the next time it starts." }];
+    },
     "/admin/code": () => { const text = newCode(); say(text); return [200, { say: text, join: joinLine() }]; },
     "/admin/list": now => [200, machines(now).map(m => ({ ...m, joined: state.machines[m.machine].joined }))],
     "/admin/remove": (now, d) => {
       if (!state.machines[d.machine]) return [404, { say: "No machine called " + d.machine + " has joined." }];
+      state.removed.push(state.machines[d.machine].hash);
       delete state.machines[d.machine];
-      drop(d.machine);
-      for (const [k, p] of presence) if (p.machine === d.machine) presence.delete(k);
-      state.messages = state.messages.filter(m => !(m.state === "queued" && m.from.machine === d.machine));
-      for (const m of state.messages) if (m.state === "queued" && m.to.machine === d.machine) end(m, "The machine was removed from the relay.");
+      gone(d.machine, "The machine was removed from the relay.");
       changed();
       say(d.machine + " removed.");
       return [200, { say: d.machine + " is removed: its key no longer works." }];
@@ -397,7 +636,7 @@ function serve(o) {
       let out;
       // A field of the wrong type, even before joining, must not end the process.
       try {
-        if (req.url === "/hello") out = [200, { relay: "shipgang-contacts", version: 1 }];
+        if (req.url === "/hello") out = [200, { relay: "shipgang-contacts", version: 2, pin: tls.pin }];
         else if (req.url === "/join") out = joinWith(d, now);
         else if (adminRoutes[req.url]) out = same(bearer, state.admin) ? adminRoutes[req.url](now, d) : [403, { say: "Only the relay machine's own commands." }];
         else if (routes[req.url]) {
@@ -407,6 +646,7 @@ function serve(o) {
       } catch {
         out = [400, { say: "Not a contacts call." }];
       }
+      if (out === HOLD) return hold(bearer && machineOf(bearer) + "/" + d.terminal, res);
       reply(...out);
     });
   }
@@ -415,10 +655,10 @@ function serve(o) {
   const servers = [];
   let port = o.port;
   const reach = hosts.find(h => kindOf(h) === "tailscale") ?? hosts.find(h => kindOf(h) === "LAN") ?? hosts[0];
-  const joinLine = () => "/contacts join " + hostPort(reach, port) + " " + shown(code.letters);
+  const joinLine = () => "/contacts join " + hostPort(reach, port) + " " + shown(code.letters) + " " + tls.pin;
   const listenAll = async () => {
     for (const host of hosts) {
-      const server = createServer(handle);
+      const server = createServer({ key: tls.key, cert: tls.cert }, handle);
       await new Promise((resolve, reject) => server.once("error", reject).listen(port, host, resolve));
       port = server.address().port;
       servers.push(server);

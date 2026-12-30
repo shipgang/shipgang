@@ -120,8 +120,7 @@ export function questions(target: Target, dispatch: (wake: string) => Promise<De
         const time = now();
         if (local && history.size >= MAX_REQUESTS) {
           for (const [key, entry] of history) {
-            if (time < entry.deadline + LOCAL_HISTORY_MS) break;
-            history.delete(key);
+            if (time >= entry.deadline + LOCAL_HISTORY_MS) history.delete(key);
           }
         }
         if (history.size >= MAX_REQUESTS) return { error: "grant_full" };

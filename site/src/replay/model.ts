@@ -7,7 +7,7 @@ export type Agent = "agy" | "muse" | "codex" | "grok";
 /** Left to right in the band, which is the list's order top to bottom once all four have started. */
 export const CREW: Agent[] = ["agy", "muse", "codex", "grok"];
 export type Point = { row: number; col: number };
-export type Hand = { busy?: boolean; done?: boolean };
+export type Hand = { post?: boolean; left?: boolean; busy?: boolean; done?: boolean };
 export type Step = {
   at: number; frame?: string; typed?: number; pointer?: Point | null; press?: boolean;
   /** Which half a phone shows; a wide window shows both. */
@@ -84,7 +84,7 @@ export function build(captures: Record<(typeof NAMES)[number], string>): Replay 
   };
   // An uneven rhythm reads as a person typing; fixed per letter, so every round is the same.
   const steps: Step[] = [{ at: 0, frame: "empty", typed: 0, view: "chat", lit: 1, pointer: null, press: false,
-    crew: Object.fromEntries(CREW.map(a => [a, { busy: false, done: false }])) }];
+    crew: Object.fromEntries(CREW.map(a => [a, { post: false, left: false, busy: false, done: false }])) }];
   let clock = 300, typed = 0;
   for (const [n, line] of typing.entries()) {
     // A new line takes a beat: the prompt grows a row.
@@ -106,7 +106,7 @@ export function build(captures: Record<(typeof NAMES)[number], string>): Replay 
   // Claude opens Grok first and agy last; each gets to work once its row is running.
   (["grok", "codex", "muse", "agy"] as const).forEach((agent, i) => {
     const at = after(5000 + 700 * i);
-    steps.push({ at, frame: "new-" + agent }, { at: at + 350, frame: "run-" + agent },
+    steps.push({ at, frame: "new-" + agent, crew: { [agent]: { post: true } } }, { at: at + 350, frame: "run-" + agent },
       { at: at + 600, crew: { [agent]: { busy: true } } });
   });
   steps.push(
@@ -124,10 +124,10 @@ export function build(captures: Record<(typeof NAMES)[number], string>): Replay 
     { at: after(13700 + READ), frame: "done-agy", crew: { agy: { busy: false, done: true } } },
     { at: after(14300 + READ), view: "chat", lit: 4 },
     ...rows.map((_, i) => ({ at: answerAt(i), frame: "summary-" + i })),
-    { at: end, crew: Object.fromEntries(CREW.map(a => [a, { done: false }])) },
+    { at: end, crew: Object.fromEntries(CREW.map(a => [a, { post: false, left: true, done: false }])) },
   );
   const done = Object.fromEntries(CREW.map(a => [a, { done: true }])) as Record<Agent, Hand>;
-  return { frames, typing, steps, loop: end + 500, still: { frame: "summary-" + (rows.length - 1), view: "chat", crew: done } };
+  return { frames, typing, steps, loop: end + 800, still: { frame: "summary-" + (rows.length - 1), view: "chat", crew: done } };
 }
 
 /** The permission review as captured, from its back link to the buttons, and the rows the notes point at. */

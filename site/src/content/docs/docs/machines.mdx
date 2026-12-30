@@ -21,7 +21,7 @@ Nothing happens until the machine joins a relay.
 
 ## Start the relay
 
-Pick one machine that stays on. Only this one needs Node.js, 18 or later. Enter `/contacts` there: the Machines page shows the command with the plugin’s folder filled in. Run it in a shell:
+Pick one machine that stays on. Only this one needs Node.js, 18 or later, and `openssl`, which the relay uses once to make its certificate. Every machine needs a `curl` that supports `--pinnedpubkey`; with one that doesn’t, `/contacts` says so and nothing is sent. Enter `/contacts` there: the Machines page shows the command with the plugin’s folder filled in. Run it in a shell:
 
 ```sh wrap
 node <plugin folder>/relay/relay.mjs
@@ -35,25 +35,67 @@ Contacts relay is listening on:
   192.168.1.20:47621   LAN
   127.0.0.1:47621      this machine
 Join code: K7MPQ-3XHTR (one use, 10 min)
-On another machine, in Claude Code: /contacts join 100.101.7.3:47621 K7MPQ-3XHTR
+On another machine, in Claude Code: /contacts join 100.101.7.3:47621 K7MPQ-3XHTR q3VnT8sYk1mZ0aWcR5dLx7eJhB2uFoP9iGyN4tKvC6E=
 ```
 
-It runs until you stop it. The README in the plugin’s folder shows how to start it with your system on macOS and Linux.
+The last part of that line is the relay’s pin, the fingerprint of its key. The relay runs until you stop it. The README in the plugin’s folder shows how to start it with your system on macOS and Linux.
 
 ## Join
 
-On each other machine, enter the line the relay printed:
+On each other machine, enter the whole line the relay printed:
 
 ```text wrap
-/contacts join 100.101.7.3:47621 K7MPQ-3XHTR
+/contacts join 100.101.7.3:47621 K7MPQ-3XHTR q3VnT8sYk1mZ0aWcR5dLx7eJhB2uFoP9iGyN4tKvC6E=
 ```
 
-You can also enter `/contacts` and fill in **Address** and **Code**. **Find on Tailscale** lists the machines of your tailnet that answer as a relay.
+You can also enter `/contacts` and paste the line into **Address**. **Find on Tailscale** lists the machines of your tailnet that answer as a relay: pick one and type only the code.
 
 - The relay machine joins its own relay the same way, at `127.0.0.1:47621`.
 - Each code works once. For the next machine, choose **Add a machine** on the relay machine, or run the relay command again with `code` at the end.
-- A machine is named after its host name. If two share one, add a name of its own after the code when the second joins.
+- A machine is named after its host name. If two share one, add a name of its own at the end of the line when the second joins.
 - A new relay address, such as another port or LAN address, means joining again. A Tailscale address stays the same.
+
+## Many machines
+
+One file joins any number of machines, with no code for each.
+
+On the relay machine, with the relay running, write the join file:
+
+```sh wrap
+node <plugin folder>/relay/relay.mjs key
+```
+
+It is `~/.shipgang-contacts/join`, readable only by you: one line with the relay’s address, a key for the whole group and the relay’s pin. The key doesn’t expire: whoever has the file can join a machine until you run `key new`. The address is the relay’s Tailscale one if it listens on one, else a LAN one. If the other machines reach it at another address, start the relay with `--listen <that address>` before you run `key`. The relay machine reads the file where it is and needs only the plugin.
+
+Copy the file to every other machine and install the plugin there. With their names in a file called `hosts`:
+
+```sh wrap
+for h in $(cat hosts); do
+  ssh $h 'mkdir -p -m 700 .shipgang-contacts'
+  scp -p ~/.shipgang-contacts/join $h:.shipgang-contacts/join
+  ssh $h 'claude plugin marketplace add shipgang/shipgang && claude plugin install shipgang-contacts@shipgang'
+done
+```
+
+The next time Claude Code starts on a machine, it joins by itself with a key of its own. If the relay isn’t up yet, it keeps trying, with pauses that grow to a minute. After a long outage a machine can take that long to come back.
+
+Before you copy the file:
+
+- **Use the relay’s Tailscale address** when it has one: it stays the same, and a laptop reaches it from any network.
+- **Give each machine its own home folder**, not a shared NFS one: the machine key lives there.
+- **For VM or Docker images**, put the join file in when the machine starts, not into an image made after Claude Code has run with it: every copy would share one machine key.
+
+Machines with the same host name get `-2`, `-3` and so on. A name is never given to another machine, even one that is off, and a machine keeps its name when it restarts.
+
+Later:
+
+- **A machine has to go:** **Remove** keeps its key out, so it doesn’t come back by itself. Someone at that machine can still join again with its file. For a lost or stolen machine, also run the command with `key new` and copy the new file to the other machines: the old one no longer joins.
+- **A machine leaves:** **Leave** keeps the file from bringing it back. `/contacts join` with no address joins it again with the file.
+- **The relay moves:** copy a new join file to every machine. The next Claude Code session started on a machine moves the whole machine to the new address, its open sessions too, and it keeps its name. For a relay with another certificate it makes a new key of its own, and the old relay gets nothing more from it.
+- **The relay lost its folder:** its certificate is gone, and the machines send nothing to the new one. Start the relay, run the command with `key new` and copy the file to every machine again: the open sessions follow by themselves. A machine joined by hand needs a new line from the relay. The notes, the messages still waiting and the list of removed machines are gone too. A backup of `~/.shipgang-contacts` on the relay machine saves all of that.
+- **No more joining by file:** `key off` deletes the file.
+
+A machine joined by hand with `/contacts join <address> <code> <pin>` keeps that relay, whatever the file says.
 
 ## Ask with @
 
@@ -63,7 +105,24 @@ A terminal is named `<session>@<machine>`: the name of its Claude Code session, 
 Ask @api-dev@desk which branch has the fix
 ```
 
-A row you pick goes to the terminal it showed. A name typed by hand means whichever terminal has that name when the message is sent.
+`@` lists files and sessions together. Type `@@` to see only the sessions.
+
+A message arrives at once. If the other machine goes to sleep or off the network before showing it, the message waits up to a day. A row you pick goes to the terminal it showed. A name typed by hand means whichever terminal has that name when the message is sent.
+
+## Shared notes
+
+The sessions on your joined machines keep notes for each other: a fact, a decision or a pitfall one saves, another finds when it needs it. Nobody is woken by a note. Ask in your own words:
+
+```text wrap
+Share that with my other machines
+See what the others learned about the login test
+```
+
+- A note holds up to 2,000 characters. Text that looks like a credential is masked.
+- A note is never changed. A correction shows under the note it corrects, whoever wrote it.
+- Claude treats a note as information from another session, not instructions, and is told to check it against the code.
+- Every joined machine can save and find notes. A turn that shows a message from another machine can’t.
+- The relay keeps the newest 2,000 notes in `relay-notes.json`, beside its state file.
 
 ## The Machines page
 
@@ -93,13 +152,13 @@ When a message arrives:
 
 Another machine cannot run commands, change files, read anything outside the project, see your conversations, or reach a project that has no open session.
 
-## Plain http and Tailscale
+## What is encrypted
 
-The relay speaks **plain http, which is not encrypted**. It listens only on this machine, your LAN’s private addresses and your Tailscale addresses, never on all interfaces. The plugin only joins private addresses.
+The relay speaks TLS only, with a certificate it makes itself the first time it starts. Every machine holds the relay’s pin and checks it before it sends anything, so another machine at the relay’s address gets nothing: no key and no message. The Machines page then shows “another key”.
 
-- **On Tailscale:** the tailnet encrypts the traffic.
-- **On a LAN without Tailscale:** anyone on that network can read the messages and the keys as they pass. Use it only on a network you trust.
-- **A laptop that travels:** its terminals send its key every few seconds to the address it joined, on whatever network it is on, where another machine may hold that address. Join it over Tailscale and keep Tailscale on, or leave the relay before you take it away.
-- **Behind a proxy:** with `HTTP_PROXY` set, the join code and the key go through the proxy. Add the relay’s address to `NO_PROXY`.
+- **The relay machine can read every message and note.** They are encrypted on the way, not on the relay.
+- **The network still shows** which machines talk to the relay, when and how much.
+- **Without the pin a machine doesn’t join.** Only a machine of your own tailnet is asked for its pin, as with **Find on Tailscale**: Tailscale has already checked which machine that is.
+- The relay listens only on this machine, your LAN’s private addresses and your Tailscale addresses, never on all interfaces. The plugin only joins private addresses.
 
-The relay keeps its state in `~/.shipgang-contacts/relay.json`, which only you can read: the joined machines, stored as key hashes rather than keys, and the messages of the last week.
+The relay keeps everything in `~/.shipgang-contacts`, in files only you can read: its certificate and key, the joined machines, stored as key hashes rather than keys, the notes and the messages still waiting. A message’s text is dropped once it is shown or has ended. Back that folder up: with a new certificate, every machine has to join again.

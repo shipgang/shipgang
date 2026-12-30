@@ -1,6 +1,6 @@
 {
   "name": "shipgang-contacts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets Claude sessions on different machines message each other, through a project's connector or a small relay on your LAN or tailnet. One terminal shows each message, and its turn only reads.",
   "author": {
     "name": "ShipGang",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { connector, contacts, env, Machine, relay, remote, SEARCH, Session, shipgang, terminal, TOOL } from "./contacts-fixture.mjs";
+import { connector, contacts, env, Machine, NOTES, relay, remote, SEARCH, Session, shipgang, terminal, TOOL } from "./contacts-fixture.mjs";
 
 const POLL = 4000;
 const BEAT = 5000;
@@ -287,6 +287,19 @@ test("the reading turn can search the project, never its secrets, and only while
   assert.match(found, /notes\.md:1:the total uses \[REDACTED\]/);
 });
 
+test("hits in files the person's rules refuse do not hide a file that may be read", async t => {
+  const r = await relay(t), m = new Machine();
+  const files = [...Array.from({ length: 61 }, (_, i) => ["/work/a/private/n" + i + ".txt", "the total"]), ["/work/a/src/cart.ts", "export const total = 1;"]];
+  const a = await terminal(m, r, "a", { files }).start();
+  a.$.tool.check = async ({ input }) => ({ decision: input.file_path.includes("/private/") ? "ask" : "allow" });
+  const id = await sent(r);
+  await m.advance(POLL);
+  assert.equal(a.shown(id), 1);
+  const found = (await a.use(SEARCH, { query: "total" })).result;
+  assert.match(found, /^src\/cart\.ts:1:export const total = 1;$/m);
+  assert.doesNotMatch(found, /private/);
+});
+
 test("a reply in the conversation that asked does not repeat the question", async t => {
   const r = await relay(t), m = new Machine();
   const a = await terminal(m, r, "a").start();
@@ -351,7 +364,7 @@ test("a store too full to write leaves the tools and /contacts working", async t
   const r = await relay(t), m = new Machine();
   m.store.set = async () => { throw new Error("The store is over 4 MiB"); };
   const a = await terminal(m, r, "a").start();
-  assert.deepEqual(a.tools.map(t => t.name).sort(), [SEARCH, TOOL].sort());
+  assert.deepEqual(a.tools.map(t => t.name).sort(), [NOTES, SEARCH, TOOL].sort());
   assert.match(await a.slash(""), /^Not joined/);
   assert.equal(m.disk.has(PRESENCE + "a.json"), true);
   assert.match((await a.use(TOOL, { to: "example:lead", text: "Which branch?" })).result, /^Not sent: contacts could not save its record/);
@@ -368,7 +381,7 @@ test("a reply is only shown, never answered", async t => {
   await a.complete();
   await m.advance(POLL * 2);
   assert.equal(a.shown("r1"), 1);
-  assert.match(a.model.at(-1), /do not answer it/);
+  assert.match(a.model.at(-1), /do not answer or act on it/);
   assert.match((await a.use(TOOL, { replyTo: "r1", text: "thanks" })).deny, /never answered/);
   assert.match((await a.use(TOOL, { to: "example:lead", text: "thanks" })).deny, /only answer a question/);
   assert.match((await a.use("Bash", { command: "ls" })).deny, /only use Read/);
@@ -547,7 +560,7 @@ test("a background agent does not hold a message back", async t => {
 
 test("opened in the home folder, a message's turn reads neither this machine's relay key, the relay's own, nor other tools' sign-ins", async t => {
   const r = await relay(t), m = new Machine();
-  const keys = ["/home/me/.claude/plugins/store/shipgang-contacts_inline-1.json", "/home/me/.shipgang-contacts/relay.json", "/home/me/.config/tool/hosts.yml",
+  const keys = ["/home/me/.claude/plugins/store/shipgang-contacts_inline-1.json", "/home/me/.shipgang-contacts/relay.json", "/home/me/.shipgang-contacts/join", "/home/me/.config/tool/hosts.yml",
     "/home/me/.claude.json", "/home/me/.claude-work/plugins/store/shipgang-contacts_inline-1.json"];
   const a = await terminal(m, r, "a", { cwd: "/home/me", root: "/home/me", files: [...keys.map(k => [k, "key-of-the-machine"]), ["/home/me/notes.md", "key-of-the-machine"]] }).start();
   await sent(r);

@@ -2,6 +2,7 @@
 // Six dockworkers, one per agent, each with the job it has in the replay; Pi and OpenCode are not in it, so they are
 // off duty. Radio buttons keep it working without scripts.
 import type { ImageMetadata } from "astro";
+import "../../styles/crew.css";
 
 const sprites = import.meta.glob<{ default: ImageMetadata }>("../../assets/crew/*.png", { eager: true });
 const sprite = (key: string) => sprites[`../../assets/crew/${key}.png`]!.default;
@@ -24,8 +25,17 @@ const crew = [
     {crew.map((agent, i) => (
       <label class="lp-hand" style={`--paint:var(--sg-${agent.key});--i:${i};--j:${i % 3}`}>
         <input class="lp-sr" type="radio" name="crew" value={agent.key} checked={i === 0} aria-describedby={`crew-${agent.key}`} />
-        <span class="lp-pose"><img src={sprite(agent.key).src} width="38" height="46" alt="" /></span>
-        <span class="lp-freight"><b>{agent.name}</b><span>{agent.state}</span></span>
+        <span class="lp-pose">
+          <img class="sg-worker" src={sprite(agent.key + "-idle").src} width="38" height="46" alt="" />
+          {agent.state !== "Off duty" && <img class="sg-worker lp-kit" src={sprite(agent.key + "-kit").src} width="38" height="46" alt="" />}
+        </span>
+        <span class="lp-freight">
+          <b>{agent.name}</b>
+          <span>
+            {agent.state !== "Off duty" && <img src={sprite(agent.key + "-badge").src} width="24" height="24" alt="" />}
+            <span>{agent.state}</span>
+          </span>
+        </span>
       </label>
     ))}
     {crew.map(agent => (
@@ -45,7 +55,11 @@ const crew = [
 <script>
   // On a phone the note can open below the screen; bring it into view.
   for (const input of document.querySelectorAll<HTMLInputElement>(".lp-quay input")) {
+    // Codex starts checked for the access note, not because the visitor picked it.
+    const pick = () => input.setAttribute("data-picked", "");
+    input.addEventListener("click", pick);
     input.addEventListener("change", () => {
+      pick();
       document.getElementById("crew-" + input.value)?.scrollIntoView({ block: "nearest" });
     });
   }

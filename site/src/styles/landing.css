@@ -412,7 +412,6 @@
   block-size: auto;
   image-rendering: pixelated;
   filter: saturate(0.9) brightness(0.96) drop-shadow(0 4px #020a0a);
-  transition: transform 0.3s;
 }
 
 /* The largest whole multiple of the 38 px sprite that fits the worker's column. */
@@ -422,9 +421,45 @@
   }
 }
 
-.lp-hand:hover .lp-pose img {
-  transform: translateY(-5px);
+@media (prefers-reduced-motion: no-preference) {
+  .lp-hero:not(:has(.is-paused)) + .lp-crew .lp-hand:hover .lp-pose img { transform: translateY(-5px); }
+  .lp-hand .lp-pose img {
+    transition: transform 0.3s;
+    animation: var(--breath), lp-gesture calc(4.6s + var(--i) * 0.28s) steps(1) calc(-1.35s * var(--i)) infinite;
+  }
+  .lp-hand:has(:checked) .lp-pose { animation: lp-hello 0.45s steps(3); }
+  .lp-hero:has(.is-paused) + .lp-crew .lp-hand .lp-pose,
+  .lp-hero:has(.is-paused) + .lp-crew .lp-hand .lp-pose img { animation-play-state: paused; }
+  @keyframes lp-gesture {
+    0%, 32%, 72% { object-position: top; }
+    12%, 26% { object-position: 50% calc(100% / 3); }
+    17% { object-position: bottom; }
+    69% { object-position: 50% calc(200% / 3); }
+  }
+  @keyframes lp-hello {
+    40% { translate: 0 -8px; }
+    80% { translate: 0 -2px; }
+  }
 }
+
+.lp-pose img.lp-kit,
+.lp-hand:has(:checked[data-picked]) .lp-pose img:has(+ .lp-kit),
+.lp-hand:not(:has(:checked[data-picked])) .lp-freight img + span {
+  display: none;
+}
+
+.lp-hand:has(:checked[data-picked]) .lp-pose img.lp-kit {
+  display: block;
+  animation-name: sg-breathe;
+}
+
+.lp-freight > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+}
+.lp-freight img { image-rendering: pixelated; }
 
 .lp-hand:is(:hover, :has(:checked)) .lp-pose img {
   filter: drop-shadow(0 4px #020a0a);

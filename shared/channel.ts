@@ -8,6 +8,7 @@ export const CODE = /^[a-f0-9]{24}$/;
 export const QUESTION_MS = 300_000;
 export const MAX_QUESTION_MS = 1_800_000;
 export const MAX_QUESTION = 8000;
+export const MAX_SEARCH_LINES = 100;
 export const MAX_REPLY = 8000;
 export const MAX_APPS = 8;
 export const MAX_OFFERS = 32;

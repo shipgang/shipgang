@@ -3,7 +3,7 @@ import type { ContactOut, ContactPerson, ContactSent } from "../types/index";
 import { activate, type Here } from "./deliver";
 import type { ReadLock } from "./lock";
 import { keys, read, type Answer, type Got } from "./machine";
-import { PREFIX } from "./relay";
+import { PREFIX, type Relay } from "./relay";
 
 const MAX_TEXT = 8000;
 export const SPEC = {
@@ -25,6 +25,8 @@ export const SPEC = {
 type Input = { to?: string; text?: string; thread?: string; replyTo?: string; status?: string };
 
 const done = (result: string) => ({ result });
+// Unsaid, Claude reads a list without the relay's terminals as nobody being there.
+const missing = (relay: Relay) => relay.unlisted ? "The terminals of the other machines are not listed: " + relay.unlisted : "";
 // A thousand terminals would fill the context with the list.
 const ROWS = 30;
 const rows = (people: ContactPerson[]) => JSON.stringify(people.slice(0, ROWS))
@@ -46,7 +48,7 @@ function told(sent: ContactSent, m: ContactOut, masked: boolean) {
 }
 
 /** As "@" writes a name: spaces and "-" read the same. */
-const plain = (s: string) => s.trim().replace(/^@/, "").replace(/[\s-]+/g, "-").toLowerCase();
+const plain = (s: string) => s.trim().replace(/^@+/, "").replace(/[\s-]+/g, "-").toLowerCase();
 
 /** Exactly one contact, or the ones Claude has to ask the user to choose between. */
 function match(people: ContactPerson[], to: string) {
@@ -69,13 +71,16 @@ export function mentions(on: On, here: Here) {
       void $.contacts.list({}).then(people => {
         // A relay project has no name to write: the machine picks its terminal.
         const terminals = people.filter(p => p.id.startsWith(PREFIX) && p.id.split("/").length > 2).map(p => [plain(p.name), p.id] as const);
-        here.named = new Map(terminals.filter(([n]) => terminals.filter(([m]) => m === n).length === 1));
+        const times = new Map<string, number>();
+        for (const [n] of terminals) times.set(n, (times.get(n) ?? 0) + 1);
+        here.named = new Map(terminals.filter(([n]) => times.get(n) === 1));
         known.rows = people.filter(p => !p.id.startsWith(PREFIX) || p.id.split("/").length > 2).map(p => ({
           text: "@" + p.name.trim().replace(/\s+/g, "-") + " ", description: (p.id.startsWith(PREFIX) ? "message session · " : "") + (p.note ?? "") }));
       }).catch(() => undefined).finally(() => { known.asking = false; known.at = now; });
     }
     const typed = plain(e.token);
-    return { suggestions: [...under.suggestions, ...known.rows.filter(r => plain(r.text).startsWith(typed))] };
+    // "@@" asks for sessions alone, without the file rows.
+    return { suggestions: [...e.token.startsWith("@@") ? [] : under.suggestions, ...known.rows.filter(r => plain(r.text).startsWith(typed))] };
   }).catch((_, e, next) => next(e));
 }
 
@@ -97,15 +102,16 @@ async function answer($: EngineInterface, here: Here, replyTo: string, text: str
   return told(sent, m, masked);
 }
 
-export async function runTool($: EngineInterface, here: Here, lock: ReadLock, input: Input) {
+export async function runTool($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, input: Input) {
   await activate($, here);
   if (input.status !== undefined) return done(JSON.stringify(await $.contacts.status({ id: String(input.status) })));
   if (input.text === undefined && input.replyTo === undefined) {
     const words = String(input.to ?? "").replace(/^@/, "").toLowerCase().split(/\s+/).filter(Boolean);
     const all = await $.contacts.list({});
     const people = all.filter(p => words.every(w => (p.id + " " + p.name + " " + (p.note ?? "")).toLowerCase().includes(w)));
-    return done(people.length ? rows(people) : all.length ? "No contact has those words. Call with no arguments to list them."
-      : "No contacts. The project's connector may need a sign-in; /contacts shows whether the relay answers.");
+    const found = people.length ? rows(people) : all.length ? "No contact has those words. Call with no arguments to list them."
+      : relay.unlisted ? "" : "No contacts. The project's connector may need a sign-in; /contacts shows whether the relay answers.";
+    return done([found, missing(relay)].filter(Boolean).join("\n"));
   }
   if (!goodText(input.text)) return refuse("Give a text of at most " + MAX_TEXT + " characters.");
   // The text leaves this machine: mask what looks like a credential, as ShipGang does for its apps' answers.
@@ -120,7 +126,7 @@ export async function runTool($: EngineInterface, here: Here, lock: ReadLock, in
   if (!people.length && /^[a-z][\w-]*:\S+$/.test(input.to)) people = [{ id: input.to, name: input.to }];
   if (people.length !== 1) return done(people.length
     ? "Several contacts fit. Ask the user which one, then send with its id: " + rows(people)
-    : "No contact is called that. Call with no arguments to list them.");
+    : "No contact is called that. " + (missing(relay) || "Call with no arguments to list them."));
   const m: ContactOut = { id: crypto.randomUUID(), to: people[0]!.id, thread: input.thread || crypto.randomUUID(),
     kind: "question", text };
   // The answer to this comes back to this terminal, not to the one the person typed in last.

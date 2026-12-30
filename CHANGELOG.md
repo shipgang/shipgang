@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.4] - 2026-12-30
+
+`shipgang-contacts` is now 0.2.0 and needs a fresh start: update the plugin on every machine, delete `~/.shipgang-contacts` on the relay machine, start the relay and join the machines again.
+
+### Added
+
+- Many machines join one relay with one copied file, with no code for each. See “Many machines” in the docs.
+- The Claude sessions on your joined machines keep shared notes for each other: what one saves, another finds when it needs it.
+- Type `@@` in the prompt to see only sessions, without files.
+
+### Changed
+
+- A message between machines arrives at once, no longer up to 4 seconds later.
+- A message for one terminal waits up to a day when its machine is asleep or off the network, instead of ending after about 40 seconds.
+- The relay drops the text of a message once it is shown or has ended, instead of keeping it for a week.
+- The relay lists thousands of sessions in milliseconds; with 10,000 it used to take over a second.
+
+### Fixed
+
+- Several terminals opened at once on a slow machine no longer get “Registry busy”.
+- An app’s project search no longer fails or misses files it may read when there are very many hits, and it says when it did not search everything.
+- Slash commands past the 64th of a session work.
+- A machine with more than 512 Orca panes no longer shows its sessions twice.
+- Local apps are no longer refused too early when their requests have different time limits.
+
+### Security
+
+- The contacts relay speaks TLS only, and every machine checks the relay’s key before it sends anything. Messages, notes and keys no longer cross a LAN as plain text, and another machine at the relay’s address gets nothing. The relay machine needs `openssl` once, and every machine needs `curl`.
+
 ## [0.6.3] - 2026-12-30
 
 ### Added

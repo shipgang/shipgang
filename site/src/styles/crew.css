@@ -1,0 +1,16 @@
+/* The first frame is also the still for reduced motion. */
+.sg-worker {
+  aspect-ratio: 38 / 46;
+  object-fit: cover;
+  object-position: top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lp-hand, .sg-replay__hand {
+    --breath: sg-breathe calc(2.4s + var(--i) * 0.15s) steps(1) calc(-0.88s * var(--i)) infinite;
+  }
+  @keyframes sg-breathe {
+    28%, 72% { translate: 0 -1px; }
+    73% { translate: 0; }
+  }
+}

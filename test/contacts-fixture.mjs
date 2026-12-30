@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -9,12 +10,16 @@ import { build } from "esbuild";
 const root = join(import.meta.dirname, "..");
 export const TOOL = "mcp__shipgang-contacts__message_contact";
 export const SEARCH = "mcp__shipgang-contacts__search_project";
+export const NOTES = "mcp__shipgang-contacts__shared_notes";
 
 // Resolve the hooks' host-style extensionless imports without a live Claude session.
-async function load(entry) {
+async function load(entry, again = "") {
   const source = await build({ entryPoints: [join(root, entry)], bundle: true, format: "esm", write: false, external: ["claude-code"] });
-  return import("data:text/javascript;base64," + Buffer.from(source.outputFiles[0].contents).toString("base64"));
+  return import("data:text/javascript;base64," + Buffer.from(source.outputFiles[0].text + again).toString("base64"));
 }
+let loads = 0;
+/** Contacts in a process of its own: what it learned about curl in this one is not there. */
+export const freshContacts = () => load("contacts/hooks/main.ts", "\n// " + ++loads);
 export const [contacts, connector, shipgang] = await Promise.all([
   load("contacts/hooks/main.ts"), load("test/contacts-example/connector/hooks/main.ts"), load("hooks/answer-lock.ts"),
 ]);
@@ -37,6 +42,8 @@ export async function relay(t) {
 
 /** The LAN relay on loopback only, its state in a temporary folder; `cli` runs its own commands, as the owner does. */
 export async function lanRelay(t, env = {}) {
+  // Asks are answered at once unless a spec gives a hold: a held one would keep the fake clock from moving.
+  env = { CONTACTS_RELAY_HOLD_MS: "0", ...env };
   const state = join(mkdtempSync(join(tmpdir(), "contacts-lan-")), "relay.json");
   const script = join(root, "contacts/relay/relay.mjs");
   let child, out = "";
@@ -50,10 +57,13 @@ export async function lanRelay(t, env = {}) {
   await start(0);
   t.after(() => child.kill());
   const address = /(127\.0\.0\.1:\d+)/.exec(out)[1];
-  /** Killed and started again on the same port and state, as after a crash or a reboot. */
-  const restart = async () => {
+  const stop = async () => {
     child.kill("SIGKILL");
     await new Promise(resolve => child.once("exit", resolve));
+  };
+  /** Killed and started again on the same port and state, as after a crash or a reboot. */
+  const restart = async () => {
+    await stop();
     await start(Number(address.split(":")[1]));
   };
   const cli = (...args) => new Promise(resolve => {
@@ -64,7 +74,17 @@ export async function lanRelay(t, env = {}) {
     run.on("close", code => resolve({ code, text }));
   });
   const codeOf = text => /Join code: ([A-Z0-9]{5}-[A-Z0-9]{5})/.exec(text)[1];
-  return { address, firstCode: codeOf(out), cli, newCode: async () => codeOf((await cli("code")).text), state, output: () => out, restart };
+  const pin = / ([A-Za-z0-9+/]{43}=)$/m.exec(out)[1];
+  /** A call as any program on the network could make it: TLS, the relay's certificate taken as it comes. */
+  const call = (path, body, key) => new Promise((resolve, reject) => {
+    const req = httpsRequest("https://" + address + path, { method: "POST", rejectUnauthorized: false, agent: false,
+      headers: key ? { authorization: "Bearer " + key } : {} }, res => {
+      let text = "";
+      res.setEncoding("utf8").on("data", c => { text += c; }).on("end", () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : undefined }));
+    });
+    req.on("error", reject).end(typeof body === "string" ? body : JSON.stringify(body ?? {}));
+  });
+  return { address, pin, call, firstCode: codeOf(out), cli, newCode: async () => codeOf((await cli("code")).text), state, output: () => out, restart, stop, start: () => start(Number(address.split(":")[1])) };
 }
 
 /** One machine: the plugin store every session shares, one clock, and the host's timers. */
@@ -74,12 +94,18 @@ export class Machine {
   /** Files under the Claude Code configuration folder, which every session of the machine shares. */
   disk = new Map();
   storeWrites = 0;
-  /** asleep: contacts was never used on this machine, as on one that just installed it. */
-  constructor({ asleep = false } = {}) {
+  /** Awaited before each request leaves, so a spec can put another terminal's step in between. */
+  hold = undefined;
+  /** asleep: contacts was never used on this machine, as on one that just installed it.
+   * waits: the relay holds this machine's asks, so they are not I/O the clock waits for. */
+  constructor({ asleep = false, waits = false } = {}) {
+    this.waits = waits;
     if (!asleep) this.disk.set("/home/me/.claude/plugins/store/shipgang-contacts/active", { text: "1", mtime: 0, version: 1 });
   }
   timers = [];
   inflight = 0;
+  /** Every curl the plugin started here, to see none outlives its terminal. */
+  curls = [];
   store = {
     get: async (key, opts) => {
       const it = this.entries.get(key);
@@ -122,6 +148,36 @@ export class Machine {
   }
 }
 
+/** The plugin's curl, run for real against the relay: the clock waits for it, and `hold` may put a step before it. */
+async function curl(session, argv, input) {
+  const { machine } = session;
+  // A make-believe tailnet: `route` sends its addresses to the specs' relays.
+  // A curl built on a TLS library that cannot pin, which drops the pin with only a warning.
+  if (session.unpinned) input = input.replace(/^pinnedpubkey = .*\n/m, "");
+  if (session.route) input = input.replace(/^url = "([^"]+)"/m, (_, url) => 'url = "' + session.route(url) + '"');
+  const path = new URL(/^url = "([^"]+)"/m.exec(input)[1]).pathname;
+  const counted = !(machine.waits && path === "/inbox");
+  if (counted) machine.inflight++;
+  const it = {};
+  it.done = (async () => {
+    try {
+      await machine.hold?.(path, session);
+      if (session.dead) throw new Error("killed");
+      session.fetched.push(path);
+      return await new Promise((resolve, reject) => {
+        it.child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
+        machine.curls.push(it.child);
+        let stdout = "";
+        it.child.stdout.on("data", c => { stdout += c; });
+        it.child.on("error", reject).on("close", code => resolve({ exitCode: code ?? 1, stdout, stderr: "" }));
+        it.child.stdin.end(input);
+      });
+    } finally { if (counted) machine.inflight--; }
+  })();
+  // The caller gets the child at once, to kill it, and the answer later.
+  return it;
+}
+
 let turns = 0;
 // The hook running now: Claude Code tells a plugin's call from inside one of its hooks from one made outside any.
 const frame = new AsyncLocalStorage();
@@ -137,10 +193,10 @@ export class Session {
   dead = false;
   batch = [];
   waiting = [];
-  constructor(machine, { id, cwd, remote = null, root: repoRoot = cwd, noRepo, env = {}, files = [], plugins = [contacts.register], title }) {
+  constructor(machine, { id, cwd, remote = null, root: repoRoot = cwd, noRepo, env = {}, files = [], plugins = [contacts.register], title, unpinned }) {
     // files: paths, or [path, text] for the search to read.
     const texts = new Map(files.map(f => Array.isArray(f) ? f : [f, ""]));
-    Object.assign(this, { machine, id, cwd, env, files: new Set(texts.keys()), texts, title });
+    Object.assign(this, { machine, id, cwd, env, files: new Set(texts.keys()), texts, title, unpinned });
     this.repo = noRepo ? null : { root: repoRoot, remote, internal: false, name: null };
     const session = this;
     // A call from inside a hook skips only that hook; one from a plugin's timer skips every hook of that plugin.
@@ -159,6 +215,7 @@ export class Session {
       clock: {
         now: async () => machine.time,
         after: (ms, fn) => machine.timer(this, ms, fn, false),
+        sleep: ms => new Promise(resolve => machine.timer(this, ms, resolve, false)),
         every: (ms, fn) => machine.timer(this, ms, fn, true),
       },
       session: {
@@ -173,7 +230,35 @@ export class Session {
         check: async () => ({ decision: "allow" }),
         register: async spec => { const name = "mcp__shipgang-contacts__" + spec.name; this.tools.push({ name }); return { tool: name }; },
       },
-      process: { run: async argv => this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" } },
+      // The example connector's; the relay's plugin goes through curl.
+      http: { fetch: async (url, init) => {
+        machine.inflight++;
+        try {
+          if (session.dead) throw new Error("killed");
+          session.fetched.push(new URL(url).pathname);
+          const r = await fetch(url, init);
+          return { status: r.status, ok: r.ok, text: await r.text(), headers: {} };
+        } finally { machine.inflight--; }
+      } },
+      process: {
+        run: async (argv, init) => argv[0] === "curl" ? (await curl(session, argv, init?.stdin)).done
+          : this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" },
+        spawn: ({ argv, input }) => {
+          const call = curl(session, argv, input);
+          let read = false;
+          return {
+            [Symbol.asyncIterator]() { return this; },
+            next: async () => {
+              const r = await (await call).done;
+              if (read) return { done: true, value: { code: r.exitCode, signal: null } };
+              read = true;
+              return { done: false, value: { stream: "stdout", text: r.stdout } };
+            },
+            return: async () => { (await call).child?.kill(); return { done: true, value: undefined }; },
+            result: call.then(c => c.done).then(r => ({ code: r.exitCode, signal: null })),
+          };
+        },
+      },
       command: { register: async ({ name }) => ({ command: name, dispose: async () => {} }) },
       turn: { abort: async ({ turnId }) => { if (this.turn === turnId) await this.complete(); } },
       fs: {
@@ -206,15 +291,6 @@ export class Session {
         read: async path => machine.disk.get(path)?.text ?? this.texts.get(path) ?? Promise.reject(new Error("ENOENT")),
       },
       env: { get: async name => name === "HOME" ? this.env.HOME ?? "/home/me" : this.env[name] },
-      http: { fetch: async (url, init) => {
-        machine.inflight++;
-        try {
-          if (session.dead) throw new Error("killed");
-          session.fetched.push(new URL(url).pathname);
-          const r = await fetch(url, init);
-          return { status: r.status, ok: r.ok, text: await r.text(), headers: {} };
-        } finally { machine.inflight--; }
-      } },
     };
     let plugin = 0;
     const on = (event, ...args) => {
@@ -271,8 +347,8 @@ export class Session {
     await this.dispatch("classic.UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "", session_id: this.id, session_title: title }, async () => ({}));
   }
   /** The rows "@…" gets under the prompt box while typing. */
-  async mention(token) {
-    return (await this.dispatch("prompt.autocomplete", { text: token, cursor: token.length, token, start: 0 }, async () => ({ suggestions: [] }))).suggestions;
+  async mention(token, files = []) {
+    return (await this.dispatch("prompt.autocomplete", { text: token, cursor: token.length, token, start: 0 }, async () => ({ suggestions: files }))).suggestions;
   }
   /** Killed: no session.end, no more timers. */
   kill() {
@@ -320,7 +396,7 @@ export class Session {
   }
   /** The model calls a tool: the guards first, then the tool. */
   async use(tool, input = {}) {
-    const ours = tool === TOOL || tool === SEARCH;
+    const ours = tool === TOOL || tool === SEARCH || tool === NOTES;
     const ran = ours ? async ev => this.dispatch("tool.run", ev, async () => ({ deny: "no tool" })) : async () => ({ result: "ran" });
     return this.dispatch("tool.call", { tool, ...input }, ran);
   }

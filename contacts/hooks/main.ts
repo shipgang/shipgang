@@ -4,8 +4,9 @@ import { beat, deliver, framed, look, recheck, shown, type Here } from "./delive
 import { endTurn, guardTools, reset, startTurn, type ReadLock } from "./lock";
 import { BEAT_MS, filesOf, moveThreads, projectOf, prune } from "./machine";
 import { machinesHooks } from "./machines";
-import { SEARCH, TOOL } from "./names";
-import { endRelay, relayHooks, startRelay, type Relay } from "./relay";
+import { NOTES, SEARCH, TOOL } from "./names";
+import { NOTES_CONTEXT, NOTES_SPEC, runNotes } from "./notes";
+import { endRelay, joined, kick, relayHooks, startRelay, type Relay } from "./relay";
 import { SEARCH_SPEC, searchProject, validQuery } from "./search";
 import { mentions, runTool, SPEC } from "./tool";
 
@@ -23,6 +24,7 @@ async function begin($: EngineInterface, here: Here, lock: ReadLock, life: Life,
   const listed = await $.tool.list();
   if (!listed.some(t => t.name === TOOL)) await $.tool.register(SPEC);
   if (!listed.some(t => t.name === SEARCH)) await $.tool.register(SEARCH_SPEC);
+  if (!listed.some(t => t.name === NOTES)) await $.tool.register(NOTES_SPEC);
   const previous = here.id || life.previous;
   if (here.id && here.id !== id) await leave($, here, lock, life);
   life.previous = "";
@@ -57,10 +59,10 @@ export const register: Register = (on) => {
   const life: Life = { previous: "" };
   const lock: ReadLock = { locked: false };
   guardTools(on, lock);
-  const relay: Relay = { terminal: crypto.randomUUID().replaceAll("-", "").slice(0, 6), polling: false, removed: false };
+  const relay: Relay = { terminal: crypto.randomUUID().replaceAll("-", "").slice(0, 6), removed: false };
   // Before relayHooks, so /contacts with no words opens the pane before the text answer below it.
   machinesHooks(on, here, lock, relay);
-  relayHooks(on, here, relay);
+  relayHooks(on, here, lock, relay);
 
 
   on("engine.create", async (_, e, next) => {
@@ -85,15 +87,25 @@ export const register: Register = (on) => {
     if (here.since) void prune($, here.files).catch(() => undefined);
     return started;
   });
+  // The context is built once per conversation, so it costs no turn after the first; a machine that joins later is told with the next prompt.
+  const hint = { built: false, told: false };
   on("classic.SessionStart", async ($, e, next) => {
     const result = await next(e);
+    // After a /clear the next context is built anew and says it itself.
+    if (e.source === "clear") hint.built = false;
+    const id = here.id, title = here.alive.title;
     if (e.source === "clear" || e.source === "resume" || e.source === "fork") await begin($, here, lock, life, await $.session.cwd(), e.session_id);
     here.alive.title = e.session_title || undefined;
+    // The relay addresses messages by both: the ask it holds would carry the old ones for up to 25 s.
+    if (here.id !== id || here.alive.title !== title) kick(relay);
     return result;
   });
   // A /rename reaches the hooks with the next prompt.
   on("classic.UserPromptSubmit", (_, e, next) => {
-    if (e.session_title) here.alive.title = e.session_title;
+    if (e.session_title && e.session_title !== here.alive.title) {
+      here.alive.title = e.session_title;
+      kick(relay);
+    }
     return next(e);
   });
   mentions(on, here);
@@ -103,8 +115,18 @@ export const register: Register = (on) => {
     return next(e);
   });
 
+  on("prompt.context", async ($, e, next) => {
+    const r = await next(e);
+    hint.built = true;
+    hint.told = !!await joined($).catch(() => undefined);
+    return hint.told ? { ...r, blocks: [...r.blocks, { name: "sharedNotes", text: NOTES_CONTEXT }] } : r;
+  });
   on("prompt.submit", async ($, e, next) => {
     const person = e.origin.kind === "composer" || e.origin.kind === "bridge";
+    if (person && hint.built && !hint.told && await joined($).catch(() => undefined)) {
+      hint.told = true;
+      e = { ...e, context: [...e.context ?? [], NOTES_CONTEXT] };
+    }
     if (person) {
       here.alive.typed = await $.clock.now();
       void beat($, here).catch(() => undefined);
@@ -131,7 +153,7 @@ export const register: Register = (on) => {
   on("tool.run", { tool: TOOL }, async ($, e) => {
     if (e.agentId !== undefined) return { deny: "Only the main conversation messages contacts." };
     const { to, text, thread, replyTo, status } = e;
-    return runTool($, here, lock, { to, text, thread, replyTo, status });
+    return runTool($, here, lock, relay, { to, text, thread, replyTo, status });
   }).catch(() => ({ deny: "Not confirmed. Ask the message's status before sending it again." }));
   on("tool.offer", { tool: SEARCH }, (_, e, next) => e.agentId !== undefined || e.subagentType || (e.for === "call" && !lock.locked)
     ? { isOffered: false } : next(e)).catch(() => ({ isOffered: false }));
@@ -139,4 +161,13 @@ export const register: Register = (on) => {
     if (!lock.locked || e.agentId !== undefined || !validQuery(e.query)) return { deny: "Only while a contacts message is shown." };
     return { result: await searchProject($, e.query) };
   }).catch(() => ({ deny: "Search didn't finish. Try other words, or use Read." }));
+
+  // Offered as message_contact is: the engine keeps an answer for the conversation, so a join or a shown message must not hide it for good; the run refuses those.
+  on("tool.offer", { tool: NOTES }, (_, e, next) => e.agentId !== undefined || e.subagentType ? { isOffered: false } : next(e))
+    .catch(() => ({ isOffered: false }));
+  on("tool.run", { tool: NOTES }, async ($, e) => {
+    if (lock.locked || e.agentId !== undefined) return { deny: "Not while a contacts message is shown." };
+    const { save, corrects, find } = e;
+    return runNotes($, here, { save, corrects, find });
+  }).catch(() => ({ deny: "The note did not go through. Find it before saving it again." }));
 };

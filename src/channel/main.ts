@@ -78,7 +78,7 @@ async function main([op, app, alias]: string[]) {
   if (op === "find") {
     const { value } = await lines().next();
     if (!record(value) || typeof value.root !== "string" || typeof value.query !== "string") throw new Error("Invalid input");
-    send(await find(value.root, value.query, Date.now() + FIND_MS));
+    send(await find(value.root, value.query, Date.now() + FIND_MS, typeof value.after === "string" ? value.after : undefined));
     return;
   }
   if (op !== "serve" && op !== "control") throw new Error("Invalid command");

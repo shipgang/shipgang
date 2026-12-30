@@ -5,6 +5,40 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answer, search, setup, begin, bash, shared } from "./channel-fixture.mjs";
 
+test("denied hits leave room for readable files, and an oversized file makes the answer partial", async t => {
+  const f = await shared(t);
+  const project = join(f.home, "project");
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "a.txt"), "needle hidden\n".repeat(120));
+  writeFileSync(join(project, "b.txt"), "needle visible");
+  writeFileSync(join(project, "c.txt"), "x".repeat(1_048_577));
+  f.$.denied.add("a.txt");
+  await begin(f, "a", (await f.ask("answer")).prompt);
+  const run = async query => (await f.hooks[search](f.$, { query })).result;
+  assert.match(await run("needle"), /^b\.txt:1: needle visible\n\(Not everything/);
+  assert.match(await run("absent"), /^No match\.\n\(Not everything/);
+});
+
+test("a failed second search page keeps the readable hits from the first", async t => {
+  const f = await shared(t);
+  const project = join(f.home, "project");
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "a.txt"), "needle first");
+  writeFileSync(join(project, "b.txt"), "needle hidden\n".repeat(98));
+  writeFileSync(join(project, "c.txt"), "needle last\nneedle next");
+  f.$.denied.add("b.txt");
+  await begin(f, "a", (await f.ask("answer")).prompt);
+  const run = f.$.process.run;
+  let calls = 0;
+  f.$.process.run = async (argv, options) => {
+    if (argv.at(-1) === "find" && ++calls === 2) throw new Error("timed out");
+    return run(argv, options);
+  };
+  const { result } = await f.hooks[search](f.$, { query: "needle" });
+  assert.equal(calls, 2);
+  assert.equal(result, "a.txt:1: needle first\nc.txt:1: needle last\n(Not everything was searched or shown. Use a narrower text.)");
+});
+
 test("an answer turn can only search and read the project, until that turn ends", async t => {
   const { $, home, hooks, question, sessionId, local, change, grants } = await setup(t);
   const project = join(home, "project");

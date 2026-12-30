@@ -6,6 +6,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { find } from "../src/channel/find.ts";
 
+test("a batch of dense files returns just the first hundred lines in file order", async t => {
+  const root = mkdtempSync(join(tmpdir(), "sg-dense-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (let i = 0; i < 32; i++) writeFileSync(join(root, i + ".txt"), "needle\n".repeat(5000));
+  const { matches, partial } = await find(root, "needle", Date.now() + 5000);
+  assert.equal(partial, true);
+  assert.equal(matches.length, 100);
+  assert.deepEqual(matches.at(-1), { path: "0.txt", text: "100: needle" });
+});
+
 for (const git of [true, false]) test("search stays in the project and leaves out secrets, " + (git ? "with Git" : "without Git"), async t => {
   const home = mkdtempSync(join(realpathSync(tmpdir()), "sg-find-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
