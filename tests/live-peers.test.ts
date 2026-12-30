@@ -80,6 +80,21 @@ test("Peers → Live CLI searches custom vendor, project and ID; selection prese
   await ui.unmount();
 });
 
+test("Opening an agent from Live sessions keeps an unfinished New agent form", async ($, on) => {
+  let manager: unknown = { shape: "manager-1", value: { page: "new", formId: "draft", prompt: "Keep me", alias: "New draft", route: "draft" } };
+  let version = 1;
+  on("state.get", { key: "manager" }, () => ({ value: { version, value: manager } }));
+  on("state.set", { key: "manager" }, (_, e) => { manager = e.value; return { value: { version: ++version, isSet: true } }; });
+  let selected: unknown;
+  on("state.set", { key: "expanded" }, (_, e, next) => { selected = e.value; return next(e); });
+  const { ui, state } = await setup($, on, true);
+  await ui.press({ key: "pick:shipgang:codex-instance" });
+  expect(state.toasts).toContain("Finish the open agent form first");
+  expect(selected).toBeUndefined();
+  expect(manager).toMatchObject({ value: { page: "new", prompt: "Keep me" } });
+  await ui.unmount();
+});
+
 test("Listener pins its target, disables repeat and survives leaving the page", async ($, on) => {
   const { ui, state, clock } = await setup($, on);
   let resolve!: () => void;
@@ -103,9 +118,9 @@ test("Listener pins its target, disables repeat and survives leaving the page", 
   expect(await ui.find({ key: "pick:" + listener })).toBeUndefined();
   await ui.press({ key: "live-refresh" });
   expect(await ui.find({ key: "pick:" + listener })).toBeUndefined();
-  expect(await ui.find({ key: "live-invite" })).toBeUndefined();
+  expect(await ui.find({ key: "live-invite" })).toBeDefined();
   await ui.press({ key: "live-exit" });
-  expect(await ui.find({ key: "pair-copy" })).toBeUndefined();
+  expect(await ui.find({ key: "pair-copy" })).toBeDefined();
   await ui.unmount();
 });
 
@@ -195,7 +210,7 @@ test("Peers keeps a refused invitation distinct from lost delivery after the hos
     expect(await ui.find({ type: "Text", text })).toBeDefined();
     expect(await ui.find({ key: "connect-peer" })).toBeUndefined();
     await ui.press({ key: "link-end" });
-    expect(!!await ui.find({ key: "pair-copy" })).toBe(text === refused);
+    expect(await ui.find({ key: "pair-copy" })).toBeDefined();
   }
   expect(launches).toBe(2);
   await ui.unmount();
@@ -305,7 +320,7 @@ test("Invite binds route, CLI and ref; double click and resize cannot send, unkn
   expect(stream.state.stops).toBe(1);
   state.native = [{ cli: "agy", id, name: "renamed" }];
   await ui.press({ key: "refresh" });
-  expect(await ui.find({ key: "pair-copy" })).toBeUndefined();
+  expect(await ui.find({ key: "pair-copy" })).toBeDefined();
   await ui.press({ key: "inspect:agy:" + id });
   expect(await ui.find({ key: "connect-peer" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /Do not resend/ })).toBeDefined();
@@ -429,7 +444,14 @@ test("Manual invites stay unverified: one explicit copy, no ticket on screen, no
   expect(state.copied).toBe(invitation);
   expect(await ui.find({ key: "link-copy" })).toBeUndefined();
   expect(await ui.find({ key: "link-send" })).toBeUndefined();
+  stop();
+  await clock.advance(20);
+  expect((await ui.find({ key: "link-end" }))?.text).toContain("Dismiss");
   await ui.press({ key: "link-end" });
+  expect(await ui.find({ key: "pair-copy" })).toBeDefined();
+  await ui.press({ key: "inspect:agy:" + id });
+  await clock.advance(500);
+  expect((await ui.find({ key: "connect-peer" }))?.text).toContain("Pair by copy");
   await ui.unmount();
 });
 

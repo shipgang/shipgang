@@ -5,6 +5,7 @@ import { launchPath } from "../acp/path.ts";
 import { builtin, type AgentSpec } from "../config.ts";
 import { vendors } from "../../shared/vendors.ts";
 import type { CliCheck } from "../../types/index.d.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const MAX_DIRS = 128;
 const PI_MAJOR = 22;
@@ -22,7 +23,7 @@ async function detect(dirs: string[], name: string): Promise<Detection> {
       if ((file.mode | (await stat(dir)).mode | (await stat(dirname(target))).mode) & 2) return "unknown";
       return "found";
     } catch (e) {
-      if (!["ENOENT", "ENOTDIR", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) return "unknown";
+      if (!isErrno(e, "ENOENT", "ENOTDIR", "EACCES")) return "unknown";
     }
   }
   return dirs.length > MAX_DIRS ? "unknown" : "missing";

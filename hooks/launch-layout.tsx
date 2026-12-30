@@ -61,7 +61,7 @@ export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: 
   const { placement, scroll } = e.props;
   const height = scroll.bodyRows - 2 - inset - Number(placement === "dock" && scroll.bodyRows > SHORT_ROWS);
   const choice = ui.confirm;
-  const idle = choice === "idle" || choice === "model";
+  const idle = choice === "model";
   const lines = fields.flatMap(line => permissionLines(line, Math.max(2, width - 2), true));
   if (height < 3 || width < MIN_REVIEW_WIDTH) return <Text color="warning">Enlarge to review launch</Text>;
   const size = height - 1;
@@ -86,7 +86,7 @@ export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: 
       }}>{ui.fullTask ? "Less" : "Full"}</Button>}
     </Box>
   </Box>;
-  const label = idle ? "Start idle" : choice === "via" ? "Ask Claude" : "Send task";
+  const label = idle ? "Open agent" : choice === "via" ? "Ask Claude" : "Send task";
   return <Box flexDirection="column" paddingX={inset}>
     <Text color={idle ? ink.quiet : "warning"} bold wrap="truncate-end">
       {idle ? "No task sent" : "May cost money"} · {ui.agent}
@@ -96,7 +96,7 @@ export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: 
     </Button> : <Text wrap="truncate-end">{fields.at(-1)}</Text>}
     <Box justifyContent="space-between">
       {prev}
-      {(!elevated || ui.acknowledged) && <Button plain key={choice === "idle" ? "start" : "start:" + choice} onPress={start}>
+      {(!elevated || ui.acknowledged) && <Button plain key={"start:" + choice} onPress={start}>
         <Text {...(idle ? { color: ink.focus } : primaryAction)}> {label} </Text>
       </Button>}
     </Box>

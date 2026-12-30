@@ -32,7 +32,7 @@ For Grok, Claude can request a different sandbox from the saved one. It can only
 
 ## Choose access for a review
 
-In **Sessions → New agent**, select the agent and open **Advanced** (**Access** in compact mode). A **profile** is the setup used to start an agent. **Permission** controls what it may do or when it asks.
+In **Sessions → New agent**, select the agent and open **Advanced**. A **profile** is the setup used to start an agent. **Permission** controls what it may do or when it asks.
 
 | Agent | Where to set it | Writes | Reads and network |
 | --- | --- | --- | --- |

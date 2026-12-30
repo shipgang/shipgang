@@ -2,7 +2,7 @@ import type { EngineInterface, McpToolResult } from "claude-code";
 import type { TeamBatch, TeamBatchItem, TeamBatchOffer, TeamBinding, TeamControl, TeamEvent, TeamLookup, TeamPool, TeamQuery, TeamSnapshot, TeamState, TeamSummary, TeamTask, TeamTopic, TeamWorker } from "../types";
 import { lockUnconfirmed } from "../shared/access";
 import { hiddenCharacters } from "../shared/characters";
-import { notVerified } from "../shared/helper-exit";
+import { intentFor } from "./intent";
 import { readWithDeadline, singleRead } from "./deadline";
 import { clean, SERVER } from "./model";
 
@@ -14,7 +14,6 @@ export const TOPICS: Record<TeamTopic, string> = {
   "task.reopened": "Reopened", "task.invalidated": "Invalidated",
 };
 const PAGE_SIZE = 20;
-const INTENT_MS = 3000;
 const CONTROL_MS = 15_000;
 const ERROR_LIMIT = 180;
 const INCOMPATIBLE = "Team unavailable · check /mcp and reconnect a compatible server";
@@ -188,7 +187,6 @@ export async function view($: EngineInterface, query: TeamQuery, interactive: bo
     || (data.readyNotice !== undefined && !["read", "unread", "missing"].includes(data.readyNotice))
     || (data.rules !== undefined && (!data.rules || !count(data.rules.version) || !count(data.rules.cursor)
       || !Array.isArray(data.rules.topics) || !data.rules.topics.every(topic => typeof topic === "string" && Object.hasOwn(TOPICS, topic))))
-    || (c?.upgradeRequired !== undefined && c.upgradeRequired !== true)
     || !ids(data.watches) || !ids(data.dependents) || !ids(data.impact)
     || typeof data.more !== "boolean" || !count(data.next) || (data.more && data.next <= (query.offset ?? 0))
     || (c !== undefined && (!c || typeof c.board !== "string" || !SLUG.test(c.board) || typeof c.cwd !== "string"
@@ -233,14 +231,7 @@ export async function recovery($: EngineInterface): Promise<TeamBinding | undefi
 
 export async function control($: EngineInterface, action: TeamControl, deadline?: number) {
   const payload = JSON.stringify(action);
-  const root = $.plugin.root;
-  const proof = await $.process.run(["node", root + "/dist/intent.mjs"], {
-    cwd: root, timeoutMs: INTENT_MS, stdin: JSON.stringify({ payload: "team-v1:" + payload }),
-  }).catch(() => undefined);
-  const intent = proof?.stdout.trim();
-  if (!proof || proof.exitCode !== 0 || proof.isStdoutTruncated || !intent || !/^[a-f0-9-]{36}$/.test(intent)) {
-    throw new Error(notVerified(proof?.exitCode));
-  }
+  const intent = await intentFor($, { payload: "team-v1:" + payload });
   if (action.op === "reattach" && action.cwd !== await readWithDeadline($, $.session.cwd())) {
     throw new Error("Project changed · reopen the board");
   }

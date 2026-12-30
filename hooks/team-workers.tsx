@@ -93,7 +93,6 @@ export function workers($: EngineInterface, e: RenderInput<"Pane">, ui: TeamUI) 
     </Box>
   </Box>;
   return <Box flexDirection="column">
-    <Text bold color={ink.focus}>Dedicated workers · {pool.rows.length}</Text>
     {pool.rows.map(w => <Box key={w.instance} flexDirection="column" marginTop={1}>
       {w.task && workerTask($, e, ui, w)}
       <Box flexWrap="wrap" gap={1} justifyContent="space-between">

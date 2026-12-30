@@ -9,7 +9,30 @@ const watch: FrameText = {
     "The live transcript of agy's session: Claude's brief to add a 1.4.1 changelog entry, agy's reply, a Read of CHANGELOG.md, an Edit with a diff that adds the 1.4.1 entry, agy's final reply, and end_turn with token counts.",
 };
 
+// The demo story (captures/harness/story.mjs): one request, four sessions, one answer. Every frame is the whole
+// screen, so each description says what the chat holds and then what the pane shows.
+const ASKED = 'In the chat, the user asked "Avengers or Dune: which should we watch? See what X, Reddit, Threads and YouTube say."';
+const CALLING = ASKED + ' and Claude replied "Four agents, one site each: Grok on X, Codex on Reddit, Muse on Threads, agy on YouTube." and is calling ShipGang.';
+const story = (title: string, description: string): FrameText => ({ title: "Demo story: " + title, description });
+
 export const frames = {
+  "story-empty": story("the empty pane", "The ShipGang pane is docked beside a chat that holds only the /shipgang command. Its Sessions tab says: No agents yet. The prompt is empty."),
+  "story-typed": story("the request typed", "The prompt holds the request on two lines, not yet sent: Avengers or Dune: which should we watch? See what X, Reddit, Threads and YouTube say. The Sessions tab says: No agents yet."),
+  "story-sent": story("the request sent", ASKED + ' and Claude replied "Four agents, one site each: Grok on X, Codex on Reddit, Muse on Threads, agy on YouTube." The Sessions tab still says: No agents yet.'),
+  "story-new-grok": story("the first session opens", CALLING + " The Sessions tab shows one session: grok, Idle."),
+  "story-run-grok": story("the first session at work", CALLING + " The Sessions tab shows one session: X posts, grok, Running."),
+  "story-new-codex": story("the second session opens", CALLING + " The Sessions tab shows two sessions: codex, Idle, above X posts, grok, Running."),
+  "story-run-codex": story("two sessions at work", CALLING + " The Sessions tab shows two sessions, both Running: Reddit threads, codex, above X posts, grok."),
+  "story-new-muse": story("the third session opens", CALLING + " The Sessions tab shows three sessions: muse, Idle, above Reddit threads, codex, and X posts, grok, both Running."),
+  "story-run-muse": story("three sessions at work", CALLING + " The Sessions tab shows three sessions, all Running: Threads posts, muse; Reddit threads, codex; X posts, grok."),
+  "story-new-agy": story("the fourth session opens", CALLING + " The Sessions tab shows four sessions: agy, Idle, above Threads posts, muse; Reddit threads, codex; and X posts, grok, all three Running."),
+  "story-run-agy": story("four sessions at work", CALLING + " The Sessions tab shows four sessions, all Running: YouTube reviews, agy; Threads posts, muse; Reddit threads, codex; X posts, grok."),
+  "story-watch-1": story("one session opened", CALLING + ' The pane shows agy\'s session: Running with no sandbox on the task YouTube reviews. It holds Claude\'s brief, "Do YouTube reviewers prefer Avengers: Doomsday or Dune: Part Three? One line.", and the step agy is on: Search YouTube for reviews of both films. Stop turn and Details are offered.'),
+  "story-watch-2": story("the opened session reports", CALLING + ' The pane shows agy\'s session, still Running. Under the brief agy has written "Seven review videos checked. Doomsday: rushed and overstuffed. Dune: the weakest of the three, still the better film. Flawed Dune 3 still beats panned Doomsday." and is writing a response.'),
+  "story-back": story("back on the list", CALLING + " The Sessions tab shows four sessions: YouTube reviews, agy, Running; Threads posts, muse; Reddit threads, codex; and X posts, grok, all three Done."),
+  "story-done-agy": story("all four done", CALLING + " The Sessions tab shows four sessions, all Done: YouTube reviews, agy; Threads posts, muse; Reddit threads, codex; X posts, grok."),
+  "story-summary": story("the answer", ASKED + '. Claude replied "Four agents, one site each: Grok on X, Codex on Reddit, Muse on Threads, agy on YouTube.", called ShipGang 12 times and answered: "Dune: Part Three. All four lean that way." Then four points: X: praised as one director\'s vision; Reddit: "Dune 3 is so much better"; Threads: viewers "just blown away"; YouTube: "imperfect" but "commendable". Then: "Doomsday has fans too, but splits people. From 25 posts and videos, not a poll." The Sessions tab shows four sessions, all Done: YouTube reviews, agy; Threads posts, muse; Reddit threads, codex; X posts, grok.'),
+
   delegate: {
     title: "Asking Claude Code to hand out work",
     description:
@@ -22,7 +45,7 @@ export const frames = {
     pane: {
       title: "ShipGang Sessions tab",
       description:
-        "The Sessions tab shows 2 asks and four sessions. Reword declined-card message, grok, Question, with Answer. Fix expiry month check, opencode, Permission, with Review. Both are marked on the left. Changelog for 1.4.1, agy, Done. Retry payment client, codex, Running. Below them: Find terminal, New agent and Plan roles.",
+        "The Sessions tab shows 2 asks and four sessions. Reword declined-card message, grok, Answer. Fix expiry month check, opencode, Permission. Both are marked on the left. Retry payment client, codex, Running. Changelog for 1.4.1, agy, Done. Below them: New agent, Find terminal and Wider pane.",
     },
   },
   "chat-result": {
@@ -34,31 +57,31 @@ export const frames = {
     view: "pane",
     title: "ShipGang Board tab with no board open",
     description:
-      "No board is open. The workspace takes manual tasks and messages with no automatic runs, in the project /work/checkout. Plan roles and Refresh are offered, with a field to name a new board.",
+      "No board is open. The workspace takes manual tasks and messages with no automatic runs, in the project /work/checkout. Plan roles and Refresh are offered, with the board name checkout and the buttons Open board and Create board.",
   },
   "session-running": {
     view: "pane",
-    title: "ShipGang session detail for a running codex session",
+    title: "ShipGang session view of a running codex session",
     description:
-      "codex is running in /work/checkout with the agent-full-access profile and no sandbox, on the task Retry payment client. The Chat tab shows Claude's brief, codex's reply and the command it is running, npm test -- payment-client. Stop turn and Follow up after this turn are offered.",
+      "codex is running with the agent-full-access profile and no sandbox, on the task Retry payment client. The session shows Claude's brief, codex's reply and the command it is running, npm test -- payment-client. Stop turn and Details are offered, and a note says you can message codex when it finishes.",
   },
   "permission-review": {
     view: "pane",
-    title: "ShipGang permission review, last page",
+    title: "ShipGang permission review",
     description:
-      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check, shown with the raw request. The note reads: One call only. No rule saved. Two buttons, Reject and Allow once; neither is pressed.",
+      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check, with no sandbox, in /work/checkout. Two buttons, Reject and Allow once; neither is pressed.",
   },
   "permission-review-wide": {
     view: "pane",
     title: "ShipGang permission review in a wider pane",
     description:
-      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check, with the raw request on one line. The note reads: One call only. No rule saved. Two buttons, Reject and Allow once; neither is pressed.",
+      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check, with no sandbox, in /work/checkout. Two buttons, Reject and Allow once; neither is pressed.",
   },
   "permission-review-phone": {
     view: "pane",
     title: "ShipGang permission review in a phone-sized pane",
     description:
-      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check; the raw request wraps after npm test. The note reads: One call only. No rule saved. Two buttons, Reject and Allow once; neither is pressed.",
+      "OpenCode asks to run npm test -- card-form for the task Fix expiry month check, with no sandbox, in /work/checkout. Two buttons, Reject and Allow once; neither is pressed.",
   },
   "new-agent-review": {
     view: "pane",
@@ -76,7 +99,7 @@ export const frames = {
     view: "pane",
     title: "ShipGang New agent form",
     description:
-      "The New agent form with an empty task. grok is selected among the CLIs grok, agy, muse, codex, pi, opencode and grok-ws. Delivery is set to Claude adds context, with Send as written and Edit in main chat as the other choices. Access is workspace and auto.",
+      "The New agent form with an empty task. grok is selected among the CLIs grok, agy, muse, codex, pi, opencode and grok-ws. Delivery is set to Send as written, with Claude adds context as the other choice. Access is workspace and auto, with auto-review. Advanced and Review before sending are offered.",
   },
   watch: watch,
   // At 48 columns for narrow screens. Claude Code squeezes a call's arguments into a strip at this width, so the

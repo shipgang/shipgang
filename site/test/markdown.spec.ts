@@ -25,7 +25,7 @@ test("links point at the live site, code fences stay as written", () => {
 
 test("a terminal frame reads as its description and caption", () => {
   const out = toMarkdown(entry('Look:\n\n<Terminal frame="permission-review" caption="Step 4: answer the request." />\n'));
-  assert.match(out, /> \*\*Terminal: ShipGang permission review, last page\.\*\* OpenCode asks to run npm test -- card-form/);
+  assert.match(out, /> \*\*Terminal: ShipGang permission review\.\*\* OpenCode asks to run npm test -- card-form/);
   assert.match(out, />\n> Step 4: answer the request\./);
   assert.match(toMarkdown(entry('<Terminal frame="sessions" view="pane" />')), /Terminal: ShipGang Sessions tab\./);
   assert.match(toMarkdown(entry('<Terminal frame="watch" description="Custom words." />')), /\*\* Custom words\.$/m);
@@ -52,4 +52,6 @@ test("<Install notice=\"soon\" /> follows the release state, and an unknown noti
   const out = page('Before.\n\n<Install notice="soon" />\n');
   assert.ok(out.endsWith(`Before.\n\n${installNotice()}`.trimEnd() + "\n"));
   assert.throws(() => page('<Install notice="later" />'), /not a notice/);
+  assert.ok(page('<Install plugin="shipgang-contacts" />').endsWith(installMarkdown(undefined, "shipgang-contacts") + "\n"));
+  assert.throws(() => page('<Install plugin="other" />'), /not a plugin/);
 });

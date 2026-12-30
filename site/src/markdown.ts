@@ -1,4 +1,4 @@
-import { installMarkdown, installNotice } from "./release.ts";
+import { installMarkdown, installNotice, PLUGINS, release, type Plugin } from "./release.ts";
 import { absolute } from "./site.ts";
 import { frameText, type View } from "./captures/frames.ts";
 
@@ -17,8 +17,9 @@ function terminalMarkdown({ frame, view, caption, description }: Attributes) {
 
 /** MDX components that have a Markdown form; any other component would leak into the copy. */
 const components: Record<string, (attributes: Attributes) => string> = {
-  Install: ({ notice }) => {
-    if (notice === undefined) return installMarkdown();
+  Install: ({ notice, plugin }) => {
+    if (plugin !== undefined && !PLUGINS.includes(plugin as Plugin)) throw new Error(`<Install plugin="${plugin}" /> is not a plugin`);
+    if (notice === undefined) return installMarkdown(release, plugin as Plugin | undefined);
     if (notice === "soon") return installNotice();
     throw new Error(`<Install notice="${notice}" /> is not a notice`);
   },

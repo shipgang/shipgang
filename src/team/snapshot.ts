@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { TeamActor, TeamQuery, TeamSnapshot, TeamSummary } from "../../types/index.d.ts";
 import { impact } from "./graph.ts";
 import { detail, fitDetail } from "./attempts.ts";
-import { FORMAT, loadTasks, PAGE_SIZE, readEvents, type Meta } from "./journal.ts";
+import { loadTasks, PAGE_SIZE, readEvents, type Meta } from "./journal.ts";
 import { listClaims } from "./claims.ts";
 import { decorateMail, readProposal } from "./worker-mail.ts";
 import { readRules } from "./subscriptions.ts";
@@ -47,7 +47,7 @@ export function snapshot(db: DatabaseSync, meta: Meta, current: TeamSummary, act
     current.reviews = Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state='in_review'").get()!.n);
   }
   page.current = current;
-  if (meta.format >= 2) page.rules = readRules(db, actor);
+  page.rules = readRules(db, actor);
   const { tab, id, state, offset = 0 } = query;
   page.watches = db.prepare("SELECT id FROM watches WHERE consumer=? ORDER BY id").all(actor).map(r => Number(r.id));
   if (tab === "board" && id !== undefined) {
@@ -63,20 +63,20 @@ export function snapshot(db: DatabaseSync, meta: Meta, current: TeamSummary, act
     }
     page.dependents = tasks.filter(t => t.depends.includes(id)).map(t => t.id);
     page.impact = impact(tasks, id);
-    if (meta.format >= 3 && task.attempt) page.run = detail(db, task);
-    if (meta.format === FORMAT && page.run?.mcp) page.proposal = readProposal(db, page.run);
+    if (task.attempt) page.run = detail(db, task);
+    if (page.run?.mcp) page.proposal = readProposal(db, page.run);
     page.next = offset + 1;
     fitDetail(page);
     return page;
   } else if (tab === "board") {
     const sql = "SELECT data FROM tasks" + (state ? " WHERE state=?" : "") + " ORDER BY id LIMIT ? OFFSET ?";
     page.tasks = db.prepare(sql).all(...(state ? [state] : []), PAGE_SIZE + 1, offset).map(r => JSON.parse(String(r.data)));
-  } else if (tab === "claims" && meta.format === FORMAT) {
+  } else if (tab === "claims") {
     page.claims = listClaims(db, meta, offset, id);
   } else if (tab === "feed" || tab === "inbox") {
     page.events = readEvents(db, { id, offset, inbox: tab === "inbox" ? actor : undefined,
-      attempts: tab === "feed" && meta.format >= 3, kind: query.kind, instance: query.instance });
-    if (tab === "inbox" && meta.format === FORMAT) decorateMail(db, actor, page.events);
+      attempts: tab === "feed", kind: query.kind, instance: query.instance });
+    if (tab === "inbox") decorateMail(db, actor, page.events);
   }
   return paginate(page, offset);
 }

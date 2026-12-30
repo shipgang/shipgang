@@ -94,7 +94,7 @@ test("board shows the active tab, clips list labels and gives task details the f
     expect(label).toMatch(/#4 x+…/);
     expect(label.length <= (props.bodyColumns - 2) * (props.placement === "dock" ? 2 : 1)).toBe(true);
   }
-  expect(await ui.find({ key: "plan-roles" })).toBeDefined();
+  expect(await ui.find({ key: "plan" })).toBeDefined();
   await click("task:4");
   expect(await frames()).toHaveLength(0);
   expect(await ui.find({ type: "Text", text: "#4 " + title })).toBeDefined();
@@ -191,18 +191,6 @@ test("Team requires an explicit board and takeover, then a separate leave", asyn
   await type("slug", ref.board);
   await click("create");
   expect(state.controls[3]).toEqual({ op: "create", board: ref.board, cwd: "/repo" });
-  await ui.unmount();
-});
-
-test("an older board requests a distinct upgrade gesture", async ($, on) => {
-  const { ui, state, data, click } = await setup($, on, "pending");
-  data.current!.upgradeRequired = true;
-  await click("refresh");
-  expect(await ui.find({ type: "Text", text: /back up offline/ })).toBeDefined();
-  expect((await ui.find({ key: "team-takeover" }))?.text).toContain("Upgrade");
-  expect(state.controls).toHaveLength(0);
-  await click("takeover");
-  expect(state.controls).toEqual([{ op: "confirm", ...ref, upgrade: true }]);
   await ui.unmount();
 });
 
@@ -314,15 +302,16 @@ test("Workers require access review, update presence without graph writes and cl
 
 test("Team alert toggles use the latest rules version, not a graph edit", async ($, on) => {
   const { ui, data, click, actions } = await setup($, on);
-  data.rules = { topics: ["task.ready"], version: 4, cursor: 0 };
-  await click("tab:rules");
+  data.rules = { topics: ["task.blocked", "task.ready"], version: 4, cursor: 0 };
+  await click("tab:inbox");
+  await click("alerts");
   expect((await ui.find({ key: "team-topic:task.ready" }))?.text).toContain("on");
   await click("topic:task.ready");
   expect(await ui.find({ type: "Text", text: /only for watched tasks/ })).toBeDefined();
   await click("topic:task.blocked");
   expect(actions()).toEqual([
     { op: "subscribe", topic: "task.ready", enabled: false, version: 4 },
-    { op: "subscribe", topic: "task.blocked", enabled: true, version: 5 },
+    { op: "subscribe", topic: "task.blocked", enabled: false, version: 5 },
   ]);
   expect(data.current!.revision).toBe(ref.revision);
   await ui.unmount();
@@ -361,19 +350,22 @@ test("Team plan validates dependency IDs and keeps edits across resize and revis
   await ui.unmount();
 });
 
-test("Team list shows assignment and priority without opening task details", async ($, on) => {
+test("Team list still reads old owner and priority data without showing it", async ($, on) => {
   const { ui, data, click } = await setup($, on);
   data.tasks = [{ ...task, owner: "QA", priority: 8 }];
   await click("refresh");
-  expect((await ui.find({ key: "team-task:4" }))?.text).toContain("QA · P8");
+  expect((await ui.find({ key: "team-task:4" }))?.text).toContain("Needs #3");
   await ui.redraw({ ...inline, bodyColumns: 56 });
-  expect((await ui.find({ key: "team-task:4" }))?.text).toContain("QA · P8");
+  expect((await ui.find({ key: "team-task:4" }))?.text).not.toContain("QA");
   await ui.unmount();
 });
 
 test("a short Team board puts task state before the optional search and filters", async ($, on) => {
-  const { ui, click, state } = await setup($, on);
+  const { ui, click, state, data } = await setup($, on);
   await ui.redraw({ ...inline, bodyColumns: 56 });
+  expect(await ui.find({ key: "team-filters" })).toBeUndefined();
+  data.more = true;
+  await click("refresh");
   expect((await ui.find({ key: "team-task:4" }))?.text).toContain("Waiting");
   expect(await ui.find({ key: "team-lookup" })).toBeUndefined();
   await click("filters");
@@ -388,6 +380,7 @@ test("a short Team board puts task state before the optional search and filters"
 test("Team pages use the server offset, retain the filter, and fetch exact task details and one-shot watches", async ($, on) => {
   const { ui, data, click, state, actions } = await setup($, on);
   data.more = true; data.next = 13;
+  await click("refresh");
   await click("filter:waiting");
   data.more = false;
   await click("next");
@@ -401,8 +394,8 @@ test("Team pages use the server offset, retain the filter, and fetch exact task 
   expect(state.queries.at(-1)?.offset).toBe(13);
   await click("prev");
   expect(state.queries.at(-1)?.offset).toBe(0);
-  await click("tab:rules");
-  await click("unwatch:4");
+  await click("task:4");
+  await click("unwatch");
   expect(actions()).toEqual([{ op: "watch", id: 4 }, { op: "unwatch", id: 4 }]);
   await ui.unmount();
 });
@@ -492,7 +485,8 @@ test("a dropped message response survives leaving the tab and is reconciled with
 test("Feed filters combine type and exact instance without acknowledging private mail", async ($, on) => {
   const { ui, state, click, data } = await setup($, on);
   data.events = [{ kind: "session.needs_input", actor: "team", instance: intent, seq: 24, at: 50, revision: 7 }];
-  await click("tab:feed");
+  await click("task:4");
+  await click("timeline");
   await click("kind:24");
   await click("instance:24");
   expect(state.queries.at(-1)).toMatchObject({ tab: "feed", kind: "session.needs_input", instance: intent, offset: 0 });
@@ -505,7 +499,8 @@ test("Feed filters combine type and exact instance without acknowledging private
 
 test("Team inbox reads never acknowledge or send; reply and ack target the exact seq, not feed content", async ($, on) => {
   const { ui, state, type, click, actions } = await setup($, on);
-  await click("tab:feed");
+  await click("task:4");
+  await click("timeline");
   expect(await ui.find({ type: "Text", text: /Inbox only/ })).toBeUndefined();
   await click("tab:inbox");
   expect(await ui.find({ type: "Text", text: /Inbox only/ })).toBeDefined();
@@ -566,7 +561,7 @@ test("ready notice actions reflect delivery, not the subscription at render time
   await ui.unmount();
 });
 
-test("editing a ready task previews owner, priority and new dependencies before saving", async ($, on) => {
+test("editing a ready task previews new dependencies and keeps old owner and priority", async ($, on) => {
   const { ui, data, click, type, actions } = await setup($, on);
   data.tasks = [{ ...task, missing: [], state: "ready" }];
   await click("task:4");
@@ -574,16 +569,12 @@ test("editing a ready task previews owner, priority and new dependencies before 
   expect(await ui.find({ type: "Text", text: /Already ready/ })).toBeDefined();
   await click("edit");
   expect((await ui.find({ key: "team-title" }))?.props.value).toBe(task.title);
-  await type("owner", "Reviewer");
-  await type("priority", "11");
-  expect(await ui.find({ key: "team-confirm-edit" })).toBeUndefined();
-  await type("priority", "8");
   await type("depends", "#1");
-  expect(await ui.find({ type: "Text", text: /Reviewer · priority 8/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: "Depends on: #1" })).toBeDefined();
   expect(actions()).toHaveLength(0);
   await click("confirm-edit");
   expect(actions()).toEqual([{ op: "edit", id: 4, patch: { title: task.title, criteria: task.criteria,
-    brief: task.brief, owner: "Reviewer", priority: 8, depends: [1] } }]);
+    brief: task.brief, depends: [1] } }]);
   await ui.unmount();
 });
 
@@ -751,7 +742,7 @@ test("an uncertain creation survives server loss and takeover as a warning witho
   await type("slug", ref.board);
   await click("open");
   await click("takeover");
-  await click("tab:feed");
+  await click("tab:inbox");
   await click("tab:board");
   expect(await ui.find({ key: "team-new" })).toBeUndefined();
   expect(await ui.find({ key: "team-title" })).toBeUndefined();
@@ -820,6 +811,8 @@ test("Team never carries a message or reply target into a replacement owner epoc
 test("Team reject records the reason, retry resets manually, history reads only that task", async ($, on) => {
   const { ui, state, data, click, type, actions } = await setup($, on);
   data.tasks = [{ ...task, state: "in_review", missing: [], evidence: "Report", submittedBy: "claude" }];
+  data.more = true;
+  await click("refresh");
   await type("lookup", "#4");
   await click("find");
   await click("reject");

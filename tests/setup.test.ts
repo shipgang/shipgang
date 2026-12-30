@@ -55,7 +55,8 @@ test("setup agy finds exact sessions, not titles, and leaves pairing to the user
   expect((await ui.find({ key: "connect-peer" }))?.text).toContain("Pair by copy");
   expect(state.calls).toEqual(["list", "running"]);
   expect(state.prompts).toEqual([]);
-  await ui.press({ key: "peers" });
+  await ui.press({ key: "inspect-back" });
+  await ui.press({ key: "setup-all" });
   expect(await ui.find({ key: "inspect:queue:codex:" + id + ":" + pin })).toBeDefined();
 });
 

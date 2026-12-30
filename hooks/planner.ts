@@ -39,7 +39,7 @@ export async function switchWorkspace($: EngineInterface, offer: MemberOffer, na
 export async function resetPlanner($: EngineInterface) {
   await updatePlan($, p => ({ ...p, request: undefined, inventory: false, draftInfo: false, checkingClis: false, offer: undefined, checks: undefined, busy: undefined,
     uncertain: p.uncertain ?? (p.busy ? { id: p.busy } : undefined), checkingResult: false, evidence: undefined,
-    notice: p.busy ? "Interrupted · check Map and /tasks before retrying" : "" }));
+    notice: p.busy ? "Interrupted · check Sessions and /tasks before retrying" : "" }));
 }
 
 const reconcile = singleRead();
@@ -129,12 +129,12 @@ export async function startMember($: EngineInterface, offer: MemberOffer) {
     || (offer.agent === "claude" && (offer.role === "Builder" || elevated(offer.mode)) && !offer.approved) || !validBrief(offer.brief)) return;
   starting = true;
   let consumed = false;
-  let result = "Check Map before retrying";
+  let result = "Check Sessions before retrying";
   let builder: string | undefined;
   let uncertain = true;
   let instance: string | undefined;
   let started = false;
-  let notice = "Outcome unknown · check Map before retrying";
+  let notice = "Outcome unknown · check Sessions before retrying";
   try {
     if (await $.clock.now() - offer.preview.at < DOUBLE_CLICK_MS) { $.ui.toast("Read the review, then click Run"); return; }
     const [p, view, nav, cwd] = await readWithDeadline($, Promise.all([getPlan($), getView($), location($), $.session.cwd()]));
@@ -159,7 +159,7 @@ export async function startMember($: EngineInterface, offer: MemberOffer) {
       notice = launch.notice;
       uncertain = launch.state === "unknown";
       builder = launch.builder;
-      if (launch.state === "started") { started = true; result = "Started · see Map"; }
+      if (launch.state === "started") { started = true; result = "Started · see Sessions"; }
       if (launch.state === "refused") result = "Not started";
     } else if (server && view.manager?.server === server) {
       const ui = await getManager($);

@@ -1,6 +1,6 @@
 import { expect, mock, test, type Engine } from "claude-code/testing";
 import { paneAt } from "./dock-rows";
-import type { On, SessionContextBreakdown } from "claude-code";
+import type { On } from "claude-code";
 import type { AgentRow, Management, Manager } from "../types";
 
 const pane = paneAt(46, 26);
@@ -23,7 +23,7 @@ const key = "row:" + row.id;
 const draftKey = "acp:" + instance + ":prompt";
 const gap = { type: "Text", text: /Transcript incomplete · could not be written \(EISDIR\)/ } as const;
 
-async function setup($: Engine, on: On, stall?: () => Promise<void>, compact?: { enabled: boolean; reads: number }) {
+async function setup($: Engine, on: On, stall?: () => Promise<void>) {
   const clock = mock.clock(on);
   const manager: Manager = {
     protocol: "manager-v1", server,
@@ -33,7 +33,7 @@ async function setup($: Engine, on: On, stall?: () => Promise<void>, compact?: {
     ],
     history: [{ agent: "beta", alias: "Archived", instance: "closed", by: "user", transcript: "/log/closed", transcriptIncomplete: "EISDIR" }],
   };
-  const direct: unknown[] = [], via: string[] = [], draft: string[] = [];
+  const direct: unknown[] = [], via: string[] = [];
   on("ui.focus", { plugin: "*" }, (_, e) => { if (e.element) state.focus.push(e.element); return {}; });
   on("mcp.call", { tool: "agent_panel" }, async (_, e) => {
     direct.push(e.args);
@@ -42,31 +42,20 @@ async function setup($: Engine, on: On, stall?: () => Promise<void>, compact?: {
     return { value: { content: [], isError: false } };
   });
   on("prompt.submit", (_, e) => { via.push(e.text); return { text: e.text, origin: e.origin }; });
-  on("prompt.fill", (_, e) => { expect(e.mode).toBe("append"); draft.push(e.text); return { isFilled: true }; });
-  const state = { direct, via, draft, focus: [] as string[], toasts: [] as string[], stopResult: JSON.stringify({ ok: true, reset: false }), lists: 0, offline: false, replyUnknown: false, waitDirect: undefined as (() => Promise<void>) | undefined, rows: [row], copied: "", opens: 0, actions: [] as Management[], error: "" };
+  const state = { direct, via, focus: [] as string[], toasts: [] as string[], stopResult: JSON.stringify({ ok: true, reset: false }), lists: 0, offline: false, replyUnknown: false, waitDirect: undefined as (() => Promise<void>) | undefined, holdList: undefined as (() => Promise<void>) | undefined, rows: [row], copied: "", opens: 0, actions: [] as Management[], error: "" };
   on("ui.open", () => { state.opens++; return { value: { isPlaced: true } }; });
   on("ui.panes", () => ({ value: [{ id: pane.requestId, title: "ShipGang", isFocused: true, isShown: true, isPlaced: true }] }));
   on("ui.copy", (_, e) => { state.copied = e.text; return { value: { isCopied: true } }; });
   on("ui.toast", (_, e) => { state.toasts.push(e.text); return { value: undefined }; });
-  on("session.model", () => ({ value: "test-main" }));
-  on("session.usage", (_, e) => {
-    if (compact && e.breakdown) {
-      expect(e.breakdown).toBe("summary");
-      compact.reads++;
-    }
-    const context = compact ? { window: 1_000_000, tokens: 151_500, percent: 15,
-      breakdown: e.breakdown ? { rawMaxTokens: 350_000, isAutoCompactEnabled: compact.enabled } as SessionContextBreakdown : undefined }
-      : { window: 100000, tokens: 42500, percent: 43 };
-    return { value: { startedAt: 1, context, rateLimits: [], cost: { usd: 0.03 } } };
-  });
   on("session.cwd", () => ({ value: "/repo/host" }));
-  on("mcp.call", { tool: "agent_list" }, (_, e) => {
+  on("mcp.call", { tool: "agent_list" }, async (_, e) => {
     state.lists++;
     if (state.offline) throw new Error("private-host-error");
     const { manager: tab, detail } = e.args;
     const sessions = state.rows.map(r => ({ ...r, revision: r.id === detail ? r.revision : undefined,
       chat: tab === "chat" ? r.chat : undefined, settings: tab === "settings" ? r.settings : undefined,
-      files: tab === "files" ? r.files : undefined, pending: r.id === detail ? r.pending : undefined }));
+      files: tab === "files" || tab === "settings" ? r.files : undefined, pending: r.id === detail ? r.pending : undefined }));
+    await state.holdList?.();
     return { value: { isError: false, content: [], structuredContent: { panelProtocol: "intent-v1", sessions,
       ...(!!tab && { manager: { ...manager, history: tab === "history" ? manager.history : [] } }) } } };
   });
@@ -90,40 +79,14 @@ async function setup($: Engine, on: On, stall?: () => Promise<void>, compact?: {
   return { ui: await $.ui.mount(pane), clock, state, manager };
 }
 
-test("empty Map distinguishes missing roster data from the first incoming request", async ($, on) => {
-  let offline = false;
-  on("agent.list", () => {
-    if (offline) throw new Error("unavailable");
-    return { value: [] };
-  });
-  on("agent.limits", () => ({ value: { concurrent: 20, depth: 3, isBackgroundEnabled: true } }));
-  const { ui, state, clock } = await setup($, on);
-  state.rows = [];
-  await ui.press({ key: "map" });
-  expect(await ui.find({ type: "Text", text: /Member sources/ })).toBeDefined();
-  expect(await ui.find({ key: "map-alerts" })).toBeUndefined();
-  expect(await ui.find({ key: "suggest-team" })).toBeDefined();
-  offline = true;
-  await ui.press({ key: "map-refresh" });
-  expect(await ui.find({ type: "Text", text: /Member sources/ })).toBeUndefined();
-  expect(await ui.find({ type: "Text", text: /Claude unavailable/ })).toBeDefined();
-  offline = false;
-  state.rows = [{ ...row, status: "needs_input", requestKind: "question" }];
-  await clock.advance(2000);
-  await ui.press({ key: "pin:acp:" + instance });
-  expect(await ui.find({ key })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: "›Chat" })).toBeDefined();
-  expect(await ui.find({ key: "tab:settings" })).toBeDefined();
-  expect(state.actions).toHaveLength(0);
-  await ui.unmount();
-});
-
 test("session detail keeps the supplied project and access warning after compacting", async ($, on) => {
   const { ui, state, clock } = await setup($, on);
   state.rows = [{ ...row, status: "running", accessWarning: "Access changed" }];
   await clock.advance(2000);
   await ui.press({ key });
-  expect(await ui.find({ type: "Text", text: /Agent · .*repo\/client/ })).toBeDefined();
+  await ui.press({ key: "tab:settings" });
+  expect(await ui.find({ type: "Text", text: /repo\/client/ })).toBeDefined();
+  await ui.press({ key: "tab:chat" });
   for (const props of [pane.props, inline]) {
     await ui.redraw(props);
     expect(await ui.find({ type: "Text", text: /Access changed/ })).toBeDefined();
@@ -133,55 +96,19 @@ test("session detail keeps the supplied project and access warning after compact
   await ui.unmount();
 });
 
-test("dashboard uses the effective auto-compact window with measured tokens and caches local summaries", async ($, on) => {
-  const compact = { enabled: true, reads: 0 };
-  const { ui, clock } = await setup($, on, undefined, compact);
-  await ui.press({ key: "agent-tools" });
-  await clock.advance(6000);
-  expect(compact.reads).toBe(1);
-  expect(await ui.find({ type: "Text", text: /151.5K \/ 350K/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /43%/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /model 1M/ })).toBeDefined();
-  compact.enabled = false;
-  await clock.advance(60000);
-  expect(await ui.find({ type: "Text", text: /151.5K \/ 1M/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /15%/ })).toBeDefined();
-  await ui.unmount();
-});
-
-test("dashboard reports actual measurements, event history and one shared time axis", async ($, on) => {
-  const { ui, state, clock } = await setup($, on);
-  await ui.press({ key: "agent-tools" });
-  state.rows = [{ ...row, telemetry: { model: "test-model", effort: "high", started: 500, ended: 1000,
-    events: [{ at: 1000, text: "Turn complete" }] } }];
-  await clock.advance(2000);
-  expect(await ui.find({ type: "Text", text: /test-main/ })).toBeDefined();
-  for (const text of [/43%/, /Estimated cost/, /test-model · high/, /Turn complete/]) {
-    expect(await ui.find({ type: "Text", text })).toBeDefined();
-  }
-  state.rows.push({ ...row, instance: "second", id: "other", telemetry: { started: 1000, ended: 2000 } });
-  await ui.redraw({ ...inline, bodyColumns: 60 });
-  await clock.advance(2000);
-  expect(await ui.find({ type: "Text", text: /test-main/ })).toBeUndefined();
-  for (const text of [/━+·/, /·━+/, /Review.*tsession/, /Review.*other/]) expect(await ui.find({ type: "Text", text })).toBeDefined();
-  expect(state.actions).toHaveLength(0);
-  await ui.unmount();
-});
-
 test("mouse launch starts from the chosen vendor and never starts while editing", async ($, on) => {
   const { ui, state, clock } = await setup($, on);
   state.rows = [];
   await clock.advance(2000);
-  await ui.press({ key: "agent-tools" });
-  await ui.press({ key: "quick:beta" });
+  for (const key of ["new", "vendor:beta"]) await ui.press({ key });
   expect(await ui.find({ key: "new-cwd" })).toBeUndefined();
   await ui.press({ key: "advanced" });
   await ui.press({ key: "clear-project" });
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await ui.press({ key: "current-project" });
-  await ui.press({ key: "review-idle" });
+  await ui.press({ key: "choose-model" });
   await ui.press({ key: "ack-access" });
-  expect((await ui.find({ key: "start" }))?.text).toContain("beta");
+  expect((await ui.find({ key: "start:model" }))?.text).toContain("beta");
   expect(state.actions).toHaveLength(0);
   await ui.unmount();
 });
@@ -226,63 +153,56 @@ test("New uses host cwd, discloses policy and starts idle only on an explicit pr
   expect(await ui.find({ type: "Text", text: /without approval/ })).toBeDefined();
   await ui.input({ key: "new-alias", text: "Worker", kind: "change" });
   await ui.input({ key: "new-cwd", text: "relative" });
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await ui.input({ key: "new-cwd", text: "/repo/new" });
   await ui.redraw(inline);
   await clock.advance(2000);
   expect((await ui.find({ key: "new-alias" }))?.props.value).toBe("Worker");
-  await ui.press({ key: "review-idle" });
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  await ui.press({ key: "choose-model" });
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   expect(await readLaunch(ui)).toContain("/repo/new");
   await ui.press({ key: "ack-access" });
-  expect((await ui.find({ key: "start" }))?.props.hotkey).toBeUndefined();
   expect(state.actions).toHaveLength(0);
-  await ui.press({ key: "start" });
+  expect((await ui.find({ key: "start:model" }))?.props.hotkey).toBeUndefined();
+  await ui.press({ key: "start:model" });
   expect(state.actions).toEqual([{ op: "create", server, agent: "beta", alias: "Worker", cwd: "/repo/new" }]);
+  await ui.press({ key: "tab:chat" });
   expect(await ui.find({ key: draftKey })).toBeDefined();
   expect(await ui.find({ key: "new-alias" })).toBeUndefined();
   await ui.unmount();
 });
 
-for (const route of ["direct", "via", "draft", "idle"]) test("New agent first prompt · " + route, async ($, on) => {
+for (const route of ["direct", "via", "idle"]) test("New agent first prompt · " + route, async ($, on) => {
   const { ui, state, clock, manager } = await setup($, on);
   const prompt = "Review changes\nNo edits.";
   const agent = route === "direct" ? "pi" : "opencode";
   manager.catalog.push({ agent, policy: "Test policy", sandboxes: [] });
   state.rows = [];
   await clock.advance(2000);
-  await ui.press({ key: "agent-tools" });
-  await ui.press({ key: "quick:" + agent });
-  await ui.input({ key: "new-prompt", text: prompt });
+  for (const key of ["new", "vendor:" + agent]) await ui.press({ key });
+  await ui.input({ key: "new-prompt", kind: "change", text: prompt });
   expect((await ui.find({ key: "new-prompt" }))?.props.placeholder).toContain("What should the agent do?");
   expect(await ui.find({ type: "Text", text: /uses both models/ })).toBeDefined();
-  if (route === "direct" || route === "draft") await ui.press({ key: "route:" + route });
+  if (route === "via") await ui.press({ key: "route:via" });
   await ui.redraw(inline);
   await clock.advance(2000);
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe(prompt);
   expect(state.actions).toHaveLength(0);
-  if (route === "draft") {
-    await ui.press({ key: "edit-draft" });
-    expect(state.actions).toHaveLength(0);
-    expect(state.draft).toEqual(["\n\n---\n\nAsk " + agent + " to: " + prompt]);
-    expect(await ui.find({ type: "Text", text: /nothing sent or reserved/ })).toBeDefined();
-    expect(await ui.find({ key: draftKey })).toBeUndefined();
-  } else {
-    await ui.press({ key: route === "idle" ? "review-idle" : "review-launch" });
-    expect(state.actions).toHaveLength(0);
-    expect(await readLaunch(ui)).toContain("Review changes");
-    if (agent === "pi") await ui.press({ key: "ack-access" });
-    await ui.press({ key: route === "idle" ? "start" : "start:" + route });
-    const create = { op: "create", agent, cwd: "/repo/host", alias: "", server };
-    expect(state.actions).toEqual(route === "via" ? [create, { op: "reserve", ...target }] : [create]);
-    expect(state.draft).toHaveLength(0);
-    if (route === "via") {
-      expect(state.via[0]).toContain("shipgang:" + intent);
-      expect(state.via[0]).toContain(JSON.stringify(prompt));
-      expect(state.via[0]).toContain("Add only relevant context");
-    }
-    expect((await ui.find({ key: draftKey }))?.props.value).toBe(route === "direct" ? "" : prompt);
+  if (route === "idle") await ui.press({ key: "advanced" });
+  await ui.press({ key: route === "idle" ? "choose-model" : "review-launch" });
+  expect(state.actions).toHaveLength(0);
+  expect(await readLaunch(ui)).toContain("Review changes");
+  if (agent === "pi") await ui.press({ key: "ack-access" });
+  await ui.press({ key: route === "idle" ? "start:model" : "start:" + route });
+  const create = { op: "create", agent, cwd: "/repo/host", alias: "", server };
+  expect(state.actions).toEqual(route === "via" ? [create, { op: "reserve", ...target }] : [create]);
+  if (route === "via") {
+    expect(state.via[0]).toContain("shipgang:" + intent);
+    expect(state.via[0]).toContain(JSON.stringify(prompt));
+    expect(state.via[0]).toContain("Add only relevant context");
   }
+  if (route === "idle") await ui.press({ key: "tab:chat" });
+  expect((await ui.find({ key: draftKey }))?.props.value).toBe(route === "direct" ? "" : prompt);
   expect(state.direct).toEqual(route === "direct" ? [{ ...target, message: prompt, intent }] : []);
   expect(state.via).toHaveLength(route === "via" ? 1 : 0);
   await ui.unmount();
@@ -293,14 +213,13 @@ test("a refused launch can be reviewed without losing the project or repeating t
   await ui.press({ key: "new" });
   await ui.press({ key: "advanced" });
   await ui.input({ key: "new-cwd", text: "/repo/typo", kind: "change" });
-  await ui.input({ key: "new-prompt", text: "Hold this" });
-  await ui.press({ key: "review-launch" });
+  await ui.input({ key: "new-prompt", text: "Hold this", kind: "submit" });
   state.error = "cwd is not an existing directory";
-  await ui.press({ key: "start:via" });
+  await ui.press({ key: "start:direct" });
   expect(state.via).toHaveLength(0);
   manager.server = instance;
   await clock.advance(2000);
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await ui.press({ key: "review-form" });
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe("/repo/typo");
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Hold this");
@@ -310,9 +229,10 @@ test("a refused launch can be reviewed without losing the project or repeating t
 
 for (const permission of [false, true]) test("Stop during a missing first prompt receipt · permission " + permission, async ($, on) => {
   const { ui, state, clock } = await setup($, on);
+  state.rows = [];
   let started!: () => void;
   const ready = new Promise<void>(resolve => { started = resolve; });
-  let finish!: () => void;
+  let finish!: () => void, release!: () => void;
   state.waitDirect = () => new Promise<void>(resolve => {
     finish = resolve;
     state.rows = [{ ...row, canSend: false, origin: "user", status: permission ? "needs_input" : "running",
@@ -320,11 +240,16 @@ for (const permission of [false, true]) test("Stop during a missing first prompt
     started();
   });
   await ui.press({ key: "new" });
-  await ui.input({ key: "new-prompt", text: "Only once" });
-  await ui.press({ key: "route:direct" });
+  await ui.input({ key: "new-prompt", kind: "change", text: "Only once" });
   await ui.press({ key: "review-launch" });
+  // A list read before the start must not close the agent it starts.
+  const held = new Promise<void>(resolve => { state.holdList = () => { state.holdList = undefined; resolve(); return new Promise<void>(done => { release = done; }); }; });
+  const stale = clock.advance(2000);
+  await held;
   const launch = ui.press({ key: "start:direct" });
   await ready;
+  release();
+  await stale;
   try {
     await clock.advance(2000);
     await ui.press({ key: permission ? "stop:perm" : "stop-chat" });
@@ -344,15 +269,14 @@ test("a slow start shows progress, never a second submit or the prior form", asy
   const pending = new Promise<void>(resolve => { started = resolve; });
   const stall = new Promise<void>(resolve => { finish = resolve; });
   const { ui, state } = await setup($, on, () => { started(); return stall; });
-  await ui.press({ key: "new" });
-  await ui.press({ key: "review-idle" });
-  const press = ui.press({ key: "start" });
+  for (const key of ["new", "advanced", "choose-model"]) await ui.press({ key });
+  const press = ui.press({ key: "start:model" });
   await pending;
   try {
     await ui.redraw(inline);
     expect((await ui.find({ type: "Progress" }))?.props.label).toBe("Starting idle agent");
     expect(await ui.find({ type: "Input" })).toBeUndefined();
-    expect(await ui.find({ key: "start" })).toBeUndefined();
+    expect(await ui.find({ key: "start:model" })).toBeUndefined();
   } finally { finish(); await press; }
   expect(state.actions).toHaveLength(1);
   await ui.unmount();
@@ -363,18 +287,17 @@ test("launch presets never import alias, chat or draft and cannot outlive the of
   await ui.press({ key: "new" });
   await ui.press({ key: "advanced" });
   await ui.input({ key: "new-alias", text: "Prior" });
-  await ui.input({ key: "new-prompt", text: "Current task" });
-  await ui.press({ key: "route:draft" });
+  await ui.input({ key: "new-prompt", kind: "change", text: "Current task" });
   await ui.press({ key: "preset:" + row.id });
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Current task");
-  expect(await ui.find({ key: "edit-draft" })).toBeDefined();
+  expect(await ui.find({ key: "review-launch" })).toBeDefined();
   expect((await ui.find({ key: "new-alias" }))?.props.value).toBe("");
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe(row.cwd);
   expect(await ui.find({ type: "Text", text: /● strict/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /Next result/ })).toBeUndefined();
   manager.server = "44444444-4444-4444-8444-444444444444";
   await clock.advance(2000);
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   expect(await ui.find({ key: "new-cwd" })).toBeUndefined();
   await ui.press({ key: "back" });
   expect(await ui.find({ key: "review-form" })).toBeDefined();
@@ -383,48 +306,49 @@ test("launch presets never import alias, chat or draft and cannot outlive the of
   await ui.press({ key: "advanced" });
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe("/repo/host");
   await ui.press({ key: "sandbox:alpha:strict" });
-  await ui.press({ key: "review-idle" });
+  await ui.press({ key: "choose-model" });
   expect(state.actions).toHaveLength(0);
-  await ui.press({ key: "start" });
+  await ui.press({ key: "start:model" });
   expect(state.actions).toEqual([{ op: "create", server: manager.server, alias: "", cwd: "/repo/host", agent: "alpha", sandbox: "strict" }]);
   await ui.unmount();
 });
 
-test("history copies closed transcript paths only and flags an incomplete one; compact and expanded layouts retain navigation", async ($, on) => {
+test("All sessions copies closed transcript paths only and flags an incomplete one; compact and expanded layouts retain navigation", async ($, on) => {
   const { ui, state } = await setup($, on);
   expect(await ui.find({ key: "copy:closed" })).toBeUndefined();
   expect((await ui.find({ key: "resize" }))?.props.hotkey).toBeUndefined();
   await ui.press({ key: "resize" });
   expect(state.opens).toBe(2);
   await ui.redraw(inline);
-  if (!await ui.find({ key: "history" })) await ui.press({ key: "agent-tools" });
-  await ui.press({ key: "history" });
+  await ui.press({ key: "all" });
+  await ui.press({ key: "inspect:closed:closed" });
   expect(await ui.find({ key })).toBeUndefined();
   expect(await ui.find({ type: "Input" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /Archived/ })).toBeDefined();
   expect(await ui.find(gap)).toBeDefined();
   await ui.press({ key: "copy:closed" });
   expect(state.copied).toBe("/log/closed");
-  await ui.press({ key: "back" });
+  await ui.press({ key: "inbox-back" });
   expect(await ui.find({ key })).toBeDefined();
   expect(state.actions).toHaveLength(0);
   await ui.unmount();
 });
 
 test("Activity renders agy web queries once without unescaping commands or control codes", async ($, on) => {
-  const { ui, state } = await setup($, on);
+  const { ui, state, clock } = await setup($, on);
   const query = '"QA Wolf" OR "test environment"';
   const path = '"C:\\work"';
   const command = '✓ Execute echo \\"quoted\\"';
   const literal = '✓ "example\\u001b[31m" on Web';
   const partial = '✓ "\\"QA Wolf\\" OR…';
   state.rows = [{ ...row, agent: "agy", current: "→ " + JSON.stringify(path) + " on Web",
-    recent: ["✓ " + JSON.stringify(query) + " on Web", command, literal, partial] }];
+    recent: ["✓ " + JSON.stringify(query) + " on Web", command] }];
   await ui.press({ key });
-  await ui.press({ key: "tab:activity" });
-  for (const text of ["→ Web · " + path, "✓ Web · " + query, command, literal, partial]) {
-    expect(await ui.find({ type: "Text", text })).toBeDefined();
-  }
+  await ui.press({ key: "tab:settings" });
+  for (const text of ["→ Web · " + path, "✓ Web · " + query, command]) expect(await ui.find({ type: "Text", text })).toBeDefined();
+  state.rows = [{ ...row, agent: "agy", recent: [literal, partial] }];
+  await clock.advance(2000);
+  for (const text of [literal, partial]) expect(await ui.find({ type: "Text", text })).toBeDefined();
   await ui.unmount();
 });
 
@@ -435,14 +359,13 @@ test("detail tabs fetch the selected instance, flag an incomplete transcript and
   await ui.press({ key: "earlier" });
   expect(await ui.find({ type: "Text", text: /First task/ })).toBeDefined();
   await ui.input({ key: draftKey, kind: "change", text: "my draft" });
-  expect((await ui.find({ key: "tab:activity" }))?.props.hotkey).toBeUndefined();
-  await ui.press({ key: "tab:activity" });
+  expect((await ui.find({ key: "tab:settings" }))?.props.hotkey).toBeUndefined();
+  await ui.press({ key: "tab:settings" });
   expect(await ui.find({ type: "Text", text: /Read project/ })).toBeDefined();
   expect(await ui.find(gap)).toBeUndefined();
   expect(await ui.find({ type: "Input" })).toBeUndefined();
   await ui.press({ key: "copy" });
   expect(state.copied).toBe(row.transcript);
-  await ui.press({ key: "tab:files" });
   expect(await ui.find({ type: "Text", text: "src/file.ts" })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /not Git status/ })).toBeDefined();
   state.rows = [{ ...row, id: "other", instance: "other", revision: "other:1", status: "running" }, { ...row, transcriptIncomplete: "EISDIR" }];
@@ -450,7 +373,6 @@ test("detail tabs fetch the selected instance, flag an incomplete transcript and
   await clock.advance(2000);
   expect(await ui.find({ key: "row:other" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: "src/file.ts" })).toBeDefined();
-  await ui.press({ key: "tab:activity" });
   expect(await ui.find(gap)).toBeDefined();
   await ui.press({ key: "tab:chat" });
   expect(state.focus).toEqual([draftKey, draftKey]);
@@ -465,7 +387,7 @@ test("settings offer only live writable choices, no optimism after refusal, rena
   await ui.press({ key: "tab:settings" });
   const model = "config:" + revision + ":model";
   expect(await ui.findAll({ type: "Button", text: /Change/ })).toHaveLength(1);
-  expect(await ui.find({ type: "Text", text: /Mode · Pinned .*read-only/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: "· Pinned" })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /Model · Base/ })).toBeDefined();
   state.error = "Setting changed";
   await ui.press({ key: model });
@@ -495,26 +417,26 @@ test("Chat can stop the displayed turn without opening Settings", async ($, on) 
   await ui.unmount();
 });
 
-test("stop is distinct from close; changed work invalidates confirmation, including a pending question", async ($, on) => {
+test("stop is distinct from close; changed work invalidates confirmation", async ($, on) => {
   const { ui, state, clock } = await setup($, on);
   state.rows = [{ ...row, status: "running", canSend: false }];
   await ui.press({ key });
   await ui.press({ key: "tab:settings" });
   expect(await ui.find({ type: "Select" })).toBeUndefined();
-  await ui.press({ key: "stop" });
+  await ui.press({ key: "stop-details" });
   expect(state.actions).toEqual([{ op: "stop", ...target }]);
+  expect(await ui.find({ key: "close" })).toBeUndefined();
+  state.rows = [{ ...row, status: "done" }];
+  await clock.advance(2000);
   await ui.press({ key: "close" });
-  expect(await ui.find({ type: "Text", text: /Active turn/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /agent-session/ })).toBeDefined();
   expect((await ui.find({ key: "confirm-close" }))?.props.hotkey).toBeUndefined();
   await ui.press({ key: "cancel-close" });
   await ui.press({ key: "close" });
-  state.rows = [{ ...row, status: "needs_input", pending: { id: "question", kind: "question", text: "Which?" },
-    uncollected: true, revision: "new-turn" }];
+  state.rows = [{ ...row, status: "done", uncollected: true, revision: "new-turn" }];
   await clock.advance(2000);
   expect(await ui.find({ key: "confirm-close" })).toBeUndefined();
   await ui.press({ key: "close" });
-  expect(await ui.find({ type: "Text", text: /Pending requests/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /Uncollected/ })).toBeDefined();
   expect(state.actions).toHaveLength(1);
   await ui.press({ key: "confirm-close" });
@@ -581,7 +503,7 @@ for (const bodyColumns of [24, 56, 86]) {
     let seen = "";
     for (let page = 0; page < 25; page++) {
       const lines = (await ui.find({ key: "permission-text" }))!.text.split("\n");
-      expect(lines.length).toBeLessThanOrEqual(bodyColumns === 24 ? 1 : 2);
+      expect(lines.length).toBeLessThanOrEqual(2);
       seen += lines.join("");
       expect(await ui.find({ key: "stop:perm" })).toBeDefined();
       expect(await ui.find({ key: "reject:perm" })).toBeDefined();
@@ -589,7 +511,7 @@ for (const bodyColumns of [24, 56, 86]) {
       expect(await ui.find({ key: "allow:perm" })).toBeUndefined();
       await ui.press({ key: "next:perm" });
     }
-    expect(seen).toBe(text);
+    expect(seen).toBe(bodyColumns === 24 ? text + 'Folder"/repo/client"' : text);
     expect((await ui.find({ key: "allow:perm" }))?.text).toBe("Allow once");
     expect((await ui.find({ key: "stop:perm" }))?.props.hotkey).toBeUndefined();
     await ui.press({ key: "stop:perm" });
@@ -609,7 +531,7 @@ test("access override persists on list, chat and settings without send or mode c
   await warning();
   await ui.press({ key });
   await warning();
-  for (const route of ["send:", "via:", "draft:"]) expect(await ui.find({ key: route + draftKey })).toBeUndefined();
+  for (const route of ["send:", "via:"]) expect(await ui.find({ key: route + draftKey })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /Waiting for Claude/ })).toBeUndefined();
   await ui.press({ key: "tab:settings" });
   await clock.advance(4000);
@@ -640,7 +562,7 @@ for (const outcome of ["Stop refused", "Stop unknown", "Cancel requested", "Conn
     expect(await ui.find({ type: "Text", text: /private-host-error/ })).toBeUndefined();
     expect(await ui.find({ key: "allow:perm" })).toBeUndefined();
     if (state.error) {
-      await ui.press({ key: "review:perm" });
+      for (const step of ["review", "next"]) await ui.press({ key: step + ":perm" });
       expect(await ui.find({ key: "allow:perm" })).toBeDefined();
     } else {
       const before = state.lists;
@@ -657,7 +579,7 @@ for (const outcome of ["Stop refused", "Stop unknown", "Cancel requested", "Conn
     state.rows = [{ ...permissionRow, revision: "new", pending: { ...permissionRow.pending!, id: "new" } }];
     await clock.advance(2000);
     expect(await ui.find({ key: "allow:new" })).toBeUndefined();
-    await ui.press({ key: "review:new" });
+    for (const step of ["review", "next"]) await ui.press({ key: step + ":new" });
     expect(await ui.find({ key: "allow:new" })).toBeDefined();
     await ui.unmount();
   });
@@ -706,14 +628,13 @@ for (const waiting of [false, true]) test("a blocked create cannot hide another 
     if (first) { first = false; started(); await stall; }
   });
   state.rows = [{ ...(waiting ? permissionRow : row), id: "other", instance: "peer", revision: "peer:1", status: waiting ? "needs_input" : "running" }];
-  await ui.press({ key: "new" });
-  await ui.press({ key: "review-idle" });
-  const launch = ui.press({ key: "start" });
+  for (const key of ["new", "advanced", "choose-model"]) await ui.press({ key });
+  const launch = ui.press({ key: "start:model" });
   await ready;
   try {
     await clock.advance(2000);
     await ui.press({ key: "row:other" });
-    expect(await ui.find({ key: "start" })).toBeUndefined();
+    expect(await ui.find({ key: "start:model" })).toBeUndefined();
     await ui.press({ key: waiting ? "stop:perm" : "busy-stop" });
     expect(state.actions[1]).toEqual({ op: "stop", session: "other", revision: "peer:1" });
   } finally { finish(); await launch; }
@@ -805,8 +726,7 @@ test("Diagnostics checks PATH only on click, discards extra fields and retires r
     return { value: { isError: false, content: [{ type: "text", text: JSON.stringify({ checks }) }] } };
   });
   const { ui, manager, clock, state } = await setup($, on);
-  if (await ui.find({ key: "agent-tools" })) await ui.press({ key: "agent-tools" });
-  await ui.press({ key: "diagnostics" });
+  for (const key of ["settings", "settings-health"]) await ui.press({ key });
   await clock.advance(4000);
   expect(calls).toBe(0);
   await ui.press({ key: "check-clis" });

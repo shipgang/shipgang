@@ -1,13 +1,15 @@
 ---
-import { installCommands, installNotice, SOON_INSTALL } from "../../release.ts";
+import { installCommands, installNotice, release, SOON_INSTALL, type Plugin } from "../../release.ts";
 
 interface Props {
   /** "soon": only the short not-yet-public line, and nothing once ShipGang is public. */
   notice?: "soon";
+  /** Which plugin of the marketplace the commands install; ShipGang itself when left out. */
+  plugin?: Plugin;
 }
 
-const { notice } = Astro.props;
-const commands = installCommands();
+const { notice, plugin } = Astro.props;
+const commands = installCommands(release, plugin);
 const line = installNotice();
 ---
 {notice === "soon" ? (

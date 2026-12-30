@@ -1,5 +1,6 @@
 import type { EngineInterface, On, PromptSubmitInput, TurnCompleteInput } from "claude-code";
-import { SECRET_PATH } from "../shared/secret-files";
+import { SEARCH as CONTACTS_SEARCH, TOOL as CONTACTS } from "../contacts/hooks/names";
+import { readable } from "../contacts/hooks/read-only";
 import { SEARCH, TOOL, validQuery, type Question } from "./channel-tools";
 import { readWithDeadline } from "./deadline";
 
@@ -77,15 +78,12 @@ export function answerLock(on: On) {
     if (!locked || e.agentId !== undefined || next.origin.plugin !== "engine") return next(e);
     const tool: string = e.tool;
     if (tool === TOOL || tool === SEARCH || tool === "ToolSearch") return next(e);
+    // A contacts message in the same turn holds its own lock, under which its tool only answers that message.
+    if (tool === CONTACTS || tool === CONTACTS_SEARCH) {
+      return (await $.state.get({ plugin: "shipgang-contacts", key: "reading" })).value === true ? next(e) : { deny: BLOCKED };
+    }
     if (e.tool !== "Read") return { deny: BLOCKED };
-    // Read expands ~ and trims spaces, so it would open another file than the one checked here.
-    if (e.file_path !== e.file_path.trim() || e.file_path.startsWith("~")) return { deny: PRIVATE };
-    const find = (name: string) => readWithDeadline($, $.fs.stat(name, { resolve: true })).catch(() => undefined);
-    const [root, file] = await Promise.all([$.session.cwd().then(find), find(e.file_path)]);
-    const real = file?.realPath;
-    if (!root?.realPath || !real?.startsWith(root.realPath + "/")
-      || SECRET_PATH.test(real.slice(root.realPath.length)) || SECRET_PATH.test(e.file_path)) return { deny: PRIVATE };
-    return next(e);
+    return await readable($, e.file_path) ? next(e) : { deny: PRIVATE };
   }).catch((_, e, next) => next.called ? next(e) : { deny: BLOCKED });
   // Claude has no search tool of its own by default: it searches with Bash, which can also change files.
   on("tool.run", { tool: SEARCH }, async ($, e) => {

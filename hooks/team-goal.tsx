@@ -1,6 +1,6 @@
 import type { EngineInterface, RenderInput } from "claude-code";
 import type { Planner } from "../types";
-import { ink, paneGrid, primaryAction } from "./appearance";
+import { clipLabel, ink, paneGrid, primaryAction } from "./appearance";
 import { focusField } from "./form-focus";
 import { beginPlan, editLineup, templateJobs, templates } from "./lineup";
 import { flowTitle, proposalRows, stages } from "./plan-flow";
@@ -8,22 +8,30 @@ import { askTeam } from "./proposal";
 import { MAX_GOAL, updatePlan, validBrief } from "./plan-state";
 import { revise, suggest } from "./planner";
 import { navigate } from "./peers";
-import { enterTeam } from "./team-state";
-import { mapChange } from "./map-state";
+import { enterTeam, getTeam, go } from "./team-state";
 import { refresh } from "./activity";
 
 export async function planning($: EngineInterface, focus = true) {
-  await mapChange($, { menu: false, detail: false, list: false });
   await navigate($, { page: "team", board: false, peer: "" });
   const editor = crypto.randomUUID();
   const p = await updatePlan($, state => ({ ...state, open: true, offer: undefined, inventory: false, editor }));
-  if (focus && !p.slots && !p.request && !p.proposal && !p.uncertain && !p.templates && !p.sources) await focusField($, "map-goal");
+  if (focus && !p.slots && !p.request && !p.proposal && !p.uncertain && !p.templates) await focusField($, "map-goal");
   await refresh($);
   if (!p.busy && !p.uncertain && !p.request && !p.checkingClis) await suggest($);
 }
 
+// The Board already says what a worker is doing, so its row opens the task, or Workers when it has none.
+export async function boardWorker($: EngineInterface, task?: number) {
+  const ui = await getTeam($);
+  if (ui.form || ui.busy || ui.pendingReceipt || ui.uncertain || ui.workerChoice) {
+    $.ui.toast("Finish the open Board action first");
+    return;
+  }
+  await navigate($, { page: "team", board: true, peer: "" });
+  await go($, task ? { tab: "board", id: task } : { tab: "workers" }, [], task ? { query: { tab: "workers" }, offsets: [] } : undefined);
+}
+
 export async function boardPage($: EngineInterface, inbox = false) {
-  await mapChange($, { menu: false });
   await navigate($, { page: "team", board: true, peer: "" });
   await enterTeam($, inbox);
 }
@@ -31,23 +39,18 @@ export async function boardPage($: EngineInterface, inbox = false) {
 const NARROW = 40;
 const FIXED_ROWS = 7;
 const INLINE_COST_WIDTH = " Ask Claude to plan ›  Draft only · may cost".length;
-const CARD_DETAIL_GAPS = 4;
 const GOAL_GAP = 5;
 const PREVIEW_CONTROLS = 6;
-const SOURCE_NOTE = 6;
 const REVIEW_NOTE = 8;
 const MAX_GOAL_ROWS = 6;
 export async function teamGoal($: EngineInterface, e: RenderInput<"Pane">, p: Planner) {
-  const { Box, Button, Text, Input, Link } = $.ui.resolve(e);
-  const { scroll, placement, isFocused } = e.props;
+  const { Box, Button, Text, Input } = $.ui.resolve(e);
+  const { scroll } = e.props;
   const { inset, width, field } = paneGrid(e);
-  const available = scroll.bodyRows - (placement === "dock" ? 2 : 1) - FIXED_ROWS;
-  const gaps = templates.length - 1;
-  const short = width < NARROW || available < 2 * templates.length + gaps;
-  const inlineCost = !short && !p.template && !p.notice && width >= INLINE_COST_WIDTH;
-  const extra = available + Number(inlineCost) - gaps - 2 * templates.length;
-  const full = !short && extra >= templates.length + CARD_DETAIL_GAPS;
-  const spare = short ? 0 : extra - (full ? templates.length : 0);
+  const available = scroll.bodyRows - FIXED_ROWS - templates.length;
+  const short = width < NARROW || available < 0;
+  const inlineCost = !short && !p.notice && width >= INLINE_COST_WIDTH;
+  const spare = short ? 0 : available + Number(inlineCost);
   const ready = validBrief(p.goal) && p.goal.length <= MAX_GOAL;
   const cancel = async () => {
     const editor = crypto.randomUUID();
@@ -79,36 +82,19 @@ export async function teamGoal($: EngineInterface, e: RenderInput<"Pane">, p: Pl
   };
   const selected = templates.find(t => t.id === p.template);
   const templatesOnly = short && p.templates;
-  if (p.sources) return <Box flexDirection="column" paddingX={inset}>
-    <Button plain key="sources-back" onPress={() => revise($, { sources: false })}>‹ Templates</Button>
-    <Text dimColor>ShipGang adaptations · not official lineups</Text>
-    {templates.map(t => <Box key={t.id} flexDirection="column" marginTop={1}>
-      <Text bold>{t.title} · {t.author}</Text><Link href={t.source} />
-    </Box>)}
-  </Box>;
-  const showSources = () => revise($, { sources: true });
-  const sources = <Button plain key="sources" onPress={showSources}><Text color={ink.focus}>Sources ↗</Text></Button>;
-  const cards = templates.map((t, index) => <Box key={t.id} flexDirection="column" backgroundColor={ink.surface}
-    paddingX={short ? 0 : 1} marginTop={!short && (index > 0 || spare >= 4) ? 1 : 0}>
-    <Box justifyContent="space-between">
-      <Button plain key={"template:" + t.id} onPress={() => choose(t.id)}><Text bold>{t.title}</Text></Button>
-      {!short && <Button plain key={"source:" + t.id} onPress={showSources}><Text color={ink.focus}>{t.author} ↗</Text></Button>}
-    </Box>
-    {full && <Text dimColor>{t.description}</Text>}
-    {short ? <Text dimColor>{t.author}</Text> : <Button plain key={"lineup:" + t.id} onPress={() => choose(t.id)}><Text color={ink.focus}>{t.hint} ›</Text></Button>}
-  </Box>);
-  if (templatesOnly) return <Box flexDirection="column" paddingX={inset}><Button plain key="templates-back" onPress={() => revise($, { templates: false })}>‹ Goal</Button>{cards}{sources}</Box>;
-  const board = <Button plain key="open-board" onPress={() => boardPage($)}>Task board ›</Button>;
-  const manual = <Button plain key="manual-team" onPress={() => choose("manual")}><Text color={ink.focus}>{short ? "Manual" : "Build manually ›"}</Text></Button>;
-  const action = p.template ? "Build manually" : short ? "Ask Claude" : "Ask Claude to plan";
+  const cards = templates.map(t => <Button plain key={"template:" + t.id} onPress={() => choose(t.id)}>
+    <Text color={ink.focus}>{short ? t.title : clipLabel(t.title + " · " + t.hint, width - 3)} ›</Text>
+  </Button>);
+  if (templatesOnly) return <Box flexDirection="column" paddingX={inset}><Button plain key="templates-back" onPress={() => revise($, { templates: false })}>‹ Goal</Button>{cards}</Box>;
+  const action = short ? "Plan with Claude" : "Ask Claude to plan";
   const submit = async () => {
     if (!ready) return focusField($, "map-goal");
-    if (p.template) return choose(p.template);
+    if (selected) return choose(selected.id);
     await askTeam($, p);
   };
   if (selected) {
     const jobs = templateJobs(selected);
-    const room = available + FIXED_ROWS;
+    const room = scroll.bodyRows;
     const expanded = width >= NARROW && room >= PREVIEW_CONTROLS + 2 * jobs.length + selected.stages.length;
     const spaced = expanded && room >= PREVIEW_CONTROLS + 2 + 2 * (jobs.length + selected.stages.length);
     const gap = spaced ? 1 : 0;
@@ -136,29 +122,28 @@ export async function teamGoal($: EngineInterface, e: RenderInput<"Pane">, p: Pl
     </Box>;
   }
   return <Box flexDirection="column">
-    {!short && <Box paddingX={inset} justifyContent="space-between"><Text bold>Plan roles</Text>{p.template !== "manual" && manual}</Box>}
+    <Box paddingX={inset} justifyContent="space-between">
+      <Button plain key="open-board" onPress={() => boardPage($)}>‹ Board</Button>
+      {!short && <Text bold>Plan roles</Text>}
+      <Button plain key="inventory" onPress={() => revise($, { inventory: true })}>{p.checkingClis ? "Checking…" : "CLIs ›"}</Button>
+    </Box>
     <Box flexDirection="column" backgroundColor={ink.surface} marginTop={spare >= GOAL_GAP ? 1 : 0} marginBottom={spare >= 3 ? 1 : 0}>
-      <Input key="map-goal" label={inset ? field(p.goal && !isFocused ? "Click Goal" : "Goal") : undefined} value={p.goal} placeholder={isFocused ? "What should the team achieve?" : "Click to type"}
-        autoFocus rows={short ? 1 : 2 + Math.min(MAX_GOAL_ROWS - 2, Math.max(0, spare - REVIEW_NOTE))} onInput={goal} onSubmit={goal} submitLabel="edit" />
+      <Input key="map-goal" label={field("Goal")} value={p.goal} placeholder={short ? "Team goal" : "What should the team achieve?"}
+        autoFocus rows={short ? 1 : 2 + Math.min(MAX_GOAL_ROWS - 2, Math.max(0, spare - REVIEW_NOTE))} onInput={goal} onSubmit={goal} submitLabel={short ? "" : "edit"} />
     </Box>
     <Box flexDirection="column" paddingX={inset}>
       <Box gap={short || width === INLINE_COST_WIDTH ? 1 : 2} justifyContent={short ? "space-between" : "flex-start"}>
-        <Button plain key={p.template ? "use-template" : "ask-team"} onPress={submit}>
-          <Text {...(ready && !p.template ? primaryAction : { bold: true, color: ready ? ink.focus : ink.quiet, backgroundColor: ink.muted })}>{short ? action : " " + action + " › "}</Text>
+        <Button plain key="ask-team" onPress={submit}>
+          <Text {...(ready ? primaryAction : { bold: true, color: ready ? ink.focus : ink.quiet, backgroundColor: ink.muted })}>{short ? action : " " + action + " › "}</Text>
         </Button>
-        {p.template ? <Button plain key="cancel-template" onPress={() => revise($, { template: undefined, notice: "" })}><Text color={ink.focus}>Back</Text></Button>
-          : short ? manual : <Text dimColor>{inlineCost ? "Draft only · may cost" : "Draft only"}</Text>}
+        {!short && <Text dimColor>{inlineCost ? "Draft only · may cost" : "Draft only"}</Text>}
       </Box>
-      {!inlineCost && <Text wrap="truncate-end" color={p.notice ? "warning" : ink.quiet}>{p.notice || (p.template ? ready ? "Local draft · no agents start" : "Enter a goal to continue" : short ? "Chat · paid · draft only" : "Uses main chat · may cost money")}</Text>}
-      {short ? <Box justifyContent="space-between"><Button plain key="templates" onPress={() => revise($, { templates: true })}>Templates</Button>{board}</Box>
+      {!inlineCost && <Text wrap="truncate-end" color={p.notice ? "warning" : ink.quiet}>{p.notice || (short ? "Draft only · may cost" : "Uses main chat · may cost money")}</Text>}
+      {short ? <Button plain key="templates" onPress={() => revise($, { templates: true })}>Templates ›</Button>
         : <Box flexDirection="column" marginTop={spare > 0 ? 1 : 0}>
-          <Box justifyContent="space-between"><Text bold>Start from a template</Text><Text dimColor>Draft only</Text></Box>
-          {spare >= SOURCE_NOTE && <Text dimColor>Adapted from X · click a title to edit</Text>}
+          <Text bold>Or start from a template</Text>
           {cards}
           {spare >= REVIEW_NOTE && <Box marginTop={1}><Text dimColor>Start each role separately. No auto-run.</Text></Box>}
-          <Box gap={1} justifyContent="space-between" marginTop={spare >= 2 ? 1 : 0}>
-            {board}{sources}<Button plain key="inventory" onPress={() => revise($, { inventory: true })}>{p.checkingClis ? "Checking…" : "CLIs ›"}</Button>
-          </Box>
         </Box>}
     </Box>
   </Box>;

@@ -27,7 +27,7 @@ function sameForm(current: ManagerUI, from: ManagerUI) {
 }
 
 // Consecutive edits can arrive before a redraw. Only a button changes the form generation.
-export async function editLaunch($: EngineInterface, from: ManagerUI, patch: Partial<Pick<ManagerUI, "alias" | "cwd" | "prompt">>) {
+export async function editLaunch($: EngineInterface, from: ManagerUI, patch: Partial<Pick<ManagerUI, "alias" | "cwd" | "prompt" | "cliOpen">>) {
   await update($, manager, current => sameForm(current, from) && !current.confirm && !current.defaults
     ? { ...current, ...patch, notice: "" } : current);
 }

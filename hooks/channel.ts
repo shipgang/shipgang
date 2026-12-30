@@ -1,7 +1,7 @@
 import type { EngineInterface, On } from "claude-code";
 import { CODE, isOffer, LOCAL_APP, MAX_APPS, NAME, UUID, type PairOffer } from "../shared/channel";
-import { childIdentity, closedRequest, draftChecks, expired, questionPrompt, reply, SEARCH, toolIssue, TOOL, unconfirmed, validReply, wakeIn, type Question } from "./channel-tools";
-import { automaticLocal, preference, rememberLocal, saveAuto, savedAuto, sessionChoice, stopAllLocal, type Preference } from "./local-default";
+import { childIdentity, closedRequest, expired, questionPrompt, reply, replyChecks, SEARCH, toolIssue, TOOL, unconfirmed, validReply, wakeIn, type Question } from "./channel-tools";
+import { automaticLocal, preference, rememberLocal, sessionChoice, stopAllLocal, type Preference } from "./local-default";
 import { answerLock, busyFor, endTurn, enter, leave, noteTyped, received, tickets, typedInto, typedWaiting } from "./answer-lock";
 import { readWithDeadline } from "./deadline";
 
@@ -9,7 +9,7 @@ const CLOSE_MS = 500;
 const HELPER_MS = 2500;
 const USAGE = "Usage: /shipgang share <alias> --interactive --app <app> <pairing fingerprint>";
 const unavailable = "Sharing unconfirmed. Refresh Apps and check local messaging.";
-type Host = { local: boolean; auto?: boolean; sent: number; sessionId: string; key: string; alias: string; identity: string; child: ReturnType<EngineInterface["process"]["spawn"]> };
+type Host = { local: boolean; sessionId: string; key: string; alias: string; identity: string; child: ReturnType<EngineInterface["process"]["spawn"]> };
 let host: Host | undefined;
 let pending: Question | undefined;
 let revision = 0;
@@ -54,7 +54,7 @@ async function monitor($: EngineInterface, current: Host) {
   }
 }
 
-export type LocalChange = { kind: "local"; alias: string; remember?: boolean } | { kind: "off" } | { kind: "all-off" } | { kind: "auto-reply"; on: boolean };
+export type LocalChange = { kind: "local"; alias: string; remember?: boolean } | { kind: "off" } | { kind: "all-off" };
 type Resume = { kind: "auto"; sessionId: string; alias: string; pref: Preference };
 type Change = Resume | LocalChange | { kind: "revoke"; app: string } | { kind: "pair"; app: string; alias: string; code: string; offer?: PairOffer };
 type Outcome = { ok: boolean; message: string };
@@ -69,7 +69,7 @@ export async function grants($: EngineInterface) {
   const apps: string[] = result.apps;
   if (changing || revision !== version || !UUID.test(sessionId) || !Array.isArray(apps)
     || apps.length > MAX_APPS || !apps.every(a => typeof a === "string" && NAME.test(a))) throw new Error(staleView);
-  return { version, sessionId, pref, apps, alias: current?.alias, local: !!current?.local, auto: !!current?.auto, sent: current?.sent ?? 0 };
+  return { version, sessionId, pref, apps, alias: current?.alias, local: !!current?.local };
 }
 
 export async function shareRelay(run: () => Promise<string>) {
@@ -81,7 +81,7 @@ export async function shareRelay(run: () => Promise<string>) {
 
 export async function stopHere($: EngineInterface) {
   const closing = endChannel($);
-  const [stopped] = await Promise.all([closing, $.session.id().then(id => Promise.all([sessionChoice($, id), saveAuto($, id)]))]);
+  const [stopped] = await Promise.all([closing, $.session.id().then(id => sessionChoice($, id))]);
   return stopped;
 }
 
@@ -105,8 +105,8 @@ export async function channelCommand($: EngineInterface, args: string) {
   if (args === "channels") {
     try {
       if (!host && !changing) return "Interactive sharing off here. Check Settings → App access for new sessions.";
-      const { alias, apps, local, auto } = await grants($);
-      if (local) return "@" + alias + " · all apps on your OS account · auto reply " + (auto ? "on" : "off") + " · Settings → App access to change";
+      const { alias, apps, local } = await grants($);
+      if (local) return "@" + alias + " · all apps on your OS account · Settings → App access to change";
       return "@" + alias + " · " + apps.join(", ") + " · /shipgang unshare <app> to revoke";
     } catch { return "Cannot confirm grants. Check /shipgang channels."; }
   }
@@ -140,19 +140,6 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
       if (!current?.local || !view?.local) return failed(staleView);
       await stopHere($);
       return { ok: true, message: "Local off here." };
-    }
-    if (action.kind === "auto-reply") {
-      const { on } = action;
-      if (!current?.local || !view?.local) return failed(staleView);
-      const set = async (value: boolean) => {
-        if ((await control($, current, { op: "auto", on: value })).ok !== true) throw new Error(unavailable);
-        current.auto = value;
-      };
-      // Stop first when turning off. Never keep an unsaved grant when turning on.
-      if (!on) await set(false);
-      await saveAuto($, sessionId, on ? view.pref.epoch : undefined);
-      if (on) await set(true);
-      return { ok: true, message: on ? "Auto reply on here" : "You review every reply" };
     }
     if (action.kind === "auto" && (current || sessionId !== action.sessionId)) return failed(staleView);
     if (current?.local) {
@@ -191,7 +178,7 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
       if (latest.epoch !== pref.epoch || latest.version !== pref.version || latest.automatic !== pref.automatic) return failed(staleView);
     }
     if (await $.session.id() !== sessionId || revision !== version) return failed(staleView);
-    if (!current && action.kind !== "auto") await Promise.all([sessionChoice($, sessionId), saveAuto($, sessionId)]);
+    if (!current && action.kind !== "auto") await sessionChoice($, sessionId);
     if (revision !== version) return failed(staleView);
     if (current) {
       if (action.kind !== "pair") return failed(staleView);
@@ -206,7 +193,7 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
         : { app: action.app, code: action.code, offer: action.offer };
       const child = $.process.spawn({ argv: ["node", root + "/dist/channel.mjs", "serve"], cwd: root,
         input: JSON.stringify({ key, alias, ...access, sessionId, socketPath }) });
-      const next: Host = host = { child, local, key, alias, sessionId, identity: "", sent: 0 };
+      const next: Host = host = { child, local, key, alias, sessionId, identity: "" };
       try { next.identity = await readWithDeadline($, childIdentity(child), HELPER_MS); }
       catch (error) {
         if (host === next) await endChannel($);
@@ -214,9 +201,6 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
       }
       if (host !== next || revision !== version) return failed(unavailable);
       void monitor($, next).catch(() => undefined);
-      if (action.kind === "auto" && await savedAuto($, sessionId, action.pref.epoch)) {
-        next.auto = (await control($, next, { op: "auto", on: true })).ok === true;
-      }
       if (action.kind === "local" && view) {
         try {
           await sessionChoice($, sessionId, alias);
@@ -226,19 +210,19 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
           if (!(await control($, next, { op: "enable" })).ok) throw new Error(unavailable);
         } catch {
           if (host === next) await endChannel($);
-          return failed("Local change unconfirmed. Check Here and New before retrying.");
+          return failed("Local change unconfirmed. Check Sharing in App access before retrying.");
         }
       }
     }
     if (action.kind !== "pair") return { ok: true, message: "Sharing @" + alias };
     const { app } = action;
-    return { ok: true, message: "Paired " + app + " with @" + alias + ". Questions may cost money. Review replies before release. /shipgang unshare " + app + " to revoke." };
+    return { ok: true, message: "Paired " + app + " with @" + alias + ". Questions may cost money. Replies go straight to the app. /shipgang unshare " + app + " to revoke." };
   } catch { return failed("Channel change unconfirmed. Check /shipgang channels before retrying."); }
   finally { changing = false; }
 }
 
 /** Names its question: another one can have opened during an await. */
-async function closeOpen($: EngineInterface, q: Question | undefined, body: { op: "busy" } | { op: "answer"; text: null }) {
+async function closeOpen($: EngineInterface, q: Question | undefined, body: { op: "busy"; entered?: false } | { op: "answer"; text: null }) {
   const current = host;
   if (pending === q) pending = undefined;
   if (!current || !q) return;
@@ -248,7 +232,7 @@ async function closeOpen($: EngineInterface, q: Question | undefined, body: { op
 }
 
 export function channelHooks(on: On) {
-  draftChecks(on, () => host && !changing ? pending : undefined);
+  replyChecks(on, () => host && !changing ? pending : undefined);
   answerLock(on);
   on("turn.complete", async ($, e, next) => {
     // The app would otherwise wait out its limit, and a later reply would come from a turn without the lock.
@@ -295,11 +279,11 @@ export function channelHooks(on: On) {
     const open = q && asked.includes(q.ticket) && host && await control($, host, { op: "enter", ticket: q.ticket }).catch(() => undefined);
     if (!q || !open?.ok || pending !== q) {
       // Claude Code submits held messages together, and a drop costs the others their turn too.
-      if (!q?.entered) await closeOpen($, q, { op: "busy" });
+      if (!q?.entered) await closeOpen($, q, { op: "busy", entered: false });
       return { drop: "The app's question was already closed." };
     }
     if (e.turnId ? !q.work || busyFor() === "all" : !q.work && (waiting || typedWaiting())) {
-      await closeOpen($, q, { op: "busy" });
+      await closeOpen($, q, { op: "busy", entered: false });
       return { drop: "Claude is busy. The app was told to try again." };
     }
     q.entered = true;
@@ -307,7 +291,7 @@ export function channelHooks(on: On) {
     const entered = await next(e);
     if ("drop" in entered && entered.drop !== undefined) {
       if (!e.turnId) leave();
-      await closeOpen($, q, { op: "busy" });
+      await closeOpen($, q, { op: "busy", entered: false });
     }
     return entered;
   });
@@ -319,7 +303,7 @@ export function channelHooks(on: On) {
     if (!current || !q || e.agentId !== undefined || q.replying || e.ticket !== q.ticket || !validReply(answer)) return expired;
     // Stays pending, so the question can still be closed if the person types, the turn ends or this reply can't be confirmed.
     q.replying = true;
-    const done = await reply($, q, answer, { send: body => control($, current, body), live: () => current === host, sent: () => { current.sent++; } }).catch(() => unconfirmed);
+    const done = await reply($, q, answer, body => control($, current, body)).catch(() => unconfirmed);
     if (done !== unconfirmed && pending === q) pending = undefined;
     return done;
   }).catch(() => unconfirmed);

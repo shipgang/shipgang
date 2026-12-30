@@ -1,6 +1,7 @@
 import { expect, mock, test, type Engine } from "claude-code/testing";
 import { paneAt } from "./dock-rows";
 import { advance, leavePermission, permissionFrame, visible } from "../hooks/permission-state";
+import { drawn, moveRing, ringOnButton } from "../hooks/form-focus";
 import type { On } from "claude-code";
 import type { AgentRow } from "../types";
 
@@ -96,7 +97,7 @@ test("narrow dock keeps Reject accessible without siblings or a synthesized Allo
 
 test("Reject still works before review when the pane cannot fit a single line", async ($, on) => {
   const { ui, sent } = await open($, on, ["allow", "reject"]);
-  await ui.redraw({ ...pane.props, scroll: { offset: 0, bodyRows: 3 } });
+  await ui.redraw({ ...pane.props, scroll: { offset: 0, bodyRows: 2 } });
   expect(await ui.find({ key: "row:session" })).toBeDefined();
   expect(await ui.find({ key: "allow:req" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /Enlarge pane/ })).toBeDefined();
@@ -150,7 +151,7 @@ test("consent does not revive on resize, Back, switching tabs, expiry or reload"
   for (const reset of [
     async () => { await ui.redraw({ ...pane.props, bodyColumns: 40 }); await ui.redraw(pane.props); },
     async () => { await press("row:session"); await press("row:session"); },
-    async () => { await press("peers"); await press("agents"); },
+    async () => { for (const args of ["peers", ""]) await $.command.run({ command: "shipgang", args, origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } }); },
     async () => { await clock.advance(300_000); await ui.redraw(pane.props); },
     async () => { await $.session.start({ isInteractive: true, surface: "terminal", cwd: "/" }); await ui.redraw(pane.props); },
   ]) {
@@ -196,7 +197,7 @@ test("quarantine prevents Allow even for short requests but does not remove Reje
 });
 
 test("24 columns anchor Reject before every navigation gesture and keep Next clear of Allow", async ($, on) => {
-  const { ui, clock, sent } = await open($, on, ["allow", "reject"], "Read ".repeat(12));
+  const { ui, clock, sent } = await open($, on, ["allow", "reject"], "Read ".repeat(20));
   await ui.redraw({ ...pane.props, bodyColumns: 24 });
   for (const step of ["review", "next", "next", "allow"]) {
     const buttons = (await ui.findAll({ type: "Button" })).filter(b => b.key?.endsWith(":req") && !b.key.startsWith("stop:"));
@@ -216,6 +217,16 @@ test("24 columns anchor Reject before every navigation gesture and keep Next cle
   await ui.unmount();
 });
 
+test("a pane with no room for the folder row offers only Reject at any width", async ($, on) => {
+  const { ui, sent } = await open($, on, ["allow", "reject"], "Read?");
+  await ui.redraw({ ...pane.props, bodyColumns: 110, scroll: { offset: 0, bodyRows: 3 } });
+  expect(await ui.find({ type: "Text", text: "Enlarge pane to review" })).toBeDefined();
+  expect(await ui.find({ key: "review:req" })).toBeUndefined();
+  expect(await ui.find({ key: "allow:req" })).toBeUndefined();
+  expect(sent).toHaveLength(0);
+  await ui.unmount();
+});
+
 test("expired single-page review stays on the left when Allow appears on the right", async ($, on) => {
   const { ui, clock, sent } = await open($, on, ["allow", "reject"], "Read?");
   const narrow = { ...pane.props, bodyColumns: 24 };
@@ -231,19 +242,18 @@ test("expired single-page review stays on the left when Allow appears on the rig
   await ui.unmount();
 });
 
-test("native approval shows source, project and scope; both choices stay neutral", async ($, on) => {
+test("native approval shows the project and sandbox; both choices stay neutral", async ($, on) => {
   const { ui, row, sent, clock } = await open($, on, ["allow", "reject"], "Write A · relative.txt");
   row.alias = "Write A";
   row.label = "Review checkout";
-  row.origin = "user";
   await clock.advance(2000);
   for (const [placement, bodyColumns, bodyRows] of [["inline", 82, 6], ["dock", 48, 26]] as const) {
     await ui.redraw({ ...pane.props, placement, bodyColumns, scroll: { offset: 0, bodyRows } });
     expect(await ui.find({ type: "Text", text: /▌ Permission/ })).toBeDefined();
-    expect(await ui.find({ type: "Text", text: /Sandbox: none.*repo/ })).toBeDefined();
-    expect(await ui.find({ type: "Text", text: /One call only/ })).toBeDefined();
+    expect(await ui.find({ type: "Text", text: "no sandbox ·" })).toBeDefined();
+    expect(await ui.find({ type: "Text", text: '"/repo"' })).toBeDefined();
     expect(await ui.find({ type: "Text", text: /repo.*relative.txt/ })).toBeUndefined();
-    if (placement === "dock") expect(await ui.find({ type: "Text", text: /Task · Review checkout/ })).toBeDefined();
+    if (placement === "dock") expect(await ui.find({ type: "Text", text: /agent · Write A · Review checkout/ })).toBeDefined();
     expect(await ui.find({ key: "allow:req" })).toBeUndefined();
     await ui.press({ key: "review:req" });
     for (const text of ["Reject", "Allow once"]) {
@@ -252,6 +262,50 @@ test("native approval shows source, project and scope; both choices stay neutral
   }
   await ui.press({ key: "row:session" });
   expect(sent).toHaveLength(0);
+  await ui.unmount();
+});
+
+test("one question's choices fill the reply without sending or replacing typed text; several only list them", async ($, on) => {
+  const { ui, row, sent, clock } = await open($, on, []);
+  const key = "acp:one:question";
+  const options = [{ label: "Plain", description: "Your card was declined." }, { label: "Helpful", description: "Try another card or contact your bank." }];
+  row.pending = { id: "question", kind: "question", text: "fallback", questions: [{ question: "Which tone should the declined-card message use?", options }] };
+  await clock.advance(2000);
+  await ui.redraw({ ...pane.props, placement: "dock", bodyColumns: 48, scroll: { offset: 0, bodyRows: 16 } });
+  expect(await ui.find({ key: "next:question" })).toBeUndefined();
+  await ui.press({ key: "choice:question:1" });
+  expect((await ui.find({ key }))?.props.value).toBe("Helpful");
+  await ui.input({ key, kind: "change", text: "Friendly" });
+  await ui.press({ key: "choice:question:0" });
+  expect((await ui.find({ key }))?.props.value).toBe("Friendly");
+  row.pending = { id: "two", kind: "question", text: "fallback", questions: [{ question: "Tone?", options }, { question: "Length?", multiSelect: true, options }] };
+  await clock.advance(2000);
+  expect(await ui.find({ key: "choice:two:0" })).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: "One answer applies to every question." })).toBeDefined();
+  expect(sent).toHaveLength(0);
+  await ui.unmount();
+});
+
+test("Return reaches Allow once only while focus has stayed on it since it was drawn", () => {
+  const frame = (...keys: string[]) => ({ type: "Box", props: {}, children: keys.map(key => ({ type: "Button", props: { key }, children: [] })) });
+  for (const allow of ["allow:req", "team-allow"]) {
+    moveRing(allow);
+    drawn(frame("reject:req", allow));
+    expect(ringOnButton()).toBe(true);
+    drawn(frame("reject:req", "next:req"));
+    drawn(frame("reject:req", allow));
+    expect(ringOnButton()).toBe(false);
+  }
+});
+
+test("Review, Next and Prev leave focus on the back button so Allow once never inherits it", async ($, on) => {
+  const focus: string[] = [];
+  on("ui.focus", { plugin: "*" }, (_, e) => { if (e.element) focus.push(e.element); return {}; });
+  const { ui } = await open($, on, ["allow", "reject"]);
+  await ui.press({ key: "review:req" });
+  await ui.press({ key: "next:req" });
+  await ui.press({ key: "prev:req" });
+  expect(focus).toEqual(["row:session", "row:session", "row:session"]);
   await ui.unmount();
 });
 
@@ -283,7 +337,7 @@ test("question pages keep the provider text and bind replies to the displayed re
   }
   expect(read).toBe(text);
   expect(await ui.find({ key: "allow:question" })).toBeUndefined();
-  await ui.input({ key: "acp:one:question", text: "my answer", kind: "submit" });
+  await ui.input({ key: "acp:one:question", text: "my answer", kind: "change" });
   expect(sent).toHaveLength(0);
   row.pending = { id: "replacement", kind: "question", text: "Another?" };
   await clock.advance(2000);

@@ -26,18 +26,18 @@ export function navigate($: EngineInterface, values: Partial<Navigation>) {
   return update($, nav, state => ({
     ...state, settings: undefined,
     ...(values.page || values.filter !== undefined ? { setupCli: undefined } : {}),
-    ...(values.page && { fromSessions: undefined, apps: undefined, appsAlias: undefined, live: undefined, inspect: undefined }), ...values,
+    ...(values.page && { fromSettings: undefined, fromSessions: undefined, apps: undefined, appsAlias: undefined, live: undefined, inspect: undefined }), ...values,
   }));
 }
 
 export function settingsView($: EngineInterface, expected: string | undefined, next?: string, find?: string) {
   return update($, nav, state => state.page === "peers" && !state.peer && !state.apps && !state.live && !state.inspect && state.settings === expected
-    ? { ...state, settings: next, ...(find !== undefined && { filter: "", setupCli: find || undefined }) } : state);
+    ? { ...state, settings: next, ...(find !== undefined && { filter: "", setupCli: find || undefined, fromSettings: undefined }) } : state);
 }
 
 export function appView($: EngineInterface, expected: string | undefined, next?: string, resetName = false) {
   return update($, nav, state => state.page === "peers" && !state.peer && !state.settings && state.apps === expected
-    ? { ...state, apps: next, appsAlias: next && !resetName ? state.appsAlias : undefined } : state);
+    ? { ...state, page: next ? state.page : "settings" as const, apps: next, appsAlias: next && !resetName ? state.appsAlias : undefined } : state);
 }
 
 export function editAlias($: EngineInterface, token: string, name: string) {

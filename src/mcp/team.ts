@@ -79,7 +79,7 @@ const control = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("reattach"), board, cwd: required(MAX_TEXT), approval: z.string().regex(/^[a-f0-9]{64}$/).optional() }),
   z.strictObject({ op: z.literal("detach"), board, selection: z.string().uuid() }),
   z.strictObject({ op: z.enum(["create", "open"]), board, cwd: required(MAX_TEXT) }),
-  z.strictObject({ op: z.literal("confirm"), upgrade: z.literal(true).optional(), ...ref }),
+  z.strictObject({ op: z.literal("confirm"), ...ref }),
   z.strictObject({ op: z.literal("leave"), ...ref }),
   z.strictObject({ op: z.literal("apply"), ...model, action: z.discriminatedUnion("op", [
     ...actions,
@@ -206,7 +206,7 @@ class Selection {
       case "reconcile": return this.need().reconcile(a);
       case "confirm": {
         const pool = new TeamWorkers(this.fleet);
-        this.need().confirm(a, a.upgrade);
+        this.need().confirm(a);
         this.pool = pool;
         break;
       }

@@ -2,7 +2,7 @@
 
 ShipGang is a Claude Code plugin that runs other coding agents in the same terminal. Ask Codex to investigate a failing test while you work with Claude. Follow the transcript, answer questions and send follow-ups in the `/shipgang` pane, or ask Claude to delegate from chat.
 
-![Sample checkout project in Claude Code: four ShipGang sessions, with a question from Grok and a permission request from OpenCode.](assets/readme-hero.webp)
+![Claude Code with the ShipGang pane: the request “Avengers or Dune: which should we watch? See what X, Reddit, Threads and YouTube say.”, Claude’s answer, Dune: Part Three, with a line from each site, and four finished sessions run by agy, Muse, Codex and Grok.](assets/readme-hero.webp)
 
 ShipGang is free. Agents use your configured accounts and [can incur charges](https://shipgang.dev/docs/costs/).
 
@@ -11,7 +11,7 @@ ShipGang is free. Agents use your configured accounts and [can incur charges](ht
 
 ## Install
 
-You’ll need Claude Code 2.1.347 or newer in a terminal with mouse support, Node.js 22.18 or newer (22.19 for Pi) and [one configured agent](https://shipgang.dev/docs/agents/).
+You’ll need Claude Code 2.1.347 or newer in a terminal, Node.js 22.18 or newer (22.19 for Pi) and [one configured agent](https://shipgang.dev/docs/agents/).
 
 In Claude Code, run:
 
@@ -22,6 +22,8 @@ In Claude Code, run:
 
 Restart Claude Code. In `/mcp`, check that `plugin:shipgang:shipgang` is connected. [Installation help](https://shipgang.dev/docs/install/)
 
+To let Claude sessions on your own machines message each other, also run `/plugin install shipgang-contacts@shipgang`. It’s a separate plugin. [Your machines](https://shipgang.dev/docs/machines/)
+
 ## Try a read-only task
 
 Use a project with a `README.md` and a Codex login or gateway. You’ll need `npx`, which may download the Codex adapter.
@@ -29,8 +31,8 @@ Use a project with a `README.md` and a Codex login or gateway. You’ll need `np
 1. Enter `/shipgang`. Choose **Sessions → New agent → codex**.
 2. In **Advanced**, check **Project** and set **Permission** to `read-only`.
 3. Click **Done** if needed. In **Task**, enter: “Read README.md. Quote the line that says how to run tests, or tell me if it’s missing. Don’t run commands or edit files.”
-4. Choose **Send as written → Review**. **Don’t send unless Access says `read-only`.** Click **Send to codex** (**Send task** in a compact pane).
-5. Compare the reply in **Chat** with the README. Choose **Manage → Close… → Close session** when you’re done.
+4. Keep **Send as written** selected and click **Review before sending**. **Don’t send unless Access says `read-only`.** Click **Send to codex** (**Send task** in a compact pane).
+5. Compare the reply in **Chat** with the README. Choose **Details → Close session… → Close session** when you’re done.
 
 [First task walkthrough and compact controls](https://shipgang.dev/docs/first-task/)
 
@@ -49,11 +51,11 @@ These are the built-in launch settings. Saved defaults and custom profiles can c
 
 You can review requests an agent sends, not every action it takes. When Claude delegates, Claude can also answer supported requests. [Compare access modes](https://shipgang.dev/docs/access/) and [control what Claude can delegate](https://shipgang.dev/docs/mcp-tools/#control-what-claude-can-do).
 
-![Sample request: OpenCode asks to run npm test -- card-form. Reject or allow the command once without saving a rule.](assets/readme-permission.webp)
+![Sample request: OpenCode asks to run npm test -- card-form. Reject it, or allow it once.](assets/readme-permission.webp)
 
 ## Limits
 
-[ShipGang 0.6.2](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
+[ShipGang 0.6.3](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
 
 Agents in the same folder can overwrite each other’s work. Give each writer a separate worktree and check the actual diff. Session history isn’t a backup or a way to resume a closed session.
 

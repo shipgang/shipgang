@@ -1,11 +1,10 @@
 import type { Register } from "claude-code";
 import { ink } from "./appearance";
 import { navigation, preferences, switchPage } from "./navigation";
-import { openAsks, resetSessions, scheduleDiscovery, sessionListVisible, sessionScroll } from "./dashboard";
+import { leaveSessions, resetSessions, scheduleDiscovery, sessionsHome, sessionScroll } from "./dashboard";
 import { isAsk } from "./session-list";
-import { mapPage } from "./team-map";
+import { planPage } from "./team-map";
 import { DRAFT_ONLY_ROWS, observeLayout } from "./map-layout";
-import { getMapUI, mapChange } from "./map-state";
 import { getPlan, resetPlanner, revise, suggest } from "./planner";
 import { leaveAgentPermission, leaveTeamPermission, leavePermission, recoverStops } from "./permission-state";
 import { nativeGuards } from "./native";
@@ -19,14 +18,13 @@ import { autoCLIs } from "../shared/auto-connect";
 import { noticeOutdated } from "./auto-connect";
 import { peersPage, searchPeers } from "./peer-pane";
 import { open, watch } from "./activity";
-import { boardPage, planning } from "./team-goal";
 import { proposalHooks } from "./proposal";
 import { reportHooks, resetReports } from "./reports";
-import { focusField } from "./form-focus";
+import { drawn, enterAction, focusField, moveRing, ringOnButton } from "./form-focus";
 import { enterTeam, teamPage } from "./team";
 import { resumeNotifications, stopNotifications, teamAlert } from "./team-state";
 import { showDiagnostics } from "./diagnostics";
-import { agentsPage } from "./agents";
+import { agentsPage, sessionScreen } from "./agents";
 import { getView, recoverDeliveries } from "./state";
 import { changeManager, getManager } from "./controls";
 import { active, PANE } from "./model";
@@ -34,8 +32,7 @@ import { active, PANE } from "./model";
 let interactive = false;
 let localTerminal = false;
 let ownsCommand = true;
-const ARGS = "[setup [cli] | map | suggest | peers | live | share <alias> | channels | unshare [app]]";
-const INLINE_ROWS = 5;
+const ARGS = "[setup [cli] | suggest | peers | live | share <alias> | channels | unshare [app]]";
 export const register: Register = on => {
   nativeGuards(on);
   proposalHooks(on);
@@ -47,7 +44,6 @@ export const register: Register = on => {
     interactive = e.isInteractive;
     localTerminal = interactive && e.surface === "terminal";
     if (interactive) {
-      await mapChange($, { menu: false, detail: false, list: false });
       await resetPlanner($);
       await recoverDeliveries($);
       await endConnections($);
@@ -86,9 +82,18 @@ export const register: Register = on => {
     return result;
   });
 
-  // The terminal clears an Input on Return even when its handler keeps the draft.
-  on("ui.key", { component: "Pane", requestId: "shipgang", key: "return" }, (_, e, next) =>
-    e.shift || e.meta || e.ctrl ? next(e) : {});
+  // The terminal clears an Input on Return even when its handler keeps the draft, so the field's main action runs here instead.
+  on("ui.key", { component: "Pane", requestId: "shipgang", key: "return" }, (_, e, next) => {
+    if (e.shift || e.meta || e.ctrl || ringOnButton()) return next(e);
+    void Promise.resolve(enterAction()?.()).catch(() => {});
+    return {};
+  });
+  on("ui.focus", { requestId: PANE }, async (_, e, next) => {
+    const result = await next(e);
+    if (!result.deny) moveRing(e.element);
+    return result;
+  });
+  on("ui.render", { component: "Pane", requestId: "shipgang" }, async (_, e, next) => drawn(await next(e)));
 
   on("ui.scroll", { requestId: PANE }, async ($, e, next) => {
     if (e.origin.kind === "person" && await sessionScroll($, e.by)) return {};
@@ -148,18 +153,17 @@ export const register: Register = on => {
       const prefix = channel ? "Interactive sharing off. " : channel === undefined ? "Channel shutdown unconfirmed. " : "";
       return { text: prefix + await sharing($, alias), isTextDisplayOnly: true };
     }
-    if (args === "map" || args === "suggest") {
-      await mapChange($, { menu: false, detail: false, list: false });
-      await navigate($, { page: args === "suggest" ? "team" : "map", board: false, peer: "" });
-      await revise($, { open: args === "suggest", inventory: false, offer: undefined });
+    if (args === "suggest") {
+      await navigate($, { page: "team", board: false, peer: "" });
+      await revise($, { open: true, inventory: false, offer: undefined });
       const placed = await open($, e.origin.kind === "composer");
-      if (placed && args === "suggest") {
+      if (placed) {
         const p = await getPlan($);
         if (e.origin.kind === "composer" && !p.slots && !p.request && !p.proposal && !p.uncertain) await focusField($, "map-goal");
         if (!p.uncertain) await suggest($);
         return { text: "Team planner opened.", isTextDisplayOnly: true };
       }
-      return { text: placed ? "Team map opened." : "Pane waiting for space.", isTextDisplayOnly: true };
+      return { text: "Pane waiting for space.", isTextDisplayOnly: true };
     }
     if (/^setup(?:\s|$)/.test(args)) {
       if (!localTerminal || e.origin.kind !== "composer") {
@@ -220,31 +224,28 @@ export const register: Register = on => {
     const plan = page === "team" && !board;
     if (page !== "agents") leaveAgentPermission();
     if (page !== "team" || plan) leaveTeamPermission();
-    const layout = observeLayout(e, page === "map" ? "map" : plan ? "plan" : "");
+    const layout = observeLayout(e, plan ? "plan" : "");
     const [alerts, view] = await Promise.all([teamAlert($), getView($)]);
-    const list = page === "agents" && await sessionListVisible($, view);
-    const waiting = view.rows.filter(list ? isAsk : r => r.status === "needs_input" && r.origin !== "team").length;
-    if ((plan || page === "map") && !layout) {
-      return <Box flexDirection="column"><Text>{plan ? "Team" : "Map"} needs 24 × 5</Text><Button plain key="agents" onPress={() => switchPage($, "agents")}>‹ Sessions</Button></Box>;
+    if (page === "agents" ? (await getManager($)).page !== "list" : !nav.fromSessions) leaveSessions();
+    const waiting = view.rows.filter(isAsk).length;
+    if (plan && !layout) {
+      return <Box flexDirection="column"><Text>Team needs 24 × 5</Text><Button plain key="team" onPress={() => switchPage($, "team")}>‹ Board</Button></Box>;
     }
-    if ((page === "map" || plan) && e.props.scroll.bodyRows <= DRAFT_ONLY_ROWS) {
-      const [map, planner] = await Promise.all([getMapUI($), getPlan($)]);
-      if (map.menu) return <Box flexDirection="column">
-        {plan && <Button plain key="open-board" onPress={() => boardPage($)}>Task board ›</Button>}
-        {(["map", "agents", "team", "peers"] as const).map(tab => <Button plain key={tab} onPress={() =>
-          tab === "team" && plan ? planning($) : switchPage($, tab, terminal)}>
-          {tab === "map" ? "‹ Map" : tab === "agents" ? "Sessions · " + waiting + " waiting" : tab === "team" ? plan ? "‹ Plan roles" : "Board" : "Terminals"}</Button>)}
-      </Box>;
-      if (plan && planner.slots && !planner.busy && !planner.uncertain && !planner.offer) return mapPage($, e, true);
-      if (!plan && e.props.scroll.bodyRows <= INLINE_ROWS && !map.detail) return mapPage($, e);
-    }
-    const content = page === "map" || plan ? await mapPage($, e, plan)
+    const content = plan ? await planPage($, e)
       : page === "team" ? await teamPage($, e)
       : page === "settings" ? preferences($, e, terminal)
-      : page === "peers" ? await peersPage($, e, terminal)
+      : page === "peers" ? await peersPage($, e, terminal, waiting)
       : !view.shown && !view.notice ? <Text dimColor>Refreshing sessions…</Text> : await agentsPage($, e);
+    const tabs = page === "settings" || page === "team" && board || page === "agents" && sessionsHome() && !await sessionScreen($);
+    const planHeader = plan && await getPlan($);
+    const back = planHeader && !planHeader.inventory && !planHeader.offer
+      && (planHeader.slots && e.props.scroll.bodyRows > DRAFT_ONLY_ROWS || planHeader.busy || planHeader.uncertain || planHeader.request || planHeader.proposal);
     return <Box flexDirection="column">
-      {navigation($, e, nav, alerts, waiting, terminal, list ? () => openAsks($) : undefined)}
+      {tabs && navigation($, e, nav, alerts, waiting, terminal)}
+      {back && <Box justifyContent="space-between">
+        <Button plain key="team" onPress={() => switchPage($, "team")}>‹ Board</Button>
+        <Text bold>Plan roles</Text>
+      </Box>}
       {content}
     </Box>;
   });

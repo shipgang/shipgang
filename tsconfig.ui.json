@@ -4,6 +4,8 @@
     "hooks",
     "types",
     "tests",
-    "skills/relay-message/scripts/hooks"
+    "skills/relay-message/scripts/hooks",
+    "contacts",
+    "test/contacts-example"
   ]
 }

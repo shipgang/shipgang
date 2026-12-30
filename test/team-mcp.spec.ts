@@ -171,6 +171,12 @@ test("a moved board requires pane approval for that exact folder and database, w
   const page = await a.call("team_read", { tab: "board" });
   assert.equal(page.current.cwd, realpathSync(next));
   assert.equal(page.tasks[0].title, "keep");
+  const sent = { ...await a.ref(), requestId: randomUUID(), action: { op: "plan", tasks: [{ title: "after move" }] } };
+  await a.control({ op: "apply", ...sent });
+  const { seq, task } = await a.control({ op: "reconcile", ...sent });
+  const lookup = { board, epoch: sent.epoch, requestId: sent.requestId, kind: "plan" };
+  assert.deepEqual(await a.call("team_status", { lookup }), { found: true, seq, task });
+  assert.deepEqual(await a.call("team_status", { lookup: { ...lookup, epoch: sent.epoch - 1 } }), { found: false });
 });
 
 test("bundled Team board: opt-in selection, actor boundaries, stale receipts and recovery across two processes", async t => {
@@ -257,7 +263,7 @@ test("bundled Team board: opt-in selection, actor boundaries, stale receipts and
   await b.control(open);
   assert.equal((await b.call("team_view", { tab: "board" })).current.mode, "pending");
   await b.control({ op: "confirm", ...before });
-  await b.call("team_change", plan, true);
+  assert.equal((await b.call("team_change", plan)).replay, true);
   assert.equal((await b.ref()).epoch, before.epoch + 1);
   assert.equal((await b.call("team_read", { tab: "inbox" })).current.unread, 2);
   const lookup = { board: sent.board, epoch: sent.epoch, requestId: sent.requestId, kind: "message" };

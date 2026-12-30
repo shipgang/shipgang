@@ -9,21 +9,22 @@ For a second opinion, choose [Grok or Codex in read-only mode](/docs/access/#cho
 
 ## Change one launch
 
-In **Sessions → New agent**, choose the CLI, then open **Advanced** (**Access** in compact mode). Check the project and any **Sandbox** and **Permission** choices. Grok lets you choose both where it can write and when it asks. [Compare the defaults](/docs/access/).
+In **Sessions → New agent**, choose the CLI, then open **Advanced**. Check the project and any **Sandbox** and **Permission** choices. Grok lets you choose both where it can write and when it asks. [Compare the defaults](/docs/access/).
 
 **▲** marks elevated access. Check the whole policy, even on an unmarked row. Only select **I reviewed access** if you’re comfortable with what the agent can do. Reusing a session’s settings doesn’t copy its model or conversation.
 
 Choose a delivery route:
 
-- **Claude adds context** (default) asks Claude to brief the agent using the current conversation. Both models may incur charges.
-- **Send as written** sends the task without asking Claude to add context. Include the question, constraints and expected output.
-- **Edit in main chat → Edit draft** appends a request to your main input. It doesn’t launch or reserve a new agent.
+- **Send as written** (default) sends just your task to the agent. Include the question, constraints and expected output.
+- **Claude adds context** asks Claude to brief the agent using the current conversation. Both models may incur charges.
+
+Press Enter in **Task** or click **Review before sending**. Nothing is sent until you confirm. Going back to **Sessions** keeps your unsent task.
 
 ## Choose a model before sending
 
-Select **Model → CLI default** or **Choose model first…**. Review the idle launch and confirm **Start idle**. Startup can use the network. Your task stays in **Chat**.
+Open **Advanced → Model → Open to choose**. Review the project and access, then confirm to open the agent without sending. Startup may cost money. Your task stays in **Chat**.
 
-Pick a model if the chooser opens, or look for **Manage → Change**. If **Change** is missing, you can’t switch models here. Return to **Chat** and send when ready. To change launch permissions, start a new session.
+Pick a model if the chooser opens, or look for **Details → Change**. If **Change** is missing, you can’t switch models here. Return to **Chat** and send when ready. To change launch permissions, start a new session.
 
 ## Save access for future launches
 

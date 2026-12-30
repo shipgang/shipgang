@@ -5,7 +5,6 @@ import { review } from "./member-review";
 import { availability } from "../shared/vendors";
 import { proposed } from "./suggest-draft";
 import { teamGoal } from "./team-goal";
-import { live } from "./live-map";
 import { getView } from "./state";
 import { acknowledge, getPlan, revise, suggest } from "./planner";
 
@@ -29,13 +28,12 @@ function inventory($: EngineInterface, e: Pane, p: Planner, view: View) {
   </Box>;
 }
 
-export async function mapPage($: EngineInterface, e: Pane, plan = false) {
+export async function planPage($: EngineInterface, e: Pane) {
   const [p, view] = await Promise.all([getPlan($), getView($)]);
-  if (!plan) return live($, e, view, p);
   if (p.busy || (p.uncertain && !p.checkingResult)) {
     const { Box, Text, Button } = $.ui.resolve(e);
     return <Box flexDirection="column" paddingX={paneGrid(e).inset}><Text bold color="warning">{p.busy ? "Starting member…" : "Outcome unknown"}</Text>
-      <Text wrap="truncate-end">{p.busy ? "Review stays locked" : p.notice || "Check Map and /tasks."}</Text>{!p.busy && <Button plain key="suggest-team" onPress={() => suggest($)}>Check launch ›</Button>}</Box>;
+      <Text wrap="truncate-end">{p.busy ? "Review stays locked" : p.notice || "Check Sessions and /tasks."}</Text>{!p.busy && <Button plain key="suggest-team" onPress={() => suggest($)}>Check launch ›</Button>}</Box>;
   }
   if (p.uncertain && p.checkingResult) {
     const { Box, Text, Button } = $.ui.resolve(e);

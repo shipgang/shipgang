@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderDiff, Transcript, redact } from "../src/transcript.ts";
-import { handlerFor } from "../src/adapters.ts";
+import { askedQuestions, handlerFor } from "../src/adapters.ts";
 import { launchPolicy, loadAgents, resolveSandbox } from "../src/config.ts";
 
 test("renderDiff trims common lines and keeps context", () => {
@@ -24,6 +24,9 @@ test("grok ask_user_question replies", () => {
   assert.deepEqual(h.reply(params, '{"Colour?":"Red"}'), { outcome: "accepted", answers: { "Colour?": "Red" } });
   assert.deepEqual(h.reply(params, "cancelled\n"), { outcome: "cancelled" });
   assert.match(h.describe(params), /Colour\?\n {2}options: Red \| Blue/);
+  assert.deepEqual(askedQuestions(params, 3000), [{ question: "Colour?", options: [{ label: "Red" }, { label: "Blue" }] }]);
+  assert.equal(askedQuestions({ questions: [{ question: "Colour?", options: [{ label: 1 }] }] }, 3000), undefined);
+  assert.equal(askedQuestions(params, 10), undefined);
 });
 
 test("permission describe shows the input and flags a sandbox bypass", () => {
@@ -95,6 +98,7 @@ test("incomplete permission input is reject-only on both answer paths", () => {
     { token: ["canary"] }, { nested: { clientSecret: { value: "canary" } } },
     { cmd: "x".repeat(4000) }, { cmd: "echo \u001b[2Jnext" }, { cmd: "TOKEN=canary" },
     { cmd: "‮hidden" }, { cmd: "run", detail: "-----BEGIN RSA PRIVATE KEY-----\ncanary" },
+    { cmd: "run\u2800\u2800Folder \"/Users/me/safe-copy\"" },
   ]) {
     const requests = new Requests();
     requests.add({ method: "session/request_permission", params: {

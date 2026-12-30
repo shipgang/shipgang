@@ -5,14 +5,14 @@ import { MAX_GOAL, MAX_NAME, MAX_SLOTS, slot, updatePlan, validBrief, validName 
 type Job = Pick<PlanSlot, "name" | "role" | "brief"> & { purpose: string };
 type Stage = { label: string; jobs: Job[] };
 export type Template = {
-  id: string; title: string; author: string; source: string; description: string; hint: string;
+  id: string; title: string; hint: string;
   order: string; handoff: string; stages: Stage[];
 };
 
 export const templates: Template[] = [
-  { id: "trial", title: "Parallel Trials", author: "lauren · @poteto", source: "https://x.com/poteto/status/2131783153215766591",
+  { id: "trial", title: "Parallel Trials",
     order: "Run Variant A and B, each in a worktree.", handoff: "Paste both results into Judge's brief.",
-    description: "Compare results against one test.", hint: "2 independent solutions + 1 judge",
+    hint: "2 solutions + 1 judge",
     stages: [
       { label: "In parallel · separate worktrees", jobs: [
         { role: "Builder", name: "Variant A", purpose: "Build minimal fix", brief: "Try a minimal solution. Report changes and evidence." },
@@ -22,9 +22,9 @@ export const templates: Template[] = [
         { role: "Reviewer", name: "Judge", purpose: "Compare results", brief: "Compare both variants against the same criteria. Ask for missing evidence." },
       ] },
     ] },
-  { id: "sprint", title: "Worktree Sprint", author: "Boris Cherny", source: "https://x.com/bcherny/status/2017742743125299476",
+  { id: "sprint", title: "Worktree Sprint",
     order: "Run Core and UI in separate worktrees.", handoff: "Give Reviewer both diffs before review.",
-    description: "Split by scope, then review the diff.", hint: "2 builders + 1 reviewer",
+    hint: "2 builders + 1 reviewer",
     stages: [
       { label: "In parallel · separate worktrees", jobs: [
         { role: "Builder", name: "Core", purpose: "Build core logic", brief: "Implement only the core logic. Report the diff and test plan." },
@@ -34,9 +34,9 @@ export const templates: Template[] = [
         { role: "Reviewer", name: "Reviewer", purpose: "Check integration", brief: "Review both supplied diffs for integration issues. Flag missing evidence." },
       ] },
     ] },
-  { id: "qa", title: "OpenClaw QA", author: "Peter Steinberger", source: "https://x.com/steipete/status/2040894021036384502",
+  { id: "qa", title: "OpenClaw QA",
     order: "Run QA, then Fix, then Verify.", handoff: "Pass QA steps; select Fix's worktree.",
-    description: "Reproduce, isolate a fix, check again.", hint: "QA → fix → verify",
+    hint: "QA → fix → verify",
     stages: [
       { label: "Start with the bug report", jobs: [
         { role: "Researcher", name: "QA", purpose: "Write repro steps", brief: "Document reproduction steps and expected behavior." },
@@ -64,7 +64,7 @@ export function proposalStart(graph: GraphDocument) {
 export async function beginPlan($: EngineInterface, from: Planner, id: string) {
   const revision = crypto.randomUUID();
   const template = templates.find(t => t.id === id);
-  const slots = template ? templateJobs(template).map(job => slot(job.role, job.name, job.brief)) : (id === "proposal" ? from.proposal?.slots : id === "manual" ? [] : undefined);
+  const slots = template ? templateJobs(template).map(job => slot(job.role, job.name, job.brief)) : (id === "proposal" ? from.proposal?.slots : undefined);
   if (!slots) return;
   await updatePlan($, p => {
     if (p.slots || p.busy || p.uncertain || p.request || p.revision !== from.revision || p.goal !== from.goal) return p;

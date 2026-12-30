@@ -186,9 +186,9 @@ export async function launchNative($: EngineInterface, offer: MemberOffer): Prom
     if (!result.agentId) return { state: "unknown", notice: "Launch uncertain · check /tasks before retrying", builder };
     await trackNative($, result.agentId, { slot: offer.slot, launch: offer.id, type, cwd: target, description,
       since, until: await $.clock.now(), report: !!finish }).catch(() => $.ui.toast("Check /tasks · tracking unavailable"));
-    return { state: "started", notice: offer.role + " started · check Map or /tasks", builder };
+    return { state: "started", notice: offer.role + " started · check Sessions or /tasks", builder };
   } catch {
-    return dispatched ? { state: "unknown", notice: "Outcome unknown · check Map and /tasks", builder: path ? name : undefined }
+    return dispatched ? { state: "unknown", notice: "Outcome unknown · check Sessions and /tasks", builder: path ? name : undefined }
       : refused("Not started · check host access and Git worktrees");
   } finally {
     finish?.();

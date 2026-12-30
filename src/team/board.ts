@@ -8,8 +8,8 @@ import { workerCall } from "./worker-ops.ts";
 import { transition } from "./graph.ts";
 import * as attempts from "./attempts.ts";
 import {
-  eventLimit, FORMAT, initialize, Journal, latest, loadTasks, lookupUserEvent, MAX_EVENTS, type Meta, metadata,
-  PAGE_SIZE, readEvents, saveTasks, unread, upgradeSchema, WARN_EVENTS,
+  eventLimit, initialize, Journal, latest, loadTasks, lookupUserEvent, type Meta, metadata,
+  PAGE_SIZE, readEvents, saveTasks, unread, WARN_EVENTS,
 } from "./journal.ts";
 import { checkpoint, subscribe } from "./subscriptions.ts";
 import { openStorage, transaction, type Storage } from "./storage.ts";
@@ -81,18 +81,15 @@ export class Board {
     return transaction(this.storage, write, run);
   }
 
-  confirm(ref: TeamRef, upgrade = false) {
+  confirm(ref: TeamRef) {
     if (this.mode !== "pending" || Date.now() >= this.expires) throw new Error("EXPIRED: reopen board to request takeover");
     this.run(true, db => {
       const current = this.check(db);
       assertRevision(ref, current);
-      if (current.format !== FORMAT && !upgrade) throw new Error("SCHEMA: explicit upgrade required for legacy boards");
-      if (current.format === FORMAT && upgrade) throw new Error("SCHEMA: already upgraded; refresh before takeover");
-      if (upgrade) upgradeSchema(db, current.format);
       attempts.recover(db, current);
       db.exec("UPDATE meta SET epoch=epoch+1, revision=revision+1");
       // A full journal must still allow an owner to acknowledge mail and archive it.
-      if (latest(db) < eventLimit(db)) new Journal(db, "user", current.revision + 1, "takeover").emit("board.takeover");
+      if (latest(db) < eventLimit(db)) new Journal(db, "user", current.revision + 1, String(current.epoch + 1)).emit("board.takeover");
     });
     clearTimeout(this.timer);
     this.mode = "owner";
@@ -100,11 +97,10 @@ export class Board {
   }
 
   private summary(db: DatabaseSync, actor: TeamActor, meta = this.check(db)): TeamSummary {
-    const { board, cwd, revision, epoch, format } = meta;
-    const legacy = format !== FORMAT;
+    const { board, cwd, revision, epoch } = meta;
     const seq = latest(db);
     return { board, cwd, revision, epoch, mode: this.mode, unread: this.mode === "owner" ? unread(db, actor) : 0,
-      ...(legacy && { upgradeRequired: true as const }), latest: seq, ...(seq >= WARN_EVENTS && { remaining: (legacy ? MAX_EVENTS : eventLimit(db)) - seq }) };
+      latest: seq, ...(seq >= WARN_EVENTS && { remaining: eventLimit(db) - seq }) };
   }
 
   status(actor: TeamActor) { return this.run(false, db => this.summary(db, actor)); }
@@ -194,7 +190,6 @@ export class Board {
     let emitted = false;
     const result = this.run(true, db => {
       const meta = this.check(db);
-      if (input.board !== meta.board || input.epoch !== meta.epoch) throw new Error("STALE: incorrect board or epoch");
       const prior = db.prepare("SELECT digest,revision FROM requests WHERE actor=? AND request=?").get(actor, requestId);
       if (prior) {
         if (prior.digest === "conflict:" + digest) throw new ClaimConflict("CLAIM_CONFLICT: the original claim conflicted. Review active claims.");

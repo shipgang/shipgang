@@ -72,7 +72,7 @@ test("/shipgang yields to another plugin and opens the manager after the conflic
   on("session.model", () => ({ value: "main" }));
   on("session.usage", () => ({ value: { startedAt: 1, context: { window: 100000 }, rateLimits: [] } }));
   on("mcp.call", { tool: "agent_list" }, (_, e) => {
-    manager = e.args.manager === "list";
+    manager = e.args.manager === "history";
     const catalog = [{ agent: "grok", permission: "auto", policy: "Auto-review · Grok checks actions and may ask",
       sandbox: "workspace", sandboxes: ["workspace", "read-only", "strict", "off"] }];
     const data = { sessions: [], panelProtocol: "intent-v1", ...(manager && {
@@ -93,8 +93,8 @@ test("/shipgang yields to another plugin and opens the manager after the conflic
   expect(manager).toBe(true);
   const ui = await $.ui.mount({ plugin: "shipgang", component: "Pane", requestId: "shipgang", surface: "terminal",
     props: { title: "ShipGang", isFocused: true, bodyColumns: 46, placement: "dock", scroll: { offset: 0, bodyRows: 26 }, view: {} } });
-  await ui.press({ key: "agent-tools" });
-  expect(await ui.find({ key: "defaults" })).toBeDefined();
+  await ui.press({ key: "settings" });
+  expect(await ui.find({ key: "settings-defaults" })).toBeDefined();
   await ui.unmount();
   await $.command.run(command);
   shown = false;

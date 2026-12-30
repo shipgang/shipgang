@@ -7,12 +7,14 @@ import { ink, panel, spacious } from "./appearance";
 import { permissionLines } from "./composer";
 import { inventory } from "./inventory";
 import { duration } from "./model";
+import { location, navigate } from "./peers";
 import { getView } from "./state";
 
 const screen = atom({ plugin: "shipgang", key: "diagnostics" } as const, null as Diagnostics | null, { shape: "diagnostics-1" });
 const SECOND = 1000;
 const SHORT = 5;
 const MIN_WIDTH = 24;
+const FULL_BACK = 32;
 const INSET = 4;
 const VERSION_MS = 2000;
 const labels: Record<ReadIssue, string> = {
@@ -56,7 +58,11 @@ export async function report($: EngineInterface, e: Pane, view: View, ui: Diagno
   const { Box, Text, Button } = $.ui.resolve(e);
   const { bodyColumns, placement, scroll } = e.props;
   const rows = scroll.bodyRows - (placement === "dock" && scroll.bodyRows > SHORT ? 2 : 1);
-  const back = <Button plain key="diagnostics-back" onPress={() => showDiagnostics($, false)}>‹ All</Button>;
+  const settings = (await location($)).fromSettings;
+  const back = <Button plain key="diagnostics-back" onPress={async () => {
+    await showDiagnostics($, false);
+    if (settings) await navigate($, { page: "settings", peer: "" });
+  }}>{bodyColumns < FULL_BACK ? "‹" : settings ? "‹ Settings" : "‹ Sessions"}</Button>;
   if (bodyColumns < MIN_WIDTH || rows < 3) return <Box gap={1}>{back}<Text>Enlarge pane</Text></Box>;
   const framed = spacious(e);
   const width = bodyColumns - (framed ? INSET : 0);

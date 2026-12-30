@@ -1,205 +1,144 @@
-// The replay's frames, built from the captures in src/captures, never typed by hand. A state no capture shows is
-// put together from captured cells: a session's badge and action come from another captured session in that state.
-// test/replay.spec.ts holds the built frames to the captures, and the few derived words to the plugin's own code.
+// The replay's frames are the story captures in src/captures (captures/harness/run.mjs, story mode): one full Claude
+// Code screen per state, never typed by hand. The model crops them, types the request a line at a time, reveals Claude's
+// answer a row at a time, and times the beats of the storyboard. test/replay.spec.ts holds every frame to its capture.
 import { crop, parse, toText, type Cell, type Grid } from "../terminal/ansi.ts";
 
-export type Status = "idle" | "run" | "done" | "question" | "permission";
-export type Agent = "opencode" | "grok" | "codex" | "agy";
-export type View = "sessions" | "permission";
-export type PaneMeta = { asks: number; waiting: Agent[]; statuses: Partial<Record<Agent, Status>>; view: View };
+export type Agent = "agy" | "muse" | "codex" | "grok";
+/** Left to right in the band, which is the list's order top to bottom once all four have started. */
+export const CREW: Agent[] = ["agy", "muse", "codex", "grok"];
 export type Point = { row: number; col: number };
-export type Step = { at: number; pane?: string; chat?: string; pointer?: Point | null; press?: boolean };
-export type Replay = {
-  /** Pane states, 48 columns: the grid and what the page is told when it shows. */
-  panes: Record<string, { grid: Grid; meta: PaneMeta }>;
-  /** Chat column states, 61 columns, as the conversation grows. */
-  chats: Record<string, Grid>;
-  /** Rule, prompt, rule and mode line under chat and pane, 110 columns. */
-  bottom: Grid;
-  steps: Step[];
-  /** One round in ms; a round starts when the work is handed out. */
-  loop: number;
-  /** Where the first round opens: the list with both asks waiting. */
-  first: number;
-  /** The frame reduced motion and no-JS readers see. */
-  still: { pane: string; chat: string };
+export type Hand = { busy?: boolean; done?: boolean };
+export type Step = {
+  at: number; frame?: string; typed?: number; pointer?: Point | null; press?: boolean;
+  /** Which half a phone shows; a wide window shows both. */
+  view?: "chat" | "pane";
+  /** The step under the window that is lit, 1 to 4. */
+  lit?: number;
+  crew?: Partial<Record<Agent, Hand>>;
 };
-type Captures = { sessions: string; permission: string };
+export type Frame = { chat: Grid; pane: Grid; bottom: Grid };
+export type Replay = {
+  frames: Record<string, Frame>;
+  /** The request's lines, read from the typed capture. Each is typed into a row of a frame's bottom, from col, ahead of
+   *  the captured cursor cell at cursor. */
+  typing: { text: string; frame: string; row: number; col: number; cursor: number }[];
+  steps: Step[];
+  loop: number;
+  /** What readers without JS or motion see: the answer, with four sessions done. */
+  still: { frame: string; view: "chat"; crew: Record<Agent, Hand> };
+};
 
-const COLS = 110, ROWS = 30, DOCK = 62, PANE = 48, CHAT = 61, TOP = 26;
-const BADGE: Record<Status, string> = { idle: "○ Idle", run: "● Running", done: "✓ Done", question: "? Question", permission: "! Permission" };
-const ACTION: Record<Status, string> = { idle: "Open chat", run: "Open chat", done: "Open chat", question: "Answer", permission: "Review" };
-const isAsk = (s: Status) => s === "question" || s === "permission";
-
+const COLS = 110, ROWS = 30, DOCK = 62, PANE = 48, CHAT = 61;
 const text = (row: Cell[]) => row.map(c => c.ch).join("");
-const blankCell = (row: Cell[]): Cell => ({ ch: " ", style: row[row.length - 1].style.bg ? { bg: row[row.length - 1].style.bg } : {} });
-function find(grid: Grid, needle: string): Point {
-  for (const [row, cells] of grid.entries()) {
-    const col = [...text(cells)].join("").indexOf(needle);
-    if (col >= 0) return { row, col: [...text(cells).slice(0, col)].length };
+function find(grid: Grid, needle: string, from = 0): Point {
+  for (let row = from; row < grid.length; row++) {
+    const col = text(grid[row]).indexOf(needle);
+    if (col >= 0) return { row, col: [...text(grid[row]).slice(0, col)].length };
   }
   throw new Error("replay: no capture row has " + JSON.stringify(needle));
 }
-/** Index in cells, not UTF-16 units. */
-function at(row: Cell[], needle: string): number {
-  const chars = row.map(c => c.ch);
-  outer: for (let i = 0; i + [...needle].length <= chars.length; i++) {
-    for (const [j, ch] of [...needle].entries()) if (chars[i + j] !== ch) continue outer;
-    return i;
-  }
-  return -1;
-}
-function replaceText(row: Cell[], from: string, to: string): Cell[] {
-  const i = at(row, from);
-  if (i < 0) throw new Error("replay: " + JSON.stringify(from) + " not in " + JSON.stringify(text(row)));
-  const style = row[i].style;
-  const out = [...row.slice(0, i), ...[...to].map(ch => ({ ch, style })), ...row.slice(i + [...from].length)];
-  while (out.length < row.length) out.push(blankCell(row));
-  return out.slice(0, row.length);
-}
 
-export function build(c: Captures): Replay {
-  const sessionsGrid = parse(c.sessions, COLS, ROWS);
-  const list = crop(sessionsGrid, { x: DOCK, width: PANE, height: TOP });
-  const permission = crop(parse(c.permission, COLS, ROWS), { x: DOCK, width: PANE, height: TOP });
-  const blank = list[2];
+/** Frame names as the harness saves them, without "story-" and ".ansi". */
+export const NAMES = ["empty", "typed", "sent", "new-grok", "run-grok", "new-codex", "run-codex", "new-muse", "run-muse",
+  "new-agy", "run-agy", "watch-1", "watch-2", "back", "done-agy", "summary"] as const;
 
-  // Each captured session is two rows; its agent is the first word of the second row.
-  type Block = { agent: Agent; status: Status; rows: [Cell[], Cell[]] };
-  const blocks: Block[] = [];
-  for (const [i, row] of list.entries()) {
-    const m = text(row).match(/^ [ ▌] (\w+) · Agent · [0-9a-f]{8}/);
-    if (!m) continue;
-    const top = text(list[i - 1]);
-    const status = (Object.keys(BADGE) as Status[]).find(s => top.includes(BADGE[s]));
-    if (!status) throw new Error("replay: no badge on " + top);
-    blocks.push({ agent: m[1] as Agent, status, rows: [list[i - 1], row] });
-  }
-  // No capture holds an idle session, so its badge is the plugin's text in the inactive colour of a captured id line.
-  const inactive = blocks[0].rows[1][at(blocks[0].rows[1], blocks[0].agent)].style;
-  const donor = (s: Status): Block => {
-    const b = blocks.find(b => b.status === s);
-    if (b) return b;
-    if (s !== "idle") throw new Error("replay: no captured session is " + s);
-    const run = donor("run");
-    const top = run.rows[0], i = at(top, BADGE.run), shift = [...BADGE.run].length - [...BADGE.idle].length;
-    const badge = [...BADGE.idle].map(ch => ({ ch, style: inactive }));
-    const idleTop = [...top.slice(0, i), ...Array.from({ length: shift }, () => blankCell(top)), ...badge, ...top.slice(i + [...BADGE.run].length)];
-    return { agent: run.agent, status: "idle", rows: [idleTop, run.rows[1]] };
+export function build(captures: Record<(typeof NAMES)[number], string>): Replay {
+  const screens = Object.fromEntries(NAMES.map(name => [name, parse(captures[name], COLS, ROWS)])) as Record<(typeof NAMES)[number], Grid>;
+  // Each frame's chat starts on its own first line: a long answer scrolls the capture up, and anchoring the top keeps
+  // the lines above it from jumping when the answer arrives.
+  // The rule over the prompt ends the chat and the pane. A second prompt line moves it up a row, as in the terminal.
+  const frame = (screen: Grid): Frame => {
+    const top = screen.findIndex(row => /^─+$/.test(text(row)));
+    const first = screen.slice(0, top).findIndex(row => text(row).slice(0, CHAT).trim());
+    if (first < 0) throw new Error("replay: a capture has no chat");
+    const chat = crop(screen, { y: first, width: CHAT, height: top - first });
+    while (chat.length < top) chat.push(chat.at(-1)!.map(() => ({ ch: " ", style: {} })));
+    return { chat, pane: crop(screen, { x: DOCK, width: PANE, height: top }), bottom: screen.slice(top, ROWS) };
   };
-  // A session in another state: its own title and id, the marker column, badge and action of a captured donor.
-  function restyle(b: Block, s: Status): [Cell[], Cell[]] {
-    const d = donor(s);
-    return b.rows.map((row, r) => {
-      const own = at(row, r === 0 ? BADGE[b.status] : ACTION[b.status]);
-      const theirs = at(d.rows[r], r === 0 ? BADGE[s] : ACTION[s]);
-      const end = Math.min(own, theirs);
-      if (text(row.slice(3, end)).trimEnd().length > end - 4) throw new Error("replay: badge would cover " + text(row));
-      return [...d.rows[r].slice(0, 3), ...row.slice(3, end), ...Array.from({ length: theirs - end }, () => blankCell(row)), ...d.rows[r].slice(theirs)];
-    }) as [Cell[], Cell[]];
+  const frames: Record<string, Frame> = Object.fromEntries(NAMES.map(name => [name, frame(screens[name])]));
+
+  // The typed capture holds the words, between its two rules. The first line goes into the empty capture's prompt,
+  // before its cursor; the second into the typed capture, which already shows the first and has its cursor at the end.
+  const prompt = frames.empty.bottom.findIndex(row => text(row).startsWith("❯"));
+  if (prompt < 0 || text(frames.empty.bottom[prompt]).trim() !== "❯") throw new Error("replay: no empty prompt");
+  const lines = frames.typed.bottom.slice(1, -2).map(row => text(row).slice(2).trimEnd());
+  if (lines.length < 1 || lines.length > 2 || lines.some(line => !/^[\x20-\x7e]+$/.test(line) || 2 + line.length >= PANE)) {
+    throw new Error("replay: the request must be one or two ASCII lines that fit the pane");
   }
-  const tabRow = (asks: number) => asks === 2 ? list[1] : asks === 1 ? replaceText(list[1], "2 asks", "1 ask") : replaceText(list[1], "2 asks  ", "");
+  const typing = lines.map((line, i) => (i ? { text: line, frame: "typed", row: 1 + i, col: 2, cursor: 2 + line.length } : { text: line, frame: "empty", row: prompt, col: 2, cursor: 2 }));
 
-  const panes: Replay["panes"] = {};
-  function listPane(key: string, order: [Agent, Status][]) {
-    const waiting = order.filter(([, s]) => isAsk(s)).map(([a]) => a);
-    const rows: Grid = [list[0], tabRow(waiting.length), ...list.slice(2, 5)];
-    for (let i = 0; i < 4; i++) {
-      const item = order[i];
-      if (!item) { rows.push(blank, blank, blank); continue; }
-      const b = blocks.find(b => b.agent === item[0])!;
-      rows.push(...(b.status === item[1] ? b.rows : restyle(b, item[1])), blank);
-    }
-    rows.push(...list.slice(17));
-    panes[key] = { grid: rows.slice(0, TOP), meta: { asks: waiting.length, waiting, statuses: Object.fromEntries(order), view: "sessions" } };
-  }
-  // The folded review: Reject, the pane's REVIEW_GAP of six columns, then Review in the list's link colour.
-  const reject = find(permission, "Reject"), review = find(list, "Review");
-  // The row's own gap after Reject, not the button's shade.
-  const gap = () => ({ ...permission[reject.row][reject.col + 6] });
-  const foldedRow = [...permission[reject.row].slice(0, 6), ...Array.from({ length: 6 }, gap),
-    ...list[review.row].slice(review.col, review.col + 6)];
-  while (foldedRow.length < PANE) foldedRow.push(gap());
-  const twoWaiting = { asks: 2, waiting: ["grok", "opencode"] as Agent[], statuses: { grok: "question", opencode: "permission", agy: "done", codex: "run" } as PaneMeta["statuses"], view: "permission" as View };
-  panes.folded = { grid: permission.map((row, i) => (i === reject.row ? foldedRow : row)), meta: twoWaiting };
-  panes.full = { grid: permission, meta: twoWaiting };
+  // Claude's answer arrives a row at a time: the tool line, each line of the reply, then the dim time line.
+  const answer = frames.summary.chat;
+  const called = find(answer, "Called plugin").row;
+  // The time line is a spinner glyph, a verb and "for": "✻ Cooked for 30s".
+  const cooked = answer.findIndex((row, i) => i > called && /^\S \p{L}+ for \d/u.test(text(row)));
+  if (cooked < 0) throw new Error("replay: no time line under the answer");
+  const rows = [called, ...answer.map((_, i) => i).filter(i => i > called && i < cooked && text(answer[i]).trim()), cooked];
+  rows.forEach((last, i) => {
+    frames["summary-" + i] = { ...frames.summary, chat: answer.map((row, r) => (r <= last ? row : row.map(() => ({ ch: " ", style: {} })))) };
+  });
 
-  // agent_new starts each session idle; it runs once agent_send briefs it.
-  const AGENTS: Agent[] = ["agy", "codex", "grok", "opencode"];
-  for (let n = 1; n <= 4; n++) listPane("idle" + n, AGENTS.slice(4 - n).map(a => [a, "idle"]));
-  for (let n = 1; n <= 4; n++) listPane("run" + n, AGENTS.map((a, i) => [a, i >= 4 - n ? "run" : "idle"]));
-  listPane("agyDone", [["agy", "done"], ["codex", "run"], ["grok", "run"], ["opencode", "run"]]);
-  // Asks go first in the order they arrived; the rest by latest activity.
-  listPane("oneAsk", [["grok", "question"], ["agy", "done"], ["codex", "run"], ["opencode", "run"]]);
-  listPane("twoAsks", blocks.map(b => [b.agent, b.status]));
-  // A session opened from the pane stays on top of the list.
-  listPane("allowed", [["opencode", "run"], ["grok", "question"], ["agy", "done"], ["codex", "run"]]);
-  listPane("opencodeDone", [["opencode", "done"], ["grok", "question"], ["agy", "done"], ["codex", "run"]]);
-
-  // Chat: the captured conversation, with the /shipgang lines that opened the pane moved to the top.
-  const chat = crop(sessionsGrid, { width: CHAT, height: TOP });
-  const opened = [find(chat, "❯ /shipgang").row, find(chat, "ShipGang opened").row];
-  const blankChat = chat[0];
-  // A stage shows the conversation down to the given captured row and the blank row under it.
-  const stage = (lastRow: number) => {
-    const rows = [chat[opened[0]], chat[opened[1]], blankChat, ...chat.slice(1, lastRow + 2)];
-    while (rows.length < TOP) rows.push(blankChat);
-    return rows.slice(0, TOP);
-  };
-  const up = find(chat, "Sessions are up").row;
-  const chats: Replay["chats"] = {
-    called1: stage(find(chat, "Called plugin").row),
-    up: stage(up),
-    called2: stage(up + 2),
-    sum: stage(find(chat, "Answer the two waiting").row),
-    cooked: stage(find(chat, "✻ ").row),
-  };
-  if (text(chat[up + 2]).trim() !== text(chat[find(chat, "Called plugin").row]).trim()) throw new Error("replay: second Called line moved");
-
-  const bottom = sessionsGrid.slice(TOP, ROWS);
-  const point = (key: string, needle: string): Point => {
-    const p = find(panes[key].grid, needle);
+  const point = (name: string, needle: string): Point => {
+    const p = find(frames[name].pane, needle);
     return { row: p.row, col: p.col + 2 };
   };
-  // A round starts as agent_new opens the four sessions, so the pane is never empty.
-  const steps: Step[] = [
-    { at: 0, chat: "called1", pane: "idle1", pointer: null },
-    { at: 150, pane: "idle2" },
-    { at: 300, pane: "idle3" },
-    { at: 450, pane: "idle4" },
-    { at: 1300, chat: "up" },
-    { at: 1600, chat: "called2", pane: "run1" },
-    { at: 1750, pane: "run2" },
-    { at: 1900, pane: "run3" },
-    { at: 2050, pane: "run4" },
-    { at: 2700, pane: "agyDone" },
-    { at: 3400, pane: "oneAsk" },
-    { at: 4100, pane: "twoAsks" },
-    { at: 4400, chat: "sum" },
-    { at: 4700, chat: "cooked" },
-    { at: 7700, pointer: point("twoAsks", "Review ›") },
-    { at: 8400, press: true },
-    { at: 8550, press: false, pane: "folded" },
-    { at: 8650, pointer: point("folded", "Review") },
-    { at: 9100, press: true },
-    { at: 9200, press: false, pane: "full" },
-    { at: 9300, pointer: point("full", "Allow once") },
-    { at: 9800, press: true },
-    { at: 10000, press: false, pane: "allowed", pointer: null },
-    { at: 11500, pane: "opencodeDone" },
-  ];
-  return { panes, chats, bottom, steps, loop: 14000, first: 4700, still: { pane: "twoAsks", chat: "cooked" } };
+  // An uneven rhythm reads as a person typing; fixed per letter, so every round is the same.
+  const steps: Step[] = [{ at: 0, frame: "empty", typed: 0, view: "chat", lit: 1, pointer: null, press: false,
+    crew: Object.fromEntries(CREW.map(a => [a, { busy: false, done: false }])) }];
+  let clock = 300, typed = 0;
+  for (const [n, line] of typing.entries()) {
+    // A new line takes a beat: the prompt grows a row.
+    if (n) steps.push({ at: (clock += 250), frame: line.frame, typed });
+    for (const [i, ch] of [...line.text].entries()) {
+      clock += 30 + (ch.charCodeAt(0) * 7) % 30 + (line.text[i - 1] === " " ? 40 : 0);
+      steps.push({ at: clock, typed: ++typed });
+    }
+  }
+  // The rest of the round is timed from the moment the request is sent.
+  const sent = Math.max(clock + 300, 3500), after = (ms: number) => sent - 3500 + ms;
+  // agy's session shows its four-line finding a beat longer; the answer comes a row every 300 ms and holds long
+  // enough to read before the round starts again.
+  const READ = 1500, HOLD = 9000;
+  const answerAt = (i: number) => after(14300 + READ + 300 * (i + 1));
+  const end = answerAt(rows.length - 1) + HOLD;
+  steps.push({ at: sent, frame: "sent", typed: 0 },
+    { at: after(3600), lit: 2 }, { at: after(4700), view: "pane" });
+  // Claude opens Grok first and agy last; each gets to work once its row is running.
+  (["grok", "codex", "muse", "agy"] as const).forEach((agent, i) => {
+    const at = after(5000 + 700 * i);
+    steps.push({ at, frame: "new-" + agent }, { at: at + 350, frame: "run-" + agent },
+      { at: at + 600, crew: { [agent]: { busy: true } } });
+  });
+  steps.push(
+    { at: after(8500), lit: 3, pointer: point("run-agy", "YouTube reviews") },
+    { at: after(9300), press: true },
+    { at: after(9450), press: false, frame: "watch-1", pointer: null },
+    // The others finish while agy's session is open, so the list holds its order when it comes back.
+    { at: after(10100), crew: { grok: { busy: false, done: true } } },
+    { at: after(10700), frame: "watch-2" },
+    { at: after(10900), crew: { codex: { busy: false, done: true } } },
+    { at: after(11700), crew: { muse: { busy: false, done: true } } },
+    { at: after(12200 + READ), pointer: point("watch-2", "‹ Sessions") },
+    { at: after(12600 + READ), press: true },
+    { at: after(12750 + READ), press: false, frame: "back", pointer: null },
+    { at: after(13700 + READ), frame: "done-agy", crew: { agy: { busy: false, done: true } } },
+    { at: after(14300 + READ), view: "chat", lit: 4 },
+    ...rows.map((_, i) => ({ at: answerAt(i), frame: "summary-" + i })),
+    { at: end, crew: Object.fromEntries(CREW.map(a => [a, { done: false }])) },
+  );
+  const done = Object.fromEntries(CREW.map(a => [a, { done: true }])) as Record<Agent, Hand>;
+  return { frames, typing, steps, loop: end + 500, still: { frame: "summary-" + (rows.length - 1), view: "chat", crew: done } };
 }
 
-/** The permission review as captured, from "‹ Back" to the buttons, and the rows the notes point at. */
+/** The permission review as captured, from its back link to the buttons, and the rows the notes point at. */
 export type Geometry = { cols: number; rows: number; dock: { x: number; width: number; rows: number } };
 
 export function permissionCard(ansi: string, frame: Geometry) {
   const pane = crop(parse(ansi, frame.cols, frame.rows), { x: frame.dock.x, width: frame.dock.width, height: frame.dock.rows });
-  const top = find(pane, "‹ Back").row, bottom = find(pane, "Allow once").row;
+  const top = find(pane, "‹ Sessions").row, bottom = find(pane, "Allow once").row;
   const grid = pane.slice(top, bottom + 1);
   const row = (needle: string) => find(grid, needle).row;
-  return { grid, rows: { who: row("opencode"), input: row('{"command"'), once: row("One call only"), allow: row("Allow once") } };
+  return { grid, rows: { who: row("opencode"), where: row("sandbox"), input: row("npm test"), allow: row("Allow once") } };
 }
 
 export { toText };

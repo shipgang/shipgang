@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { Preview } from "./turns/preview.ts";
 import { dirname, join } from "node:path";
 import { display, redact, RedactedStream, singleLine } from "./redaction.ts";
-export { display, redact, RedactedStream, singleLine, terminalText } from "./redaction.ts";
+export { display, lines, redact, RedactedStream, singleLine, terminalText } from "./redaction.ts";
 
 export type Origin = "claude" | "user";
 export type TurnOrigin = Origin | "team";
@@ -72,8 +72,10 @@ const textOf = (content: any[] | undefined) =>
 type ToolState = {
   title: string; kind?: string; status?: string; content?: any[]; detail?: string; preview?: string;
   detailShown: boolean; firstTitle: string;
-  stream: RedactedStream; snapshots?: boolean; shown: number; tail: string; final: boolean;
+  stream: RedactedStream; snapshots?: boolean; shown: number; tail: string; final?: false;
 };
+// A finished call keeps what the overview reads. Its output is in the log, and a kept tail would pin the whole result.
+type FinishedTool = { final: true; title: string; status?: string };
 
 type Channel = "message" | "thought";
 
@@ -83,7 +85,7 @@ export class Transcript {
   private team = false;
   private lastChannel?: Channel;
   private streams = new Map<Channel, RedactedStream>();
-  private tools = new Map<string, ToolState>();
+  private tools = new Map<string, ToolState | FinishedTool>();
   private retired = new Set<string>();
   readonly path: string;
   private readonly agent: string;
@@ -130,7 +132,6 @@ export class Transcript {
   }
 
   header(info: Record<string, string | undefined>) {
-    this.preview.record("Session opened");
     const rest = Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${singleLine(k)}: ${singleLine(v!)}`).join("\n");
     this.line(`${LOG_HEADER}${this.agent} session · ${new Date().toLocaleString()}\n${rest}`);
     // Later gaps are reported; a session with no transcript at all is refused while it can still be.
@@ -187,7 +188,6 @@ export class Transcript {
   }
 
   question(summary: string, origin?: TurnOrigin) {
-    this.preview.record("Waiting for input");
     const waiting = origin === "team" ? "waiting for the user in Team" : "waiting for a reply";
     this.line(`\n? ${this.agent} ASKS (${waiting})  ${time()}\n${indent(this.team ? teamText(summary) : summary)}`);
   }
@@ -195,7 +195,6 @@ export class Transcript {
   turnEnd(stopReason: string, extra = "") {
     this.endStreams();
     this.preview.finish();
-    this.preview.record(stopReason === "end_turn" ? "Turn complete" : "Turn ended · " + stopReason);
     this.line(`\n■ ${singleLine(stopReason)}${extra ? " · " + singleLine(extra) : ""}  ${time()}\n`);
   }
 
@@ -207,7 +206,7 @@ export class Transcript {
     let t = this.tools.get(id);
     if (t?.final) return;
     const isNew = !t;
-    t ??= { title: "tool", firstTitle: "", detailShown: false, stream: new RedactedStream(), shown: 0, tail: "", final: false };
+    t ??= { title: "tool", firstTitle: "", detailShown: false, stream: new RedactedStream(), shown: 0, tail: "" };
     const previous = u.content ? textOf(t.content) : "";
     this.preview.paths(u.locations);
     this.preview.paths(u.content, true);
@@ -252,7 +251,7 @@ export class Transcript {
       return;
     }
 
-    t.final = true;
+    this.tools.set(id, { final: true, title: t.title, status: t.status });
     const mark = t.status === "completed" ? "✓" : "✗";
     const body = [
       ...(t.content ?? []).filter((c) => c.type === "diff").flatMap((c) => renderDiff(c.path, c.oldText, c.newText ?? "")),
@@ -260,7 +259,6 @@ export class Transcript {
       ...outputLines(t.tail),
     ];
     this.line(`  ${mark} ${t.title}${body.length ? "\n" + body.map((l) => "    " + l).join("\n") : ""}`);
-    this.preview.record(`${mark} ${t.title}`);
     return `${mark} ${t.title}`;
   }
 
@@ -283,9 +281,9 @@ export class Transcript {
 
   /** Calls the agent never finished (e.g. the turn was cancelled mid-tool) would otherwise never show an end. */
   flushUnfinished() {
-    for (const t of this.tools.values()) {
+    for (const [id, t] of this.tools) {
       if (t.final) continue;
-      t.final = true;
+      this.tools.set(id, { final: true, title: t.title, status: t.status });
       this.line(`  … unfinished: ${t.title}`);
     }
   }

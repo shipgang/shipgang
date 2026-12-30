@@ -40,10 +40,10 @@ async function setup($: Engine, on: On, empty = false) {
 test("Plan roles is independent of opening or claiming a board", async ($, on) => {
   const { state, ui, press, find } = await setup($, on, true);
   expect(await find("team-slug")).toBeDefined();
-  expect(await ui.findAll({ key: "plan-roles" })).toHaveLength(1);
-  await press("plan-roles");
+  expect(await ui.findAll({ key: "plan" })).toHaveLength(1);
+  await press("plan");
   expect(await find("map-goal")).toBeDefined();
-  await press("board-shortcut");
+  await press("open-board");
   expect(await find("team-slug")).toBeDefined();
   expect(state.writes).toBe(0);
   await ui.unmount();
@@ -101,15 +101,15 @@ test("Lost status, reader and legacy snapshots never borrow the page or attentio
   expect(await label()).toContain("Review 2");
   state.failed = true;
   await clock.advance(5000);
-  expect(await label()).toBe("Review ›");
+  expect(await label()).toBeUndefined();
   state.failed = false;
   current.mode = "reader";
   await press("team-refresh");
-  expect(await label()).toBe("Review ›");
+  expect(await label()).toBeUndefined();
   current.mode = "owner";
   current.reviews = undefined;
   await press("team-refresh");
-  expect(await label()).toBe("Review ›");
+  expect(await label()).toBeUndefined();
   state.stale = true;
   await press("team-refresh");
   expect(await find("team-filter:in_review")).toBeUndefined();

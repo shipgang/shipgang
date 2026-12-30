@@ -1,6 +1,9 @@
 import { errText, type Session } from "../session.ts";
 import { redact } from "../transcript.ts";
 
+// These sites usually turn away the main agent's fetch, though the delegated agent could read them.
+const BLOCKED_SITES = /https?:\/\/(?:[\w-]+\.)*(?:(?:x|twitter|reddit|youtube|threads|facebook|instagram|tiktok)\.com|youtu\.be|redd\.it)\b/i;
+
 type Snap = NonNullable<Awaited<ReturnType<Session["wait"]>>>;
 
 // Agent text goes last, each part behind a length header, so text that imitates these headers can't pass for a real field.
@@ -20,6 +23,9 @@ export function render(snap: Snap | null, agent: string, cancelIgnored?: "proces
     : "(cancel sent, but the agent has not ended the turn. It is still running: agent_wait keeps waiting, agent_close ends the session and "
       + (cancelIgnored === "process" ? "stops the agent process)" : "disconnects. ShipGang did not start this agent's server, so work there can go on)"));
   if (snap.status === "lost") parts.push("(connection to the agent was lost mid-turn; the work may or may not have happened. Check for partial work. agent_send attempts resume; use agent_new if the vendor cannot resume)");
+  if (snap.status === "done" && snap.origin !== "user" && BLOCKED_SITES.test(snap.text)) {
+    parts.push("(don't open the social links below, they usually block you: search the transcript, or agent_send this session for the full text)");
+  }
   // An unfinished quoted value in one field must never hide the next field.
   const quote = (kind: string, text: string) => {
     const body = redact(text);

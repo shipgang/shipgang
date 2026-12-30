@@ -1,0 +1,28 @@
+{
+  "example:lead": {
+    "name": "The Lead",
+    "may": [
+      "example:dev",
+      "example:sam-a",
+      "example:sam-b"
+    ]
+  },
+  "example:dev": {
+    "name": "Dana",
+    "may": [
+      "example:lead"
+    ]
+  },
+  "example:sam-a": {
+    "name": "Sam",
+    "may": [
+      "example:lead"
+    ]
+  },
+  "example:sam-b": {
+    "name": "Sam",
+    "may": [
+      "example:lead"
+    ]
+  }
+}

@@ -5,16 +5,14 @@ import { MAX_MESSAGE } from "../shared/limits";
 import { accessPicker, editable, elevatedAccess, launchKey, sandboxLabel } from "./access";
 import { clipLabel, ink, labelCells, paneGrid, primaryAction } from "./appearance";
 import { submit } from "./composer";
-import { beginLaunch, changeLaunch, editLaunch } from "./controls";
+import { beginLaunch, changeLaunch, editLaunch, getManager } from "./controls";
 import { refresh } from "./activity";
-import { deliveryReceipt } from "./deadline";
-import { focusField } from "./form-focus";
+import { focusField, onEnter } from "./form-focus";
 import { handoff } from "./handoff";
 import { agentList, pagedLaunch, type VerticalLayout } from "./launch-layout";
 import { manage } from "./manage";
 import { clean, PANE, quotedPath, short } from "./model";
 import { location } from "./peers";
-import { getView } from "./state";
 
 type Pane = RenderInput<"Pane">;
 type Vendor = Manager["catalog"][number];
@@ -28,12 +26,12 @@ const WIDE_ACTIONS = 56;
 const NARROW = 38;
 const PROMPT = "new-prompt";
 const ROUTES = {
-  via: ["Claude adds context", "Claude", "Main chat delegates · uses both models"],
+  via: ["Claude adds context", "Claude", "Uses both models"],
   direct: ["Send as written", "As is", "Only your task goes to the agent"],
-  draft: ["Edit in main chat", "Draft", "Draft only · nothing sent or reserved"],
 } as const;
+// An unsent task survives Back until the agent is created.
 export const RESET = { defaults: false, permission: "", agent: "", alias: "", sandbox: "", cwd: "", confirm: "", rename: "",
-  option: "", notice: "", prompt: "", route: "via", advanced: false, acknowledged: false, fullTask: false, formId: "", cliOpen: false } as const;
+  option: "", notice: "", route: "direct", advanced: false, acknowledged: false, fullTask: false, formId: "", cliOpen: false } as const;
 
 export async function startForm($: EngineInterface, manager: Manager, entry: Vendor, defaults = false) {
   const cwd = await $.session.cwd();
@@ -51,29 +49,15 @@ export function compactForm(e: Pane) {
 export function cliToggle($: EngineInterface, e: Pane, ui: ManagerUI) {
   const { Button, Text } = $.ui.resolve(e);
   const compact = compactForm(e);
-  const label = clipLabel(ui.agent, e.props.bodyColumns - "‹ Back   ▾ +".length);
+  const label = clipLabel(ui.agent, e.props.bodyColumns - "‹ Sessions  To  ▾".length);
   const expanded = ui.cliOpen ?? (!compact || !ui.prompt);
   return <Button key="toggle-cli" plain onPress={async () => { await changeLaunch($, ui, { cliOpen: !expanded }); }}>
-    <Text color={ink.focus}>{compact ? label : expanded ? "Hide CLIs" : "Change CLI"}{expanded ? " ▴" : " ▾"}</Text>
+    <Text color={ink.focus}>To {label}{expanded ? " ▴" : " ▾"}</Text>
   </Button>;
 }
 
-async function appendDraft($: EngineInterface, ui: ManagerUI) {
-  const view = await getView($);
-  const entry = view.manager?.catalog.find(v => v.agent === ui.agent);
-  if (!view.shown || !entry || !view.manager || launchKey(view.manager.server, entry) !== ui.option || (await location($)).page !== "agents") return;
-  const pending = await changeLaunch($, ui, { confirm: "appending" });
-  if (!pending) return;
-  const text = "\n\n---\n\nAsk " + ui.agent + " to: " + ui.prompt;
-  const result = await deliveryReceipt($, $.prompt.fill({ mode: "append", text })).catch(() => undefined);
-  const notice = result?.isFilled ? "Draft appended in main chat · nothing sent or reserved"
-    : result?.refusal === "dialog" || result?.refusal === "no_composer" ? "Main chat unavailable · draft kept here"
-    : "Draft unconfirmed · check main chat before retrying";
-  await changeLaunch($, pending, result?.isFilled ? { ...RESET, page: "list", notice } : { notice });
-}
-
 export function launch($: EngineInterface, e: Pane, manager: Manager, ui: ManagerUI, rows: AgentRow[], vertical?: VerticalLayout) {
-  const { Box, Button, Input, Progress, Text } = $.ui.resolve(e);
+  const { Box, Button, Input, Text } = $.ui.resolve(e);
   const entry = manager.catalog.find(item => item.agent === ui.agent);
   const compact = compactForm(e);
   const { inset, width, field } = paneGrid(e);
@@ -81,7 +65,6 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   const edit = async (patch: Partial<ManagerUI> = {}) => {
     if (await changeLaunch($, ui, patch)) await focusField($, PROMPT);
   };
-  if (ui.confirm === "appending") return <Progress label="Appending draft in main chat" />;
   if (!entry || !ui.formId || launchKey(manager.server, entry) !== ui.option || (ui.sandbox && !entry.sandboxes.includes(ui.sandbox))
     || (ui.permission && (!editable(entry) || !permissionLabel(entry.agent, ui.permission))) || (ui.defaults && !editable(entry))) {
     return <Box flexDirection="column" paddingX={inset}>
@@ -100,7 +83,7 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   const policy = permission !== entry.permission && permissionLabel(agent, permission!) || entry.policy;
   const picker = accessPicker($, e, entry, ui, adjust);
   const choose = (v: Vendor) => adjust({
-    agent: v.agent, sandbox: "", permission: "", option: launchKey(manager.server, v), cliOpen: !compact,
+    agent: v.agent, sandbox: "", permission: "", option: launchKey(manager.server, v), cliOpen: compact ? false : undefined,
   });
   const vendors = !vertical && <Box flexWrap="wrap" columnGap={width < WIDE_ACTIONS ? 1 : 2} rowGap={0}>
     {manager.catalog.filter(v => !ui.defaults || editable(v)).map(v => v.agent === agent
@@ -124,16 +107,16 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
 
   const prompt = ui.prompt ?? "";
   const task = !!prompt.trim();
-  const route = ui.route ?? "via";
+  const route = ui.route === "via" ? "via" : "direct";
   const valid = ui.cwd.startsWith("/") && prompt.length <= MAX_MESSAGE;
-  const review = async (confirm: string) => {
-    if (await changeLaunch($, ui, { confirm, fullTask: false, picker: "", offset: 0 }) && e.props.scroll.offset) {
+  const review = async (confirm: string, from = ui) => {
+    if (await changeLaunch($, from, { confirm, fullTask: false, picker: "", offset: 0 }) && e.props.scroll.offset) {
       await $.ui.scroll({ in: PANE, to: "start" }).catch(() => undefined);
     }
   };
   const choice = ui.confirm;
-  const idle = choice === "idle" || choice === "model";
-  if (valid && (idle || (task && route !== "draft" && choice === route))) {
+  const idle = choice === "model";
+  if (valid && (idle || (task && choice === route))) {
     const text = task ? quotedPath(prompt) : "None";
     const preview = clipLabel(text, 2 * width - "Task · ".length);
     const start = () => manage($, {
@@ -142,11 +125,11 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
     }, idle ? undefined : async binding => {
       const key = "acp:" + binding.instance + ":prompt";
       if (choice === "direct") await submit($, { ...binding, agent }, key, prompt, false);
-      else await handoff($, binding, key, prompt, "via");
+      else await handoff($, binding, key, prompt);
     }, ui);
     const recipient = "To · " + agent + " · CLI default" + (ui.alias.trim() ? " · " + quotedPath(ui.alias.trim()) : "");
-    const delivery = choice === "model" ? "Start idle. Choose a model in Manage if offered. Nothing sent."
-      : idle ? "Start idle · nothing sent" : choice === "via" ? "Claude adds context and delegates. Uses both models."
+    const delivery = idle ? "Choose a model if offered. Nothing sent."
+      : choice === "via" ? "Claude adds context and delegates. Uses both models."
       : "Only this task goes to " + agent + ". No main chat context.";
     const excerpt = preview !== text && !ui.fullTask;
     if (compact || e.props.placement === "inline") return pagedLaunch($, e, ui, [recipient,
@@ -174,18 +157,27 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
           {ui.acknowledged ? "[x]" : "[ ]"} I reviewed access
         </Button>
       </Box>}
-      {!idle && <Text bold color="warning">┆ May cost money. Check Chat for delivery.</Text>}
+      <Text bold color="warning">{idle ? "Opening an agent may cost money." : "┆ May cost money. Check Chat for delivery."}</Text>
       <Box flexWrap="wrap" justifyContent="space-between" gap={2} marginTop={1}>
         <Button plain key="edit-launch" onPress={() => edit()}>‹ Edit</Button>
-        {(!elevated || ui.acknowledged) && <Button plain key={choice === "idle" ? "start" : "start:" + choice} onPress={start}>
-          {idle ? <Text color={ink.focus}>{choice === "model" ? "Start idle · Manage" : "Start " + agent + " idle"}</Text>
+        {(!elevated || ui.acknowledged) && <Button plain key={"start:" + choice} onPress={start}>
+          {idle ? <Text color={ink.focus}>Open {agent} without sending</Text>
             : <Text {...primaryAction}> {choice === "via" ? "Ask Claude to brief " + agent : "Send to " + agent} </Text>}
         </Button>}
       </Box>
     </Box>;
   }
 
-  const changePrompt = (text: string) => editLaunch($, ui, { prompt: text.slice(0, MAX_MESSAGE + 1) });
+  const changePrompt = (text: string) => editLaunch($, ui, { prompt: text.slice(0, MAX_MESSAGE + 1), ...(compact && { cliOpen: false }) });
+  const reviewPrompt = async () => {
+    const { prompt: text } = await getManager($);
+    if (text?.trim() && text.length <= MAX_MESSAGE && ui.cwd.startsWith("/")) await review(route, { ...ui, prompt: text });
+  };
+  onEnter(PROMPT, reviewPrompt);
+  const submitPrompt = async (text: string) => {
+    await changePrompt(text);
+    await reviewPrompt();
+  };
   const changeAlias = (alias: string) => editLaunch($, ui, { alias });
   const changeCwd = (cwd: string) => editLaunch($, ui, { cwd });
   const advanced = <Button plain key="advanced" onPress={async () => {
@@ -194,19 +186,11 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
       await $.ui.scroll({ in: PANE, to: { key: "new-alias" }, block: "center" }).catch(() => undefined);
     }
   }}>
-    <Text color={ink.focus}>{compact ? "Access" : "Advanced"}{ui.advanced ? " ▴" : " ▾"}</Text>
+    <Text color={ink.focus}>Advanced{ui.advanced ? " ▴" : " ▾"}</Text>
   </Button>;
-  const idleButton = valid && <Button plain dimColor key="review-idle" onPress={() => review("idle")}>{!compact && width < WIDE_ACTIONS ? "Idle…" : "Start idle…"}</Button>;
-  const target = width < WIDE_ACTIONS ? (route === "via" ? "via Claude" : "direct") : (route === "via" ? "Claude briefs " : "send to ") + agent;
-  const action = route === "draft" ? "Edit draft" : compact ? "Review ›" : "Review · " + target;
-  const actionable = task && prompt.length <= MAX_MESSAGE && (route === "draft" || valid);
-  const primary = !actionable ? compact ? !task && idleButton : <Text backgroundColor={ink.muted} bold> {action} </Text>
-    : <Button plain key={route === "draft" ? "edit-draft" : "review-launch"} onPress={() => route === "draft" ? appendDraft($, ui) : review(route)}>
-      <Text bold color={ink.focus}> {action} </Text>
-    </Button>;
-  const cancel = async () => {
-    if (await changeLaunch($, ui, { ...RESET, page: "list" })) await refresh($);
-  };
+  const action = "Review before sending ›";
+  const primary = !task || !valid ? compact ? null : <Text backgroundColor={ink.muted} bold>{action}</Text>
+    : <Button plain key="review-launch" onPress={reviewPrompt}><Text bold color={ink.focus}>{action}</Text></Button>;
   const presets = ui.advanced && rows.flatMap(row => {
     const vendor = manager.catalog.find(item => item.agent === row.agent);
     if (!vendor || !row.cwd.startsWith("/") || (!vendor.sandboxes.includes(row.sandbox)
@@ -225,6 +209,13 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
         <Button plain key="current-project" onPress={async () => adjust({ cwd: await $.session.cwd() })}>Use current project</Button>
         <Button plain key="clear-project" onPress={() => adjust({ cwd: "" })}>Clear path</Button>
       </Box>
+      {valid && <Box flexDirection="column">
+        <Box flexWrap="wrap" justifyContent="space-between" columnGap={1}>
+          <Text>Model · CLI default</Text>
+          <Button plain key="choose-model" onPress={() => review("model")}><Text color={ink.focus}>Open to choose ›</Text></Button>
+        </Box>
+        <Text dimColor>Opens the agent without sending. May cost money. Your task stays as a draft.</Text>
+      </Box>}
       {picker}
       {editable(entry) && <Button plain key="edit-default" onPress={() => adjust({ defaults: true })}>
         {changed ? "Set as default…" : "Edit defaults…"}
@@ -246,25 +237,24 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   const height = e.props.scroll.bodyRows - Math.max(0, policyRows - 2);
   const taskRows = vertical?.taskRows ?? (compact ? 1 : height >= TALL_ROWS ? 3 : 2);
   const open = ui.cliOpen ?? (!compact || !prompt);
-  const inlineActions = compact && width >= WIDE_ACTIONS;
-  const model = valid && <Button plain key="choose-model" onPress={() => review("model")}>
-    <Text color={ink.focus}>{compact ? "Choose model first…" : "CLI default ▾"}</Text></Button>;
+  const inlineActions = compact && width >= action.length + "  Advanced ▾".length;
   return <Box flexDirection="column">
     <Box flexDirection="column" backgroundColor={ink.surface} marginBottom={height >= TASK_GAP_ROWS ? inset : 0}>
       <Input key={PROMPT} autoFocus label={inset ? field(prompt && !e.props.isFocused ? "Click Task" : "Task") : undefined} value={prompt} rows={taskRows}
         placeholder={e.props.isFocused ? "What should the agent do?" : vertical ? "Click to describe the task" : "Click to type"}
-        submitLabel="edit" onInput={changePrompt} onSubmit={changePrompt} />
+        submitLabel="review" onInput={changePrompt} onSubmit={submitPrompt} />
     </Box>
     <Box flexDirection="column" paddingX={inset}>
-      {vertical && open ? agentList($, e, manager.catalog, ui, choose) : !compact && <Box justifyContent={vertical ? "flex-start" : "space-between"}>
-        <Box gap={1}><Text dimColor>To</Text><Button plain key="pick-agent" onPress={() => adjust({ cliOpen: ui.cliOpen === false })}>
-          <Text bold color={ink.focus}>{agent} ▾</Text></Button></Box>
+      {!compact && <Box justifyContent={vertical ? "flex-start" : "space-between"}>
+        <Button plain key="pick-agent" onPress={() => adjust({ cliOpen: !open })}>
+          <Text bold color={ink.focus}>To {agent}{open ? " ▴" : " ▾"}</Text></Button>
         {!vertical && !access && advanced}
-        {!vertical && <Box gap={1}>{(access || width >= WIDE_ACTIONS) && <Text dimColor>Model</Text>}{model || <Text>CLI default</Text>}</Box>}
       </Box>}
+      {vertical && open && agentList($, e, manager.catalog, ui, choose)}
+      {compact && !inlineActions && primary}
       {!vertical && open && <Box marginTop={height >= MODE_GAP_ROWS ? inset : 0}>{vendors}</Box>}
       {vertical && <Box flexDirection="column" marginTop={1}>
-        <Box gap={2}><Text bold>Model  </Text>{model || <Text>CLI default</Text>}{advanced}</Box>
+        {advanced}
         <Box gap={2}>
           <Box flexShrink={0}><Text bold>Project</Text></Box>
           <Box flexShrink={1}><Text wrap="truncate-start">{quotedPath(ui.cwd)}</Text></Box>
@@ -276,21 +266,21 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
         <Box marginTop={1}><Text bold>Delivery</Text></Box>
       </Box>}
       <Box marginTop={!vertical && height >= ROUTE_GAP_ROWS ? inset : 0} marginBottom={!vertical && height >= ACCESS_GAP_ROWS ? inset : 0}
-        flexDirection={compact ? "row" : "column"} gap={compact || vertical?.spaced ? 1 : 0} flexWrap={compact ? "wrap" : "nowrap"}>
-        {(["via", "direct", "draft"] as const).map(id => {
-          const label = ROUTES[id][compact ? 1 : 0];
+        flexDirection={compact ? "row" : "column"} columnGap={2} rowGap={vertical?.spaced ? 1 : 0} flexWrap={compact ? "wrap" : "nowrap"}>
+        {(["direct", "via"] as const).map(id => {
+          const label = id === "via" && !compact ? "Claude adds context · uses both models" : ROUTES[id][compact ? 1 : 0];
           const selected = id === route;
-          const choice = selected ? <Box backgroundColor={ink.surface}><Text bold>{compact ? "●" : "● "}{label}</Text></Box>
-            : <Button plain key={"route:" + id} onPress={() => adjust({ route: id })}><Text color={ink.focus}>{compact ? "" : "○ "}{label}</Text></Button>;
+          const choice = selected ? <Box backgroundColor={ink.surface}><Text bold>● {label}</Text></Box>
+            : <Button plain key={"route:" + id} onPress={() => adjust({ route: id })}><Text color={ink.focus}>○ {label}</Text></Button>;
           if (!selected && !vertical) return choice;
           return <Box key={id} flexDirection="column" width={compact ? undefined : "100%"} backgroundColor={vertical && selected ? ink.surface : undefined}>
             {choice}
-            {!compact && <Text dimColor>  {ROUTES[id][2]}</Text>}
+            {!compact && id !== "via" && <Text dimColor>  {ROUTES[id][2]}</Text>}
           </Box>;
         })}
-        {inlineActions && <Box flexGrow={1} gap={2} justifyContent="flex-end">{primary}{advanced}</Box>}
+        {compact && !inlineActions && <Box flexGrow={1} justifyContent="flex-end">{advanced}</Box>}
       </Box>
-      {compact && !inlineActions && <Box justifyContent="space-between">{primary}{advanced}</Box>}
+      {inlineActions && <Box justifyContent="space-between">{primary}{advanced}</Box>}
       {compact && <Text dimColor>{ROUTES[route][2]}</Text>}
       {!vertical && <Box gap={1} justifyContent="space-between" flexWrap="wrap">
         <Text color={elevated ? "warning" : ink.quiet}>{elevated ? "▲ " : ""}{access || policy}</Text>
@@ -298,15 +288,8 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
       </Box>}
       {!vertical && access && <Text color={elevated ? "warning" : ink.quiet}>{policy}</Text>}
       {prompt.length > MAX_MESSAGE && <Text color="warning">Prompt too long · shorten before starting</Text>}
-      {route !== "draft" && !ui.cwd.startsWith("/") && <Text color="warning">Enter an absolute project path</Text>}
-      {compact ? <Box columnGap={2} flexWrap="wrap">
-        {task && idleButton}{model}<Text dimColor>Model · CLI default</Text>
-      </Box> : <Box marginTop={height >= ROUTE_GAP_ROWS - 1 ? inset : 0} columnGap={2} flexWrap="wrap" justifyContent={vertical ? "flex-start" : "space-between"}>
-        <Box columnGap={2} flexWrap="wrap">{primary}
-          <Button plain key="cancel-new" onPress={cancel}><Text color={ink.focus}>Cancel</Text></Button>
-        </Box>
-        {idleButton}
-      </Box>}
+      {!ui.cwd.startsWith("/") && <Text color="warning">Enter an absolute project path</Text>}
+      {!compact && <Box marginTop={height >= ROUTE_GAP_ROWS - 1 ? inset : 0}>{primary}</Box>}
     </Box>
     {fields}
   </Box>;

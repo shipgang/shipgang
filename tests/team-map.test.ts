@@ -7,7 +7,7 @@ import { withinTree } from "../hooks/native";
 import { mapRow, nativeTree, summary } from "../hooks/map-data";
 
 const pane = paneAt(46, 30);
-const command = { command: "shipgang", args: "map", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } } as const;
+const command = { command: "shipgang", args: "", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } } as const;
 const server = "11111111-1111-4111-8111-111111111111";
 const instance = "22222222-2222-4222-8222-222222222222";
 const intent = "33333333-3333-4333-8333-333333333333";
@@ -18,14 +18,14 @@ function member(id: string, extra: Partial<AgentInfo> = {}) {
     spawnedBy: "shipgang", label: poison, description: poison, cwd: "/work/.claude/worktrees/shipgang-abc", ...extra } as AgentInfo;
 }
 const row: AgentRow = { id: "acp-session", instance, status: "running", agent: "grok", alias: "Researcher", label: poison,
-  cwd: "/work", sandbox: "read-only", transcript: "/local", current: poison, recent: [poison], telemetry: { events: [{ at: 1, text: poison }] } };
+  cwd: "/work", sandbox: "read-only", transcript: "/local", current: poison, recent: [poison] };
 
-async function setup($: Engine, on: On, args = "map") {
+async function setup($: Engine, on: On, args = "") {
   const clock = mock.clock(on);
   const s = { rows: [row], members: [member("one")], enabled: true, cwd: "/work", mode: "default", parent: "test-model", server,
     checkStall: undefined as (() => Promise<void>) | undefined, checkFails: false, refusedAgent: false, configIssues: [] as string[],
     stall: undefined as (() => Promise<void>) | undefined, slowSpawn: undefined as (() => Promise<void>) | undefined,
-    missingHost: false, offline: false, refused: false, inPlace: false, tree: "", head: base, nativeReads: 0, checks: 0, proofs: 0, releases: 0,
+    missingHost: false, offline: false, refused: false, manageError: "", inPlace: false, tree: "", head: base, nativeReads: 0, checks: 0, proofs: 0, releases: 0,
     launched: [] as AgentSpawnInput[], profiles: [] as { permissionMode?: string; name: string; tools?: readonly string[] }[],
     stops: [] as (string | undefined)[], mutations: [] as Management[], prompts: [] as unknown[], notices: [] as string[] };
   on("ui.open", () => ({ value: { isPlaced: true } }));
@@ -71,6 +71,7 @@ async function setup($: Engine, on: On, args = "map") {
   on("process.run", () => { s.proofs++; return { value: { exitCode: 0, stdout: intent, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }; });
   on("mcp.call", { tool: "agent_manage" }, (_, e) => {
     s.mutations.push(JSON.parse(String(e.args.payload)));
+    if (s.manageError) return { value: { content: [{ type: "text", text: s.manageError }], isError: true } };
     return { value: { content: [{ type: "text", text: JSON.stringify({ ok: true, session: row.id, instance, revision: instance + ":1" }) }], isError: false } };
   });
   on("mcp.call", { tool: "agent_panel" }, (_, e) => { s.prompts.push(e.args); return { value: { content: [], isError: false } }; });
@@ -78,9 +79,9 @@ async function setup($: Engine, on: On, args = "map") {
   const ui = await $.ui.mount(pane);
   const press = (key: string) => ui.press({ key });
   const plan = async (goal = "Build a fixture") => {
-    if (args !== "suggest") await press("suggest-team");
+    if (args !== "suggest") await $.command.run({ ...command, args: "suggest" });
     await ui.input({ key: "map-goal", text: goal, kind: "change" });
-    await press("manual-team");
+    for (const key of ["template:trial", "remove-role", "remove-role", "remove-role"]) await press(key);
     const roles = goal.startsWith("Review") ? ["Reviewer"] : goal.startsWith("Research") ? ["Analyst", "Researcher"] : ["Researcher", "Reviewer", "Builder"];
     for (const role of roles) { await press("add-role"); await press("add:" + role); }
     if (roles.includes("Builder")) await press("include-role");
@@ -98,26 +99,24 @@ async function setup($: Engine, on: On, args = "map") {
   return { s, clock, ui, press, run, plan, reviewAll };
 }
 
-test("Map keeps host parent edges, clips deep and cyclic edges and never stores free text", () => {
-  const tree = nativeTree([member("a"), member("b", { parentId: "a" }), member("c", { parentId: "d" }), member("d", { parentId: "c" }),
-    member("e", { parentId: "missing" }), member("f", { parentId: "b" }), member("g", { parentId: "f" }), member("h", { parentId: "g" })]);
-  expect(tree.native.map(n => n.branch)).toEqual(["└─", "  └─", "    └─", "      └─", "⋯ ", "⋯ ", "⋯ ", "⋯ "]);
+test("Sessions bounds background tasks and never stores free text", () => {
+  const tree = nativeTree([member("a")]);
   expect(JSON.stringify([tree, mapRow(row)]).includes("fixture123456")).toBe(false);
   for (const bad of [poison, "Authorization: Basic secret", "x-api-key value", "bad\u202e", "bad\n", "sk-1234567890"]) expect(summary(bad)).toBe("[hidden]");
   const many = nativeTree(Array.from({ length: 1000 }, (_, i) => member(String(i), { startTime: 1000 - i })));
   expect(many.more).toBe(980);
-  expect(many.native[0]?.stop?.start).toBe(1);
+  expect(many.native[0]?.key).toBe("native:1:999");
 });
 
 test("Team is passive, checks discovery once and refreshes native agents in the inbox", async ($, on) => {
-  const { s, clock, ui, press, plan } = await setup($, on, "suggest");
+  const { s, clock, ui, plan } = await setup($, on, "suggest");
   await plan("Review this");
   await clock.advance(6000);
   expect(await ui.find({ key: "review-role" })).toBeDefined();
   expect(await ui.find({ key: "seat:1" })).toBeUndefined();
   expect(s.checks).toBe(1);
   expect(s.proofs + s.launched.length + s.profiles.length + s.mutations.length + s.prompts.length).toBe(0);
-  await press("agents");
+  await $.command.run(command);
   const reads = s.nativeReads;
   await clock.advance(6000);
   expect(s.nativeReads > reads).toBe(true);
@@ -189,13 +188,13 @@ test("an inspector uses a read-only tool list and missing receipt cannot replay"
     expect(s.launched[0]?.cwd).toBe("/work");
     expect(await ui.find({ key: "member-start" })).toBeUndefined();
     await $.command.run(command);
-    expect(await ui.find({ key: "member:native:10:one" })).toBeDefined();
+    expect(await ui.find({ key: "inspect:native:10:one" })).toBeDefined();
     s.rows = ["a", "b"].map(instance => ({ ...row, id: instance, instance, status: "needs_input", requestKind: "permission" }));
     await clock.advance(166000);
     await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
-    expect(await ui.find({ key: "map-refresh" })).toBeDefined();
+    expect(await ui.find({ key: "row:a" })).toBeDefined();
     s.missingHost = true;
-    await press("suggest-team");
+    await $.command.run({ ...command, args: "suggest" });
     await press("suggest-team");
     expect(await ui.find({ key: "result-checked" })).toBeUndefined();
     s.missingHost = false;
@@ -225,65 +224,18 @@ for (const stale of [false, true]) test("an ACP reviewer uses the exact server o
   await ui.unmount();
 });
 
-test("a Builder's worktree shows on Map and a changed worktree is not stopped", async ($, on) => {
-  const tree = "/work/.claude/worktrees/shipgang-11111111-1111-4111-8111-111111111111";
-  const { s, ui, press } = await setup($, on);
-  s.members = [member("one", { cwd: tree })];
-  await press("map-refresh");
-  await press("member:native:10:one");
-  await press("map-stop:one");
-  expect(await ui.find({ type: "Text", text: ".claude/worktrees/shipgang-11111111-1111-4111-8111-111111111111" })).toBeDefined();
-  s.members = [member("one", { cwd: tree.replace("shipgang-1", "shipgang-2") })];
-  await press("stop-confirm:native:10:one");
-  expect(s.notices.at(-1)).toContain("Not stopped · member changed");
-  expect(s.stops).toHaveLength(0);
-  await ui.unmount();
-});
-
-test("MCP outage keeps native Stop and rejects stale, foreign or ambiguous identities", async ($, on) => {
-  const { s, ui, clock, press } = await setup($, on);
-  s.offline = true;
-  await clock.advance(2000);
-  await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
-  expect(await ui.find({ key: "map-stop:one" })).toBeDefined();
-  for (const bad of [[member("one", { startTime: 11 })], [member("one", { spawnedBy: "other" })],
-    [member("one"), member("two", { name: "one" })], [member("one"), member("one")]]) {
-    s.members = [member("one")];
-    await press("map-refresh");
-    await press("map-stop:one");
-    s.members = bad;
-    await press("stop-confirm:native:10:one");
-    expect(s.notices.at(-1)).toContain("Not stopped");
-    await press("member-back");
-  }
-  expect(s.stops).toHaveLength(0);
-  s.members = [member("one")];
-  await press("map-refresh");
-  s.refused = true;
-  await press("map-stop:one");
-  await press("stop-confirm:native:10:one");
-  expect(s.notices.at(-1)).toContain("not confirmed");
-  expect(await ui.find({ key: "map-stop:one" })).toBeUndefined();
-  expect(s.stops).toEqual(["one"]);
-  await ui.unmount();
-});
-
-test("a stalled MCP list neither stacks reads nor freezes native state", async ($, on) => {
-  const { s, ui, clock, press } = await setup($, on);
-  let release!: () => void, started!: () => void, calls = 0;
-  const ready = new Promise<void>(r => { started = r; });
-  s.stall = () => new Promise<void>(r => { calls++; release = r; started(); });
-  const pending = press("map-refresh");
-  await ready;
-  try {
-    await clock.advance(1000);
-    await pending;
-    expect(await ui.find({ key: "member:native:10:one" })).toBeDefined();
-    s.members = [member("two")];
-    await clock.advance(4000);
-    expect(await ui.find({ key: "member:native:10:two" })).toBeDefined();
-    expect(calls).toBe(1);
-  } finally { release(); }
+for (const ours of [true, false]) test("only our server's refusal to start an ACP specialist reads Not started · " + ours, async ($, on) => {
+  const { s, ui, press, run, plan } = await setup($, on);
+  s.manageError = ours ? "Not started · cwd is not an existing directory" : "Connection closed";
+  await plan();
+  await press("seat:1");
+  await press("review-role");
+  await run();
+  expect(s.mutations).toHaveLength(1);
+  expect(await ui.find({ type: "Text", text: /Outcome unknown/ }) === undefined).toBe(ours);
+  expect(await ui.find({ type: "Text", text: /Last · codex · Not started/ }) !== undefined).toBe(ours);
+  if (ours) expect(await ui.find({ type: "Text", text: "cwd is not an existing directory" })).toBeDefined();
+  expect(s.prompts).toHaveLength(0);
   await ui.unmount();
 });
 
@@ -309,44 +261,6 @@ test("the review target can be switched to the exact retained Builder checkout",
   await run();
   expect(s.mutations).toEqual([{ op: "create", specialist: true, agent: "codex", cwd: s.tree, alias: expect.stringMatching(/^Reviewer-[a-f0-9]{8}$/), server }]);
   expect(JSON.stringify(s.prompts)).toContain("Inspect exactly this checkout");
-  await ui.unmount();
-});
-
-test("Map budget: 1000 host tasks, 10 sessions and 12 workers under mock transport", async ($, on) => {
-  on("state.get", { key: "teamAlert" }, () => ({ value: { version: 1, value: { shape: "team-alert-1", value: { enabled: true, unread: 0 } } } }));
-  const current = { board: "demo", epoch: 1, revision: 1, cwd: "/work", mode: "owner", latest: 9, unread: 0, workerCount: 12, presence: 1 };
-  const pool = { rows: Array.from({ length: 12 }, (_, i) => ({ instance: instance.slice(0, -2) + String(i).padStart(2, "0"), agent: "grok", state: "idle" })) };
-  const page = { current, pool, tasks: [], events: [], watches: [], dependents: [], impact: [], more: false, next: 1 };
-  let boardReads = 0;
-  on("mcp.call", { tool: "team_view" }, () => {
-    boardReads++;
-    return { value: { content: [{ type: "text", text: JSON.stringify(page) }], isError: false } };
-  });
-  const { s, ui, press } = await setup($, on);
-  s.members = Array.from({ length: 1000 }, (_, i) => member(String(i), { startTime: 1000 - i }));
-  s.rows = Array.from({ length: 10 }, (_, i) => ({ ...row, id: row.id + i, instance: instance + i }));
-  const tree: number[] = [], refresh: number[] = [];
-  for (let i = 0; i < 30; i++) {
-    s.members[999]!.status = i % 2 ? "running" : "waiting";
-    const start = performance.now();
-    const graph = nativeTree(s.members);
-    const next = performance.now();
-    await press("map-refresh");
-    await ui.find({ key: "map-refresh" });
-    refresh.push(performance.now() - next);
-    tree.push(next - start);
-    expect(JSON.stringify(graph).length < 10000).toBe(true);
-  }
-  expect(boardReads).toBe(31);
-  expect(s.nativeReads).toBe(31);
-  expect(s.checks).toBe(0);
-  const stats = (ms: number[]) => {
-    ms.sort((a, b) => a - b);
-    return { p50: ms[14]!, p95: ms[28]!, peak: ms[29]! };
-  };
-  const result = { tree: stats(tree), refresh: stats(refresh) };
-  // Judge the median: on a shared CI runner the slowest samples measure the runner.
-  if (result.tree.p50 > 10 || result.refresh.p50 > 100) throw new Error(JSON.stringify(result));
   await ui.unmount();
 });
 
@@ -390,49 +304,6 @@ test("Builder confines existing and new paths, including resolved links, and ref
   for (const good of ["file", "new", "dir/sub/new"]) expect(await withinTree(root, root + "/" + good, resolve)).toBe(true);
 });
 
-test("two stable attention slots hold position across 3→2→1 and refill only after refresh", async ($, on) => {
-  const { s, ui, clock, press } = await setup($, on);
-  s.rows = ["a", "b", "c"].map(instance => ({ ...row, id: instance, instance, status: "needs_input", requestKind: "permission" }));
-  await clock.advance(2000);
-  expect(await ui.find({ key: "pin:acp:a" })).toBeDefined();
-  expect(await ui.find({ key: "pin:acp:b" })).toBeDefined();
-  expect(await ui.find({ key: "pin:acp:c" })).toBeUndefined();
-  s.rows[0]!.status = "done";
-  await clock.advance(2000);
-  expect(await ui.find({ key: "pin:acp:a" })).toBeUndefined();
-  expect(await ui.find({ key: "pin:acp:b" })).toBeDefined();
-  expect(await ui.find({ key: "pin:acp:c" })).toBeUndefined();
-  s.rows[1]!.status = "done";
-  await clock.advance(2000);
-  expect(await ui.find({ key: "pin:acp:c" })).toBeUndefined();
-  await press("map-refresh");
-  expect(await ui.find({ key: "pin:acp:c" })).toBeDefined();
-  await ui.unmount();
-});
-
-test("native confirmation never returns after a missing snapshot and receipts stay per member", async ($, on) => {
-  const { s, ui, clock, press } = await setup($, on);
-  await press("member:native:10:one");
-  await press("map-stop:one");
-  s.members = [];
-  await clock.advance(2000);
-  s.members = [member("one"), member("two")];
-  await clock.advance(2000);
-  expect(await ui.find({ key: "stop-confirm:native:10:one" })).toBeUndefined();
-  await press("member-back");
-  s.refused = true;
-  for (const id of ["one", "two"]) {
-    await press("member:native:10:" + id);
-    await press("map-stop:" + id);
-    await press("stop-confirm:native:10:" + id);
-    await press("member-back");
-  }
-  await press("member:native:10:one");
-  expect(await ui.find({ key: "map-stop:one" })).toBeUndefined();
-  expect(s.stops).toEqual(["one", "two"]);
-  await ui.unmount();
-});
-
 test("a small or resized pane cannot approve a previous review", async ($, on) => {
   const { ui, press, plan, s } = await setup($, on);
   await plan();
@@ -447,22 +318,11 @@ test("a small or resized pane cannot approve a previous review", async ($, on) =
   await ui.unmount();
 });
 
-test("the same running Builder can still be stopped when it starts waiting", async ($, on) => {
-  const { s, ui, clock, press } = await setup($, on);
-  await press("member:native:10:one");
-  await press("map-stop:one");
-  s.members = [member("one", { status: "waiting" })];
-  await clock.advance(2000);
-  await press("stop-confirm:native:10:one");
-  expect(s.stops).toEqual(["one"]);
-  await ui.unmount();
-});
-
 test("24-column access review keeps the complete permission mode on one line", async ($, on) => {
   const { s, ui, press, plan, reviewAll } = await setup($, on);
   s.mode = "bypassPermissions";
-  await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   await plan();
+  await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   await press("review-role");
   await reviewAll();
   expect(await ui.find({ key: "member-confirm" })).toBeUndefined();
@@ -472,28 +332,6 @@ test("24-column access review keeps the complete permission mode on one line", a
   await press("risk-back");
   expect(await ui.find({ key: "member-confirm" })).toBeUndefined();
   expect(s.launched).toHaveLength(0);
-  await ui.unmount();
-});
-
-test("dock selection survives a shorter task area without turning a reported state into a request", async ($, on) => {
-  const { s, ui, press, clock } = await setup($, on);
-  s.members.push(member("peer", { kind: "in_process_teammate", status: "failed" }));
-  s.rows = [{ ...row, specialist: true, status: "needs_input", requestKind: "question" }];
-  await clock.advance(2000);
-  await ui.redraw({ ...pane.props, bodyColumns: 48, scroll: { offset: 0, bodyRows: 20 } });
-  expect(await ui.find({ key: "pin:native:10:peer" })).toBeUndefined();
-  expect(await ui.find({ key: "pin:acp:" + instance })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /SP/ })).toBeDefined();
-  await press("member:native:10:one");
-  expect(await ui.find({ key: "map-stop:one" })).toBeDefined();
-  await ui.redraw({ ...pane.props, bodyColumns: 48, scroll: { offset: 0, bodyRows: 17 } });
-  expect(await ui.find({ key: "map-stop:one" })).toBeDefined();
-  expect(await ui.find({ key: "map-stop:peer" })).toBeUndefined();
-  s.rows[0]!.status = "done";
-  await clock.advance(2000);
-  expect(await ui.find({ key: "map-alerts" })).toBeUndefined();
-  expect(await ui.find({ key: "pin:acp:" + instance })).toBeUndefined();
-  expect(s.stops).toHaveLength(0);
   await ui.unmount();
 });
 
@@ -663,73 +501,31 @@ test("Suggest: an unknown host mode is not presented as standard access", async 
   await ui.unmount();
 });
 
-test("Planner header keeps Sessions asks separate from Board attention in one clickable row", async ($, on) => {
+test("Sessions header keeps asks separate from Board attention in one clickable row", async ($, on) => {
   on("state.get", { key: "teamAlert" }, () => ({ value: { version: 1, value: {
     shape: "team-alert-1", value: { enabled: false, unread: 0, attention: 1 },
   } } }));
-  const { s, ui, clock, press } = await setup($, on);
+  const { s, ui, clock } = await setup($, on);
   s.rows = [{ ...row, status: "needs_input", requestKind: "permission", origin: "user", owner: "user", revision: instance + ":1",
     pending: { id: intent, kind: "permission", text: "Review fixture", choices: ["reject"] } }];
   await clock.advance(2000);
-  await press("suggest-team");
   for (const bodyColumns of [24, 39, 40, 41, 42, 43, 46, 47, 64]) {
     await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows: 17 } });
     const root = await ui.drawn();
     const header = root.type === "Box" && root.children?.[0];
     if (!header || typeof header === "string" || header.type !== "Box") throw new Error("Missing navigation");
     const { children = [], props = {} } = header;
-    const cells = children.map(n => typeof n === "string" ? n : n.type === "Button" ? n.props.label
-      : n.type === "Text" ? n.children?.join("") : "").join("");
+    const cell = (n: typeof children[number]): string => typeof n === "string" ? n : n.type === "Button" ? String(n.props.label)
+      : n.type === "Text" ? n.children?.join("") ?? "" : n.type === "Box" ? (n.children ?? []).map(cell).join("") : "";
+    const cells = children.map(cell).join("");
     if (bodyColumns >= 39) {
-      expect(cells).toMatch(/Sessions!|1 waiting/);
+      expect(cells).toMatch(/Sessions!|1 ask/);
       expect(cells).toContain("Board!");
       expect(cells).toContain("Settings");
     }
-    expect(await ui.findAll({ key: "board-shortcut" })).toHaveLength(1);
-    expect(await ui.find({ key: "map-goal" })).toBeDefined();
+    expect(await ui.findAll({ key: "team" })).toHaveLength(1);
     expect(cells.length + 2 * Number(props.paddingX ?? 0) + (children.length - 1) * Number(props.gap ?? 0) <= bodyColumns).toBe(true);
   }
-  await ui.unmount();
-});
-
-test("two-digit badges, pins, pagination and selected actions fit the dock together", async ($, on) => {
-  on("state.get", { key: "teamAlert" }, () => ({ value: { version: 1, value: {
-    shape: "team-alert-1", value: { enabled: false, unread: 0, attention: 12 },
-  } } }));
-  const { s, ui, press, clock } = await setup($, on);
-  s.rows = Array.from({ length: 15 }, (_, i) => ({ ...row, id: row.id + i, instance: instance + i,
-    alias: "Researcher".repeat(4), status: "needs_input", requestKind: "permission", owner: "user", origin: "user", revision: instance + ":" + i,
-    pending: { id: "ask-" + i, kind: "permission", text: "Check access", choices: ["reject"] } }));
-  await clock.advance(2000);
-  await press("member:native:10:one");
-  for (const bodyColumns of [46, 48]) for (const bodyRows of [17, 20, 26]) {
-    await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows } });
-    expect(await ui.find({ type: "Text", text: /›\s*Map/ })).toBeDefined();
-    const root = await ui.drawn();
-    const header = root.type === "Box" && root.children?.[0];
-    if (!header || typeof header === "string" || header.type !== "Box") throw new Error("Missing dock navigation");
-    const { children = [], props = {} } = header;
-    // Even an empty string creates a gap on the terminal.
-    const cells = children.map(n => typeof n === "string" ? n : n.type === "Button" ? n.props.label
-      : n.type === "Text" ? n.children?.join("") : "").join("").length;
-    expect(cells + 2 * Number(props.paddingX ?? 0) + (children.length - 1) * Number(props.gap ?? 0) <= bodyColumns).toBe(true);
-    expect(dockRows(root) <= bodyRows).toBe(true);
-    const session = await ui.find({ key: "member:acp:" + instance + "0" });
-    if (!session) throw new Error("Missing ACP row");
-    const reserved = " ! Quarantined  ".length;
-    expect(session.text.length + reserved <= bodyColumns).toBe(true);
-    expect(await ui.find({ key: "map-next" })).toBeDefined();
-    expect(await ui.find({ key: "map-stop:one" })).toBeDefined();
-    expect(await ui.find({ key: "pin:acp:" + instance + "1" })).toBeDefined();
-  }
-  await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
-  await press("map-all");
-  const key = "member:acp:" + instance + "0";
-  const compact = await ui.find({ key });
-  if (!compact) throw new Error("Missing compact ACP row");
-  expect(compact.text.length + " ! Permission".length <= 24).toBe(true);
-  await press(key);
-  expect(await ui.find({ key: "map-open:" + instance + "0" })).toBeDefined();
   await ui.unmount();
 });
 

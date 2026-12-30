@@ -95,36 +95,29 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
   const local = localAction(choice) ? choice : undefined;
   const offer = typeof choice !== "string" && !localAction(choice) ? choice : undefined;
   const allOff = local?.kind === "all-off";
-  const auto = local?.kind === "auto-reply";
   const remember = local?.kind === "local" && local.remember;
   const scope = allOff ? "All Local sessions" : remember ? "This & future sessions" : "This session only";
   const app = typeof choice === "string" ? choice : offer?.app ?? scope;
   const alias = local?.kind === "local" ? local.alias : offer?.alias ?? snapshot.alias;
   const enable = local?.kind === "local";
-  const title = auto ? "Send replies without asking?" : allOff ? "Stop all Local sharing?" : remember ? "Turn on Local automatically?" : enable ? "Share this session?" : local ? "Stop local sharing?" : offer ? "Pair with this session?" : "Revoke access?";
+  const title = allOff ? "Stop all Local sharing?" : remember ? "Turn on Local automatically?" : enable ? "Share this session?" : local ? "Stop local sharing?" : offer ? "Pair with this session?" : "Revoke access?";
   const issue = blocked(snapshot, choice, now);
   const size = width - 4 * inset;
   const layout = [e.props.placement, width, rows, issue].join(":");
   if (view.layout !== layout) { view.layout = layout; view.step = 0; view.since = now; }
   const code = offer && matchCode(offer.code);
   const identity = allOff ? [{ text: scope, highlight: true }] : [
-    ...(enable || auto ? [{ text: "Any app on your OS account can ask.", warn: true }] : []),
+    ...(enable ? [{ text: "Any app on your OS account can ask.", warn: true }] : []),
     { text: (local ? "Access    " : "App       ") + app, highlight: true }, { text: "Alias     @" + alias },
     { text: "Session   " + (local && !enable ? snapshot.sessionId : snapshot.sessionId.slice(0, REF_LENGTH) + " · here") },
     ...(code ? [{ text: "Match     " + code, highlight: true }, { text: "Cancel if codes differ." }] : []),
   ];
-  const policy = issue ? [{ text: issue, warn: true }] : auto ? [
-    { text: "The app marks which ones skip review.", warn: true },
-    { text: "Unmarked questions still ask you." },
-    { text: "Replies can quote project files." },
-    { text: "Secret-like text is still blocked." },
-    { text: "Stays on after reload. Off after /clear." },
-  ] : enable || offer ? [
+  const policy = issue ? [{ text: issue, warn: true }] : enable || offer ? [
     ...(remember ? [{ text: "New & resumed terminal chats share" }, { text: "across projects until you turn it off." }] : []),
     { text: "May start paid turns.", warn: true },
-    { text: "Apps can ask Claude to do project work." },
+    { text: "Apps can ask for project work or files." },
     { text: remember ? "Apps can steer Claude within its rights." : "Your tool permissions still apply." },
-    { text: "You review every reply." },
+    { text: "Replies go straight to the app." },
     ...(remember ? [] : [{ text: enable ? "Ends with this session." : "Re-pair after restart." }]),
   ] : [
     ...(allOff ? [{ text: "Turns off automatic sharing." }, { text: "Stops manual and automatic Local." }, { text: "Paired apps are not affected." }]
@@ -171,10 +164,10 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
       {step > 0 && more && <Button plain key="apps-previous" onPress={() => go(step - 1)}>‹ Prev</Button>}
       {more ? <Button plain key="apps-more" onPress={() => go(step + 1)}>Next ›</Button>
         : issue ? <Button plain key="apps-reload" onPress={() => openApps($, view.token)}>Refresh</Button>
-        : <Button plain key={auto ? "auto-reply-on" : allOff ? "local-stop-all" : remember ? "local-save" : local ? enable ? "local-share" : "local-stop" : offer ? "apps-pair" : "apps-revoke"} onPress={() => {
+        : <Button plain key={allOff ? "local-stop-all" : remember ? "local-save" : local ? enable ? "local-share" : "local-stop" : offer ? "apps-pair" : "apps-revoke"} onPress={() => {
           if (view.layout === layout && view.step === step && view.since === since) return confirm($, view, snapshot, choice);
         }}>
-          {offer || enable || auto ? <Text {...primaryAction}>{auto ? " Turn on " : remember ? " Enable " : enable ? " Share " : " Pair app "}</Text> : <Text color="error" bold>{allOff ? "Stop all" : local ? "Stop here" : " Revoke "}</Text>}
+          {offer || enable ? <Text {...primaryAction}>{remember ? " Enable " : enable ? " Share " : " Pair app "}</Text> : <Text color="error" bold>{allOff ? "Stop all" : local ? "Stop here" : " Revoke "}</Text>}
         </Button>}
       {step > 0 && !more && <Button plain key="apps-previous" onPress={() => go(step - 1)}>‹ Prev</Button>}
     </Box>
@@ -215,20 +208,27 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
     const alias = snapshot.alias || name || localName(snapshot.sessionId);
     const valid = NAME.test(alias);
     const setName = async (value: string) => { await editAlias($, token, value.slice(0, LONG_ROW)); };
-    const here = snapshot.local ? "On" : "Off";
-    const future = auto ? "On" : "Off";
+    const sharing = snapshot.local ? auto ? "Sharing is on here and by default." : "Sharing is on here, off by default."
+      : auto ? "Sharing is off here, on by default." : "Sharing is off here and by default.";
+    const compact = (snapshot.local ? "On" : "Off") + " here · Auto " + (auto ? "on" : "off");
     const audience = async (local: boolean) => { await show($, token, { ...view, audience: local, notice: undefined }); };
-    const stop = <Button key="local-disable-all" plain onPress={() => choose({ kind: "all-off" })}>
-      <Text bold color="error">Stop all Local ›</Text>
-    </Button>;
     const config = snapshot.local || view.audience;
-    const bar = <Box paddingX={inset} justifyContent="space-between">
-      <Button plain key="apps-back" onPress={view.audience ? () => audience(false) : back}>
-        {width < LONG_ROW ? "‹" : view.audience ? "‹ Apps" : "‹ Back"}
-      </Button>
-      <Button plain key="apps-refresh" onPress={() => openApps($, token)}>
-        <Text bold color={snapshot.local ? ink.running : ink.quiet}>{"Here " + here + " · New " + future}</Text>
-      </Button>
+    const full = width >= LONG_ROW && bodyRows > MIN_ROWS + Number(!!auto) + Number(!!status);
+    const packed = !config && auto && bodyRows === MIN_ROWS;
+    const stop = <Button key="local-disable-all" plain onPress={() => choose({ kind: "all-off" })}>
+      <Text bold color="error">{packed ? "Stop Local" : "Stop all Local ›"}</Text>
+    </Button>;
+    const statusButton = <Button plain key="apps-refresh" onPress={() => openApps($, token)}>
+      <Text bold color={snapshot.local ? ink.running : ink.quiet}>{full ? sharing : compact}</Text>
+    </Button>;
+    const bar = <Box paddingX={inset} flexDirection="column">
+      <Box justifyContent="space-between">
+        <Button plain key="apps-back" onPress={view.audience ? () => audience(false) : back}>
+          {full ? view.audience ? "‹ Apps" : "‹ Settings" : "‹"}
+        </Button>
+        {full ? <Text bold>App access</Text> : statusButton}
+      </Box>
+      {full && statusButton}
     </Box>;
     const info = !!status && (roomy || rows > 4) && <Box paddingX={inset}>
       <Text color={notice?.ok ? ink.running : "warning"}>{clipLabel(status, width)}</Text>
@@ -236,12 +236,15 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
     if (!config) return <Box flexDirection="column">
       {bar}{info}
       <Box flexDirection="column" paddingX={inset} marginTop={roomy ? 1 : 0}>
-        {roomy && <Text bold>Who can ask this session?</Text>}
-        <Box key="paired-card" hover={{ backgroundColor: ink.surface }} marginTop={roomy ? 1 : 0}>
+        <Text>{width < LONG_ROW ? "Requests may cost money." : "Requests may start paid turns."}</Text>
+        <Text>{width < LONG_ROW ? "Replies go to the app." : "Replies go straight to the app."}</Text>
+        {auto && full && <Text color="warning">New and resumed chats share by default.</Text>}
+        <Box key="paired-card" justifyContent="space-between" hover={{ backgroundColor: ink.surface }} marginTop={roomy ? 1 : 0}>
           <Button key="apps-paired" plain onPress={() => openApps($, token, true)}><Box flexDirection="column">
-            <Text color={ink.focus} bold>Pair one app ›</Text>
+            <Text color={ink.focus} bold>{packed ? "Pair one app" : "Pair one app ›"}</Text>
             {roomy && <Text dimColor>Review the app and matching code.</Text>}
           </Box></Button>
+          {packed && stop}
         </Box>
         <Box key="local-card" hover={{ backgroundColor: ink.surface }} marginTop={roomy ? 1 : 0}>
           <Button plain key="apps-local" onPress={() => audience(true)}><Box flexDirection="column">
@@ -249,12 +252,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
             {roomy && <Text dimColor>No pairing · choose duration next.</Text>}
           </Box></Button>
         </Box>
-        {roomy && <Box flexDirection="column" marginTop={1}>
-          <Text>Requests may start paid turns.</Text>
-          <Text>You review every reply.</Text>
-          {auto && <Text color="warning">New and resumed chats share by default.</Text>}
-        </Box>}
-        {auto ? stop : !roomy && <Text dimColor>Review before sharing.</Text>}
+        {auto && !packed && stop}
       </Box>
     </Box>;
     return <Box flexDirection="column">
@@ -262,19 +260,14 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
       {rows >= MIN_ROWS + Number(!!status) && <Box paddingX={inset} marginTop={roomy ? 1 : 0}>
         <Text color="warning" bold>{width < LONG_ROW ? "Any app on this account" : "Any app on your OS account can ask."}</Text>
       </Box>}
-      {roomy && <Box paddingX={inset}><Text dimColor>{snapshot.auto ? "Marked questions skip your review." : "You review every reply."}</Text></Box>}
+      {roomy && <Box paddingX={inset}><Text dimColor>Replies go straight to the app.</Text></Box>}
       {snapshot.local ? <Box flexDirection="column" paddingX={inset} marginTop={roomy ? 1 : 0}>
         <Text bold color={ink.focus}>{clipLabel("@" + alias, width)}</Text>
         {roomy && <Box marginTop={1} flexDirection="column"><Text>Use this ID if the name is taken:</Text><Text dimColor>{snapshot.sessionId}</Text></Box>}
       </Box> : <Input key="local-name" label={paneGrid(e).field(valid ? "Name" : "Fix name")} value={name} placeholder={alias} rows={1}
         submitLabel="edit" onInput={setName} onSubmit={setName} />}
       <Box flexDirection="column" paddingX={inset} marginTop={roomy ? 1 : 0}>
-        {snapshot.local ? <Box justifyContent="space-between">
-          <Button key="local-disable" plain onPress={() => choose({ kind: "off" })}><Text bold color="error">Stop here ›</Text></Button>
-          <Button key="auto-reply" plain onPress={() => snapshot.auto ? apply($, view, snapshot, { kind: "auto-reply", on: false }) : choose({ kind: "auto-reply", on: true })}>
-            <Text color={snapshot.auto ? "warning" : ink.focus}>{(width < LONG_ROW ? "Auto " : "Auto reply ") + (snapshot.auto ? "on" : "off") + (snapshot.sent && width >= LONG_ROW ? " · " + snapshot.sent + " sent" : "") + (snapshot.auto ? " ×" : " ›")}</Text>
-          </Button>
-        </Box>
+        {snapshot.local ? <Button key="local-disable" plain onPress={() => choose({ kind: "off" })}><Text bold color="error">Stop here ›</Text></Button>
           : valid ? <Button key="local-review" plain onPress={() => choose({ kind: "local", alias })}><Text color={ink.focus}>This session only ›</Text></Button>
           : <Text color="warning">Use 1–32: A-Z 0-9 . _ -</Text>}
         {auto ? stop : valid && <Button key="local-always" plain onPress={() => choose({ kind: "local", alias, remember: true })}>
@@ -285,7 +278,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
   }
   return <Box flexDirection="column" paddingX={inset}>
     <Box justifyContent="space-between">
-      <Button plain key="apps-back" onPress={view?.offers && !snapshot?.alias ? () => openApps($, token) : back}>{view?.offers && !snapshot?.alias ? "‹ Apps" : "‹ Back"}</Button>
+      <Button plain key="apps-back" onPress={view?.offers && !snapshot?.alias ? () => openApps($, token) : back}>{view?.offers && !snapshot?.alias ? "‹ Apps" : "‹ Settings"}</Button>
       <Text bold color={ink.accent}>{roomy ? view?.offers ? "App pairing" : "Sharing" : "Apps"}</Text>
       {!view?.busy && <Button plain key="apps-refresh" onPress={() => openApps($, token, !!view?.offers)}>Refresh</Button>}
     </Box>
@@ -322,7 +315,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
       </Box>}
       {roomy && <Box flexDirection="column" marginTop={1}>
         <Text dimColor>{items.length ? "Select an app to pair or revoke access." : "Requests appear here for 5 minutes."}</Text>
-        <Text dimColor>Local apps · you review each reply.</Text>
+        <Text dimColor>Replies go straight to the app.</Text>
       </Box>}
     </Box>}
   </Box>;

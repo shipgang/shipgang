@@ -12,6 +12,7 @@ import { MAX_MESSAGE } from "../../shared/limits.ts";
 import { hiddenCharacters } from "../../shared/characters.ts";
 import { lockDirectory, LockBusy } from "../platform/lock.ts";
 import { resolveEndpoint } from "./registry.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const TIMEOUT_MS = 20_000;
 const MAX_OUTPUT = 65_536;
@@ -25,7 +26,6 @@ const HELPER_TIMEOUT_MS = 2_000;
 const MAX_PIPE_BYTES = 120_000;
 const FIFO_SUFFIX = ".fifo";
 const STALE_MS = 2 * TIMEOUT_MS;
-const isError = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
 function privatePipe(info: BigIntStats) {
   return info.isFIFO() && info.uid === BigInt(process.geteuid!()) && info.nlink === 1n
@@ -60,7 +60,7 @@ function removePipe(target: Pipe) {
     const current = lstatSync(target.path, { bigint: true, throwIfNoEntry: false });
     if (current && matches(target, current)) unlinkSync(target.path);
   } catch (error) {
-    if (!isError(error, "ENOENT")) console.error("Check private registry for a leftover FIFO.");
+    if (!isErrno(error, "ENOENT")) console.error("Check private registry for a leftover FIFO.");
   }
 }
 
@@ -100,7 +100,7 @@ async function send(target: Pipe, data: string, signal: AbortSignal) {
         if (!count) throw new Error("Pipe write failed");
         offset += count;
       } catch (error) {
-        if (!isError(error, "ENXIO") && !isError(error, "EAGAIN")) throw error;
+        if (!isErrno(error, "ENXIO", "EAGAIN")) throw error;
         await delay(IO_DELAY_MS, undefined, { signal });
       }
     }
@@ -120,7 +120,7 @@ async function receive(target: Pipe) {
         if (!count && size) return bytes.toString("utf8", 0, size);
         if (count) { size += count; continue; }
       } catch (error) {
-        if (!isError(error, "EAGAIN")) throw error;
+        if (!isErrno(error, "EAGAIN")) throw error;
       }
       await delay(IO_DELAY_MS, undefined, { signal });
     }
@@ -226,7 +226,7 @@ export async function relay(dir: string, cli: string, address: string, body: str
   } catch (error) {
     // A lost receipt after launch can still mean a paid turn. Never replay it.
     if (started) return "unknown";
-    if (target && isError(error, "ENOENT")) console.error("Question not sent: claude was not found on PATH.");
+    if (target && isErrno(error, "ENOENT")) console.error("Question not sent: claude was not found on PATH.");
     return "refused";
   } finally {
     if (target) removePipe(target);

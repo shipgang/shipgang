@@ -1,4 +1,4 @@
-import { redact } from "./redaction.ts";
+import { redact, singleLine } from "./redaction.ts";
 import { incomplete, permissionReview } from "./turns/permission.ts";
 
 const MAX_TEAM_QUESTION = 3000;
@@ -37,6 +37,30 @@ export function teamQuestion(raw: unknown) {
   if (text.length > MAX_TEAM_QUESTION || !visible(text)) return;
   const simple = Object.keys(q).length === 1;
   return { text: simple ? q.question as string : text, reply: (answer: string) => ({ outcome: "accepted", answers: { [q.question]: answer } }) };
+}
+
+export type AskedQuestion = { question: string; multiSelect?: true; options?: { label: string; description?: string }[] };
+
+// The pane draws each question and choice on its own line; anything it cannot show whole falls back to the text.
+export function askedQuestions(raw: unknown, max: number): AskedQuestion[] | undefined {
+  const questions = unwrap(raw)?.questions;
+  if (!Array.isArray(questions) || !questions.length) return;
+  const shown = (value: unknown) => typeof value === "string" && !incomplete(value) ? singleLine(value) || undefined : undefined;
+  const result: AskedQuestion[] = [];
+  for (const q of questions) {
+    const question = shown(q?.question);
+    if (!question || (q.multiSelect !== undefined && typeof q.multiSelect !== "boolean")) return;
+    if (q.options !== undefined && !Array.isArray(q.options)) return;
+    const options: NonNullable<AskedQuestion["options"]> = [];
+    for (const o of q.options ?? []) {
+      const label = shown(o?.label);
+      const description = o?.description === undefined || o.description === "" ? undefined : shown(o.description);
+      if (!label || (o.description !== undefined && o.description !== "" && !description)) return;
+      options.push({ label, ...(description && { description }) });
+    }
+    result.push({ question, ...(q.multiSelect && { multiSelect: true as const }), ...(options.length && { options }) });
+  }
+  return JSON.stringify(result).length <= max ? result : undefined;
 }
 
 const permission: Handler = {

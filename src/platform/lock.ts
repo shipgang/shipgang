@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { isErrno } from "./errno.ts";
 
 const FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 // Darwin sys/fcntl.h; Node accepts numeric open flags but doesn't export O_EXLOCK.
@@ -44,7 +45,7 @@ export async function lockDirectory(dir: string, timeoutMs = LOCK_TIMEOUT_MS) {
   for (let waited = 0; ; waited += LOCK_DELAY_MS) {
     try { return await open(dir, FLAGS | DARWIN_EXLOCK); }
     catch (e) {
-      if (!(e instanceof Error && "code" in e && e.code === "EAGAIN")) throw e;
+      if (!isErrno(e, "EAGAIN")) throw e;
       if (waited >= timeoutMs) throw new LockBusy("Registry busy");
       await delay(LOCK_DELAY_MS);
     }

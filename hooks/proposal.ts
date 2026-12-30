@@ -1,6 +1,6 @@
 import type { EngineInterface, On } from "claude-code";
 import type { Planner, PlanSlot, Specialist, TeamRole, TeamSuggestion } from "../types";
-import { graphSchema, lintGraph } from "../shared/agent-graph";
+import { linksSchema, lintLinks } from "../shared/proposal-links";
 import { readWithDeadline } from "./deadline";
 import { location } from "./peers";
 import { getView } from "./state";
@@ -12,7 +12,7 @@ const MAX_BRIEF = 2000;
 const fields = { role: { type: "string", enum: Object.keys(preferences) }, name: { type: "string" },
   agent: { type: "string", enum: ["claude", "codex", "grok"] }, brief: { type: "string" } };
 const schema = { type: "object", additionalProperties: false, required: ["ticket", "members", "links"], properties: {
-  ticket: { type: "string" }, links: graphSchema.properties.links,
+  ticket: { type: "string" }, links: linksSchema,
   members: { type: "array", items: { type: "object", additionalProperties: false, required: Object.keys(fields), properties: fields } },
 } };
 
@@ -28,8 +28,8 @@ function parseProposal(members: unknown, links: unknown): TeamSuggestion | strin
     slots.push({ ...slot(role, name.trim(), brief), agent });
   }
   const nodes = [{ id: "main", role: "Main", state: "local" }, ...slots.map((s, i) => ({ id: "n" + (i + 1), role: s.role, state: "planned" }))];
-  const checked = lintGraph(nodes, { version: 1, nodes, links });
-  return checked.graph ? { slots, graph: checked.graph } : checked.error;
+  const checked = lintLinks(nodes.map(n => n.id), links);
+  return checked.links ? { slots, graph: { version: 1, nodes, links: checked.links } } : checked.error;
 }
 
 export function proposalHooks(on: On) {

@@ -73,7 +73,9 @@ async function setup($: Engine, on: On) {
 
 test("Files never traps the leave confirmation behind the claim list", async ($, on) => {
   const { ui, click, text, find } = await setup($, on);
-  await click("tab:claims");
+  await click("task:4");
+  await click("task-claims");
+  await click("claims-all");
   await click("leave");
   expect(await text(/Close all Team workers/)).toBeDefined();
   await click("discard");
@@ -127,7 +129,9 @@ test("task and lookup filters query Claims by id; only my exact version can rene
 
 test("revocation needs confirmation with a reason; a changed reservation invalidates that decision", async ($, on) => {
   const { ui, click, find, type, actions, other, text } = await setup($, on);
-  await click("tab:claims");
+  await click("task:4");
+  await click("task-claims");
+  await click("claims-all");
   await click("revoke:5");
   for (const reason of [" ", "a\nb", "x".repeat(513)]) {
     await type("reason", reason);
@@ -153,7 +157,9 @@ test("readers can inspect claims but cannot reserve, renew, release or revoke", 
   const { ui, click, find, current, text, actions } = await setup($, on);
   current.mode = "reader";
   await click("refresh");
-  await click("tab:claims");
+  await click("task:4");
+  await click("task-claims");
+  await click("claims-all");
   expect(await text(/Stale · still reserved/)).toBeDefined();
   for (const key of ["renew:2", "release:2", "revoke:5"]) expect(await find(key)).toBeUndefined();
   await click("claim-task:2");
@@ -195,7 +201,8 @@ test("worker mail needs an active MCP binding and a deliberate click, not input 
 test("Inbox keeps bodies private, separates local read from worker delivery and replies by exact sequence", async ($, on) => {
   const { ui, active, click, text, type, find, actions, sent } = await setup($, on);
   active();
-  await click("tab:feed");
+  await click("task:4");
+  await click("timeline");
   expect(await text(/private text|Private outgoing/)).toBeUndefined();
   expect(await find("worker-reply:9")).toBeUndefined();
   await click("tab:inbox");
@@ -261,7 +268,9 @@ test("a global edit requires review but keeps the exact worker and message draft
 test("a claim turns stale without a journal tick and Release remains available", async ($, on) => {
   const { ui, click, mine, clock, find } = await setup($, on);
   mine.expires = 800;
-  await click("tab:claims");
+  await click("task:4");
+  await click("task-claims");
+  await click("claims-all");
   expect(await find("renew:2")).toBeDefined();
   await clock.advance(801);
   expect(await find("renew:2")).toBeUndefined();

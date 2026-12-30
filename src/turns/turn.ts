@@ -1,7 +1,7 @@
 import { RequestError, type PromptResponse } from "@agentclientprotocol/sdk";
 import type { TeamResult } from "../../types/index.d.ts";
 import { errText, type Link } from "../acp/link.ts";
-import { display, redact, RedactedStream, singleLine, teamText, type Origin, type Transcript, type TurnOrigin } from "../transcript.ts";
+import { display, lines, redact, RedactedStream, singleLine, teamText, type Origin, type Transcript, type TurnOrigin } from "../transcript.ts";
 
 const MAX_TEXT = 30_000;
 const MAX_ACTIVITY = 60;
@@ -35,6 +35,7 @@ export class Turn {
   private text = "";
   private omitted = 0;
   private activity: string[] = [];
+  private earlier = 0;
   private preview = "";
   private readonly lostBefore: number;
 
@@ -152,25 +153,31 @@ export class Turn {
   }
 
   get response() {
-    const clean = singleLine(this.preview + (this.preview.length < PREVIEW_BUFFER ? this.stream.preview : ""));
+    const clean = lines(this.preview + (this.preview.length < PREVIEW_BUFFER ? this.stream.preview : ""));
     const clipped = clean.length > MAX_RESPONSE || this.preview.length === PREVIEW_BUFFER;
     return clipped ? clean.slice(0, MAX_RESPONSE - 1) + "…" : clean;
   }
 
   record(line: string) {
-    if (!this.done && this.origin === "claude") this.activity.push(singleLine(line));
+    if (this.done || this.origin !== "claude") return;
+    this.activity.push(singleLine(line));
+    if (this.activity.length > MAX_ACTIVITY) {
+      this.activity.shift();
+      this.earlier++;
+    }
   }
 
   drain() {
     if (this.origin === "team") return { text: "", activity: [], stopReason: undefined, error: undefined, usage: undefined };
-    const { text, activity, omitted } = this;
+    const { text, activity, omitted, earlier } = this;
     this.omitted = 0;
+    this.earlier = 0;
     this.text = "";
     this.activity = [];
     if (this.done) this.drained = true;
     return {
       text: omitted ? `[… ${omitted} earlier chars omitted; see the transcript]\n` + text : text,
-      activity: activity.length > MAX_ACTIVITY ? [`… ${activity.length - MAX_ACTIVITY} earlier`, ...activity.slice(-MAX_ACTIVITY)] : activity,
+      activity: earlier ? [`… ${earlier} earlier`, ...activity] : activity,
       stopReason: this.stopReason,
       error: this.done && this.origin === "claude" ? this.error : undefined,
       usage: this.done && this.origin === "claude" ? this.usage : undefined,

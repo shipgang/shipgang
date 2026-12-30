@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { UUID } from "../../shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
 import { lockDirectory } from "../platform/lock.ts";
+import { isErrno } from "../platform/errno.ts";
 
 // The host store holds consent. This generation can only invalidate it, including in other processes.
 const FILE = "local.epoch";
@@ -28,8 +29,8 @@ export async function currentEpoch(dir: string, expected: unknown) {
 }
 
 function existingEpoch(dir: string) {
-  return read(dir).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error;
+  return read(dir).catch((error: unknown) => {
+    if (!isErrno(error, "ENOENT")) throw error;
   });
 }
 

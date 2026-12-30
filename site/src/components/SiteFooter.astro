@@ -14,7 +14,8 @@ const { top = "#_top" } = Astro.props;
   <nav aria-label="Footer">
     {isPublic(release) && (
       <>
-        <a href={release.repository}>Source</a>
+        <a href={release.repository}>GitHub</a>
+        <a href={release.repository + "/issues"}>Report an issue</a>
         <a href={`https://spdx.org/licenses/${release.licence}.html`}>{release.licence}</a>
       </>
     )}

@@ -36,7 +36,7 @@ export function review($: EngineInterface, e: Pane, offer: MemberOffer, p: Plann
   const gap = scroll.bodyRows >= TALL_REVIEW ? inset : 0;
   const rows = scroll.bodyRows - (placement === "dock" && scroll.bodyRows > MIN_ROWS ? 2 : 1);
   const layout = reviewLayout();
-  if (!layout) return <Text>Map needs 24 × 5</Text>;
+  if (!layout) return <Text>Plan roles needs 24 × 5</Text>;
   const position = (p.slots ?? []).findIndex(s => s.id === offer.slot);
   if (position < 0) return <Box paddingX={inset} justifyContent="space-between">
     <Text color="warning">Role removed</Text><Button plain key="offer-back" onPress={() => revise($, { offer: undefined })}>‹ Plan</Button>

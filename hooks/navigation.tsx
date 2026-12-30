@@ -7,10 +7,8 @@ import { openSettings } from "./auto-settings";
 import { getManager } from "./controls";
 import { showDiagnostics } from "./diagnostics";
 import { startForm } from "./launch";
-import { mapChange } from "./map-state";
 import { location, navigate } from "./peers";
 import { searchPeers } from "./peer-pane";
-import { revise } from "./planner";
 import { selectedId } from "./state";
 import { boardPage } from "./team-goal";
 import { editable } from "./access";
@@ -23,10 +21,8 @@ const MIN_HEADER = 24;
 
 export async function switchPage($: EngineInterface, page: Page, terminal = false) {
   if (page === "team") return boardPage($);
-  await mapChange($, { menu: false, detail: false, list: false });
   await navigate($, { page, peer: "", filter: "" });
   if (page === "peers") return searchPeers($, terminal);
-  if (page === "map") await revise($, { open: false, offer: undefined });
   if (page !== "settings") await refresh($);
 }
 
@@ -44,7 +40,7 @@ async function defaults($: EngineInterface) {
     return;
   }
   await showDiagnostics($, false);
-  await navigate($, { page: "agents", peer: "" });
+  await navigate($, { page: "agents", peer: "", fromSettings: true });
   await startForm($, snapshot.manager, entry, true);
 }
 
@@ -59,7 +55,7 @@ export function preferences($: EngineInterface, e: Pane, terminal: boolean) {
       {roomy && <Text dimColor>{help}</Text>}
     </Box>;
   const connection = async (apps: boolean) => {
-    await navigate($, { page: "peers", peer: "", filter: "" });
+    await navigate($, { page: "peers", peer: "", filter: "", fromSettings: true });
     if (apps) await openApps($);
     else await openSettings($);
   };
@@ -69,64 +65,52 @@ export function preferences($: EngineInterface, e: Pane, terminal: boolean) {
     {option("settings-defaults", "Launch defaults", "Choose access for new agents.", () => defaults($))}
     {option("settings-health", "Diagnostics", "Check ShipGang or installed CLIs.", async () => {
       await showDiagnostics($, true);
-      await switchPage($, "agents");
+      await navigate($, { page: "agents", peer: "", fromSettings: true });
+      await refresh($);
     })}
     {!terminal && <Text dimColor>Use the terminal for connection settings.</Text>}
   </Box>;
 }
 
-type Tab = { key: string; text: string; active?: boolean; open?: () => Promise<void>; alert?: boolean };
+type Tab = { key: string; text: string; active?: boolean; open?: () => Promise<void>; alert?: boolean; attach?: boolean };
 
 export function navigation($: EngineInterface, e: Pane, nav: Navigation, alerts: Alerts, waiting: number,
-  terminal: boolean, askList?: () => Promise<void>) {
+  terminal: boolean) {
   const { Box, Button, Text } = $.ui.resolve(e);
-  const { page, board } = nav;
+  const { page } = nav;
   const { bodyColumns, placement, scroll } = e.props;
-  const padding = paneGrid(e).inset;
-  const width = bodyColumns - padding * 2;
-  const plan = page === "team" && !board;
-  const terminals = page === "peers";
-  const secondary = terminals || page === "agents" && !askList;
+  const width = bodyColumns;
   const alert = !!alerts.attention || !!alerts.reviews;
   const tab = (key: Page, label: string, active: boolean): Tab => ({ key, text: (active ? "› " : "") + label, active,
     open: active ? undefined : () => switchPage($, key, terminal) });
   const sessions = tab("agents", "Sessions", page === "agents");
-  const team = tab("team", "Board", page === "team" && !plan);
-  if (plan) team.key = "board-shortcut";
+  const team = tab("team", "Board", page === "team");
   const settings = tab("settings", "Settings", page === "settings");
   team.alert = alert;
   const tabs: Tab[] = [sessions];
-  if (waiting) tabs.push({ key: "session-asks", text: waiting + (askList ? waiting === 1 ? " ask" : " asks" : " waiting"),
-    alert: true, open: askList });
+  if (waiting) tabs.push({ key: "session-asks", text: " · " + waiting + (waiting === 1 ? " ask" : " asks"), alert: true, attach: true });
   tabs.push(team, settings);
-  if (secondary) {
-    const peers = tab("peers", "Terminals", terminals);
-    if (terminals && (nav.settings || nav.setupCli || nav.apps || nav.inspect || nav.peer || nav.live)) {
-      peers.open = () => switchPage($, "peers", terminal);
-    }
-    tabs.push(peers);
-  }
-  if (page === "map") tabs.push({ key: "map", text: "›Map", active: true });
-  if (plan) tabs.push({ key: "map", text: "Map", open: () => switchPage($, "map") });
   if (alerts.reviews) team.text += " " + alerts.reviews + (alerts.reviews === 1 ? " review" : " reviews");
   if (alerts.attention) team.text += "!";
+  const gaps = () => tabs.filter(t => !t.attach).length - 1;
   const length = () => tabs.reduce((n, t) => n + t.text.length, 0);
-  const crowded = () => length() + tabs.length - 1 > width;
+  const crowded = () => length() + gaps() > width;
   if (crowded() && alert) team.text = (team.active ? "› " : "") + "Board!";
   if (crowded() && waiting) {
     tabs.splice(1, 1);
-    sessions.text += "!";
+    sessions.text += " " + waiting;
     sessions.alert = true;
-    if (askList) sessions.open = askList;
   }
-  if (crowded()) for (const t of tabs) t.text = t.text.replace("› ", "›").replace("Terminals", "CLI");
+  if (crowded()) for (const t of tabs) t.text = t.text.replace("› ", "›");
   if (crowded()) settings.text = settings.active ? "›Setup" : "Setup";
   if (crowded()) sessions.text = sessions.text.replace("Sessions", "Home");
   if (crowded() && width < MIN_HEADER) tabs.splice(1);
-  const gap = length() + (tabs.length - 1) * 2 <= width ? 2 : 1;
-  return <Box paddingX={padding} gap={gap} marginBottom={placement === "dock" && scroll.bodyRows > INLINE_ROWS ? 1 : 0}>
-    {tabs.map(t => t.open ? <Button plain key={t.key} onPress={t.open}>
-      <Text bold={t.active || t.alert} color={t.alert ? "warning" : t.active ? ink.accent : ink.focus}>{t.text}</Text>
-    </Button> : <Text key={t.key} bold color={t.alert ? "warning" : ink.accent}>{t.text}</Text>)}
+  const gap = length() + gaps() * 2 <= width ? 2 : 1;
+  const draw = (t: Tab) => t.open ? <Button plain key={t.key} onPress={t.open}>
+    <Text bold={t.active || t.alert} color={t.alert ? "warning" : t.active ? ink.accent : ink.focus}>{t.text}</Text>
+  </Button> : <Text key={t.key} bold color={t.alert ? "warning" : ink.accent}>{t.text}</Text>;
+  const units = tabs.reduce<Tab[][]>((all, t) => (t.attach && all.length ? all.at(-1)!.push(t) : all.push([t]), all), []);
+  return <Box gap={gap} marginBottom={placement === "dock" && scroll.bodyRows > INLINE_ROWS ? 1 : 0}>
+    {units.map(unit => unit.length === 1 ? draw(unit[0]!) : <Box>{unit.map(draw)}</Box>)}
   </Box>;
 }

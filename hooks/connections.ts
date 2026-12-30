@@ -1,7 +1,7 @@
 import type { EngineInterface } from "claude-code";
 import type { RunningPeer } from "../types";
 import { UUID } from "../shared/channel";
-import { canAsk, listenerPending } from "./live-chat";
+import { canAsk } from "./live-chat";
 import { conversationKey, location, members, navigate, peerPending, peerRevision, runningKey } from "./peers";
 import { clearDraft } from "./outbox";
 import { getDraft } from "./state";
@@ -27,10 +27,8 @@ export type Link = {
 const unresolved = new Set<string>();
 export const needsCheck = (row: RunningPeer) => unresolved.has(conversationKey(row));
 const unjoined = (link: Link) => !link.connected && !link.refused && (!link.manual || link.copied);
-export function pairingBlocked() {
-  return peerPending() || listenerPending() || !!unresolved.size || Array.from(links.values()).some(link =>
-    unjoined(link) || link.unknown || link.busy || (link.closed && link.pending));
-}
+// An unknown request blocks only its own peer (needsCheck, links.has): a new invitation cannot repeat it.
+export const pairingBlocked = () => peerPending();
 export function connection(key: string) { return links.get(key); }
 export function connectedRows() { return Array.from(links.values(), link => link.row); }
 function helper($: EngineInterface) { return $.plugin.root + "/skills/live-chat/scripts/live.mjs"; }
@@ -45,7 +43,8 @@ async function control($: EngineInterface, link: Link, data: object) {
 }
 export async function disconnect($: EngineInterface, link: Link) {
   if (!current(link)) return;
-  if (link.unknown || link.pending || link.busy || unjoined(link)) {
+  // An expired copied invitation can no longer join, so dismissing it leaves nothing to check.
+  if (link.unknown || link.pending || link.busy || (unjoined(link) && !(link.closed && link.manual))) {
     unresolved.add(conversationKey(link.row));
   }
   links.delete(link.key);

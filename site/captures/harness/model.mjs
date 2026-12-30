@@ -1,8 +1,10 @@
 // Stand-in for the model API on 127.0.0.1, so captures need no account and spend nothing.
 // It plays one scripted conversation: start four sessions, brief them, summarise.
 import { createServer } from "node:http";
+import * as story from "./story.mjs";
 
 const port = Number(process.argv[2] ?? 8790);
+const inStory = process.argv[3] === "story";
 const cwd = process.env.CAPTURE_CWD ?? "/work/checkout";
 const PREFIX = "mcp__plugin_shipgang_shipgang__";
 const crew = [
@@ -24,15 +26,39 @@ const REPLY = [
 let ids = 0;
 const id = prefix => `${prefix}_demo${String(++ids).padStart(6, "0")}`;
 
-function blocksFor(body) {
+async function blocksFor(body) {
   const tools = (body.tools ?? []).map(t => t.name);
   const main = tools.includes("ToolSearch") || tools.includes(PREFIX + "agent_new");
-  if (!main) return [{ type: "text", text: "Checkout fixes" }];
+  if (!main) return [{ type: "text", text: inStory ? story.TOPIC : "Checkout fixes" }];
   const blocks = body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
   const names = new Map(blocks.filter(b => b.type === "tool_use").map(b => [b.id, b.name]));
   const resultText = r => (Array.isArray(r.content) ? r.content.map(c => c.text ?? "").join("") : String(r.content ?? ""));
   const results = name => blocks.filter(b => b.type === "tool_result" && names.get(b.tool_use_id) === name).map(resultText);
   const started = results(PREFIX + "agent_new").map(t => /^session: (\S+)/m.exec(t)?.[1]).filter(Boolean);
+  const call = (name, input) => ({ type: "tool_use", id: id("toolu"), name: PREFIX + name, input });
+  if (inStory) {
+    if (![...names.values()].includes("ToolSearch") && !tools.includes(PREFIX + "agent_new")) {
+      return [{ type: "text", text: story.INTRO }, { type: "tool_use", id: id("toolu"), name: "ToolSearch", input: { query: `select:${PREFIX}agent_new,${PREFIX}agent_send,${PREFIX}agent_wait`, max_results: 5 } }];
+    }
+    // One agent at a time: open its session, hand it its job, then the next.
+    const sent = results(PREFIX + "agent_send").length;
+    if (sent < started.length) {
+      const c = story.crew[sent];
+      await story.gate("send-" + c.agent);
+      return [call("agent_send", { session: started[sent], text: c.brief, label: c.label, wait_ms: 500 })];
+    }
+    if (started.length < story.crew.length) {
+      const c = story.crew[started.length];
+      await story.gate("new-" + c.agent);
+      return [call("agent_new", { agent: c.agent, cwd: story.PROJECT })];
+    }
+    const ended = new Set([...results(PREFIX + "agent_send"), ...results(PREFIX + "agent_wait")]
+      .filter(t => t.startsWith("status: done")).map(t => / session: (\S+)/.exec(t)?.[1]));
+    const left = started.filter(s => !ended.has(s));
+    if (left.length) return left.map(session => call("agent_wait", { session, wait_ms: 600000 }));
+    await story.gate("summary");
+    return [{ type: "text", text: story.SUMMARY }];
+  }
   if (![...names.values()].includes("ToolSearch") && !tools.includes(PREFIX + "agent_new")) {
     return [
       { type: "text", text: "I'll start one session per fix in /work/checkout." },
@@ -76,7 +102,7 @@ createServer(async (req, res) => {
   if (req.method === "POST" && path.endsWith("/v1/messages")) {
     const body = JSON.parse(raw);
     if (process.env.CAPTURE_LOG) (await import("node:fs")).appendFileSync(process.env.CAPTURE_LOG, JSON.stringify({ model: body.model, tools: (body.tools ?? []).map(t => t.name), last: JSON.stringify(body.messages.at(-1)).slice(0, 400), system: JSON.stringify(body.system ?? "").slice(0, 200) }) + "\n");
-    const blocks = blocksFor(body);
+    const blocks = await blocksFor(body);
     if (body.stream) return sse(res, body, blocks);
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ id: id("msg"), type: "message", role: "assistant", model: body.model, content: blocks, stop_reason: blocks.some(b => b.type === "tool_use") ? "tool_use" : "end_turn", usage: { input_tokens: 1200, output_tokens: 80 } }));

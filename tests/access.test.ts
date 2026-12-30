@@ -52,7 +52,7 @@ async function setup($: Engine, on: On, afterCreate?: () => void) {
 test("Task stays full width across the grid threshold, including Advanced fields", async ($, on) => {
   const { ui, sent, click } = await setup($, on);
   await click("new");
-  await ui.input({ key: "new-prompt", text: "x".repeat(180) });
+  await ui.input({ key: "new-prompt", kind: "change", text: "x".repeat(180) });
   for (const [bodyColumns, bodyRows, label] of [[45, 17, undefined], [46, 16, undefined], [46, 17, " Task"], [66, 25, " Task"]] as const) {
     await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows } });
     expect((await ui.find({ key: "new-prompt" }))?.props.label).toBe(label);
@@ -73,24 +73,23 @@ test("Tall New agent stacks CLI profiles and delivery help without changing a dr
   await clock.advance(2000);
   await click("new");
   const task = "Review checkout";
-  await ui.input({ key: "new-prompt", text: task });
+  await ui.input({ key: "new-prompt", kind: "change", text: task });
   for (const [bodyColumns, bodyRows, lines] of [[46, 33, 3], [46, 34, 4], [48, 36, 6], [66, 38, 6], [82, 48, 9], [48, 19, 2], [81, 39, 7]] as const) {
     await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows } });
     const field = await ui.find({ key: "new-prompt" });
     expect(field?.props.value).toBe(task);
     expect(field?.props.rows).toBe(lines);
     expect(!!await ui.find({ type: "Text", text: "Launch profile" })).toBe(lines > 3);
-    expect(!!await ui.find({ type: "Text", text: /Only your task/ })).toBe(lines > 3);
+    expect(!!await ui.find({ type: "Text", text: /Only your task/ })).toBe(true);
     expect(await ui.find({ key: "review-launch" })).toBeDefined();
     const tree = await ui.drawn();
     expect(fieldInsets(tree)).toEqual([0]);
     expect(dockRows(tree)).toBeLessThanOrEqual(bodyRows);
   }
-  await click("toggle-cli");
+  await click("pick-agent");
   expect(await ui.find({ key: "vendor:agy" })).toBeUndefined();
   await click("pick-agent");
   await click("vendor:agy");
-  await click("route:direct");
   await click("advanced");
   expect(await ui.find({ key: "review-launch" })).toBeUndefined();
   expect(fieldInsets(await ui.drawn())).toEqual([0, 0]);
@@ -104,7 +103,7 @@ test("Tall New agent stacks CLI profiles and delivery help without changing a dr
   expect((await ui.find({ key: "new-alias" }))?.props.value).toBe("Review");
   await click("advanced");
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe(task);
-  expect((await ui.find({ key: "review-launch" }))?.text).toContain("send to agy");
+  expect((await ui.find({ key: "review-launch" }))?.text).toContain("Review before sending ›");
   await click("review-launch");
   expect(await ui.find({ type: "Text", text: /To · agy.*Review/ })).toBeDefined();
   expect(await ui.find({ key: "ack-access" })).toBeDefined();
@@ -118,7 +117,7 @@ async function readReview(ui: Awaited<ReturnType<typeof setup>>["ui"]) {
   while (await ui.find({ key: "launch-next" })) {
     expect(pages.length).toBeLessThan(30);
     expect(await ui.find({ key: "start:via" })).toBeUndefined();
-    expect(await ui.find({ key: "start" })).toBeUndefined();
+    expect(await ui.find({ key: "start:model" })).toBeUndefined();
     const page = await ui.find({ key: "launch-page" });
     expect(page?.props.height).toBe(2);
     pages.push(page!.text);
@@ -132,8 +131,7 @@ test("inline launch keeps the full task, access and cost before the one paid act
   const { ui, sent, messages, click } = await setup($, on);
   await ui.redraw({ ...inline, bodyColumns: 82, scroll: { offset: 0, bodyRows: 6 } });
   await click("new");
-  await ui.input({ key: "new-prompt", text: "Review the tests. ".repeat(12) + "No edits." });
-  await click("route:direct");
+  await ui.input({ key: "new-prompt", kind: "change", text: "Review the tests. ".repeat(12) + "No edits." });
   await click("review-launch");
   expect((await ui.find({ key: "launch-page" }))?.text).toContain("Task excerpt");
   await click("show-task");
@@ -160,12 +158,12 @@ test("inline launch keeps the full task, access and cost before the one paid act
 
 test("Launch defaults · save requires review, no launch, next form inherits, override stays local", async ($, on) => {
   const { ui, sent, click } = await setup($, on);
-  await click("agent-tools");
-  await click("defaults");
+  await click("settings");
+  await click("settings-defaults");
   expect(await ui.find({ type: "Text", text: /Saved · workspace · auto/ })).toBeDefined();
   await ui.redraw(inline);
   expect(await ui.find({ key: "vendor:custom" })).toBeUndefined();
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await click("permission:grok:always-approve");
   await click("sandbox:grok:off");
   expect(await ui.find({ type: "Text", text: /No sandbox · can write outside/ })).toBeDefined();
@@ -178,24 +176,24 @@ test("Launch defaults · save requires review, no launch, next form inherits, ov
   expect(sent).toEqual([{ op: "defaults", server, agent: "grok", permission: "always-approve", sandbox: "workspace" }]);
   expect(await ui.find({ type: "Text", text: /Default saved/ })).toBeDefined();
   await click("back");
+  await click("agents");
   await click("new");
   await click("advanced");
   expect(await ui.find({ type: "Text", text: /● always-approve/ })).toBeDefined();
   await click("permission:grok:auto");
   await click("sandbox:grok:strict");
-  await click("review-idle");
+  await click("choose-model");
   expect(await readReview(ui)).toContain("strict");
   expect(await ui.find({ type: "Text", text: /No task sent/ })).toBeDefined();
-  await click("start");
+  await click("start:model");
   expect(sent[1]).toEqual({ op: "create", server: next, agent: "grok", permission: "auto", sandbox: "strict", cwd: "/project", alias: "" });
   await ui.unmount();
 });
 
 test("access defaults · change vendor clears permission, stale review cannot save, prompt survives", async ($, on) => {
   const { ui, manager, sent, clock, click } = await setup($, on);
-  await click("agent-tools");
-  await click("quick:grok");
-  await ui.input({ key: "new-prompt", text: "draft stays", kind: "change" });
+  await click("new");
+  await ui.input({ key: "new-prompt", kind: "change", text: "draft stays" });
   await click("advanced");
   await click("permission:grok:always-approve");
   await click("edit-default");
@@ -215,24 +213,23 @@ test("access defaults · change vendor clears permission, stale review cannot sa
 
 test("new Grok · elevated launch is explicit and a sandbox change cancels its review", async ($, on) => {
   const { ui, sent, click } = await setup($, on);
-  await click("agent-tools");
-  await click("quick:grok");
+  await click("new");
   await click("advanced");
   await click("permission:grok:always-approve");
-  expect(await ui.find({ key: "start" })).toBeUndefined();
-  await click("review-idle");
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
+  await click("choose-model");
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await click("ack-access");
-  expect(await ui.find({ key: "start" })).toBeDefined();
+  expect(await ui.find({ key: "start:model" })).toBeDefined();
   await click("edit-launch");
   await click("sandbox:grok:off");
-  expect(await ui.find({ key: "start" })).toBeUndefined();
-  await click("review-idle");
-  expect(await ui.find({ key: "start" })).toBeUndefined();
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
+  await click("choose-model");
+  expect(await ui.find({ key: "start:model" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /outside the project/ })).toBeDefined();
   await click("ack-access");
   expect(sent).toHaveLength(0);
-  await click("start");
+  await click("start:model");
   expect(sent).toEqual([{ op: "create", agent: "grok", alias: "", cwd: "/project", server, permission: "always-approve", sandbox: "off" }]);
   await ui.unmount();
 });
@@ -246,11 +243,12 @@ for (const writable of [true, false]) test("Choose model first · live writable 
   expect((await ui.find({ key: "new-prompt" }))?.props.autoFocus).toBe(true);
   expect(await ui.find({ key: "vendor:agy" })).toBeDefined();
   expect(await ui.find({ key: "new-alias" })).toBeUndefined();
-  expect((await ui.find({ key: "choose-model" }))?.text).toContain("CLI default");
+  await click("advanced");
+  expect((await ui.find({ key: "choose-model" }))?.text).toContain("Open to choose");
   expect(await ui.find({ type: "Text", text: /Model B/ })).toBeUndefined();
-  await ui.input({ key: "new-prompt", text: task });
+  await ui.input({ key: "new-prompt", kind: "change", text: task });
   await click("choose-model");
-  expect(await ui.find({ type: "Text", text: /Start idle.*Manage/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /Open grok without sending/ })).toBeDefined();
   expect(await ui.find({ key: "start:via" })).toBeUndefined();
   expect(sent).toHaveLength(0);
   sessions.push({ id: "fixture", instance: next, revision: next + ":1", agent: "grok", status: "done", canSend: true,
@@ -279,25 +277,25 @@ test("24×5 · changing CLI or a stale offer never carries approval into another
   await click("new");
   expect((await ui.find({ key: "toggle-cli" }))?.text).toContain("grok");
   expect(await ui.find({ key: "vendor:agy" })).toBeDefined();
-  await ui.input({ key: "new-prompt", text: "Hello" });
+  await ui.input({ key: "new-prompt", kind: "change", text: "Hello" });
   await click("toggle-cli");
   await click("vendor:agy");
-  await click("review-launch");
+  await ui.input({ key: "new-prompt", kind: "submit", text: "Hello" });
   const reviewed = await readReview(ui);
   expect(reviewed).toContain("Hello");
   expect(reviewed).toContain("/project");
   expect(reviewed).toContain("Elevated access");
   expect(await ui.find({ type: "Text", text: /May cost money/ })).toBeDefined();
-  expect(await ui.find({ key: "start:via" })).toBeUndefined();
+  expect(await ui.find({ key: "start:direct" })).toBeUndefined();
   await click("ack-access");
-  expect(await ui.find({ key: "start:via" })).toBeDefined();
+  expect(await ui.find({ key: "start:direct" })).toBeDefined();
   manager.server = next;
   await clock.advance(2200);
-  expect(await ui.find({ key: "start:via" })).toBeUndefined();
+  expect(await ui.find({ key: "start:direct" })).toBeUndefined();
   await click("review-form");
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Hello");
   await click("review-launch");
-  expect(await ui.find({ key: "start:via" })).toBeUndefined();
+  expect(await ui.find({ key: "start:direct" })).toBeUndefined();
   expect(sent).toHaveLength(0);
   await ui.unmount();
 });
@@ -307,40 +305,19 @@ for (const props of [inline, { ...pane.props, bodyColumns: 66, scroll: { offset:
     const { ui, sent, messages, click } = await setup($, on);
     await ui.redraw(props);
     await click("new");
-    await ui.input({ key: "new-prompt", text: "Draft survives", kind: "change" });
-    await click("resize");
-    await ui.redraw(props);
+    await ui.input({ key: "new-prompt", kind: "change", text: "Draft survives" });
+    await ui.redraw({ ...props, bodyColumns: props.bodyColumns + 1 });
     expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Draft survives");
-    await click("toggle-cli");
-    await click("route:draft");
+    await click(props.placement === "inline" ? "toggle-cli" : "pick-agent");
     await click("advanced");
     await click("clear-project");
-    expect(await ui.find({ key: "edit-draft" })).toBeDefined();
-    expect(await ui.find({ key: "review-idle" })).toBeUndefined();
-    await click("route:direct");
+    expect(await ui.find({ key: "choose-model" })).toBeUndefined();
     expect(await ui.find({ key: "review-launch" })).toBeUndefined();
     expect(sent).toHaveLength(0);
     expect(messages).toHaveLength(0);
     await ui.unmount();
   });
 }
-
-test("Unconfirmed main chat draft keeps the task without retrying or submitting", async ($, on) => {
-  let attempts = 0;
-  on("prompt.fill", (_, e) => { attempts++; expect(e.mode).toBe("append"); return { isFilled: false, refusal: "unanswered" }; });
-  const { ui, sent, messages, click, clock } = await setup($, on);
-  await click("new");
-  await ui.input({ key: "new-prompt", text: "Draft only" });
-  await click("route:draft");
-  await click("edit-draft");
-  await clock.advance(2200);
-  expect(await ui.find({ type: "Text", text: /check main chat before retrying/ })).toBeDefined();
-  expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Draft only");
-  expect(attempts).toBe(1);
-  expect(messages).toHaveLength(0);
-  expect(sent).toHaveLength(0);
-  await ui.unmount();
-});
 
 test("Specialist detail · private report path and failure are distinct from project files", async ($, on) => {
   let copied = "";
@@ -351,8 +328,8 @@ test("Specialist detail · private report path and failure are distinct from pro
     cwd: "/project", sandbox: "read-only", transcript: "/log", current: "", recent: [] });
   await clock.advance(2200);
   await click("row:one");
+  await click("tab:settings");
   expect(await ui.find({ type: "Text", text: /Private report.*one.md/ })).toBeDefined();
-  await click("tab:files");
   await click("copy-report");
   expect(copied).toBe(report);
   sessions[0] = { ...sessions[0]!, report: undefined, reportFailed: true };
@@ -366,8 +343,9 @@ test("Long task review shows the whole task on demand and never carries acknowle
   const { ui, sent, click } = await setup($, on);
   const task = "Summarize the documentation. ".repeat(8) + "Do not edit.";
   await click("new");
-  await ui.input({ key: "new-prompt", text: task });
+  await ui.input({ key: "new-prompt", kind: "change", text: task });
   await click("vendor:agy");
+  await click("route:via");
   await click("review-launch");
   await click("ack-access");
   await click("show-task");
@@ -375,7 +353,7 @@ test("Long task review shows the whole task on demand and never carries acknowle
   expect(await ui.find({ key: "start:via" })).toBeDefined();
   await click("back");
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe(task);
-  await ui.input({ key: "new-prompt", text: "Different task" });
+  await ui.input({ key: "new-prompt", kind: "change", text: "Different task" });
   await click("route:direct");
   await click("review-launch");
   expect(await ui.find({ key: "start:direct" })).toBeUndefined();
@@ -384,13 +362,12 @@ test("Long task review shows the whole task on demand and never carries acknowle
   await ui.unmount();
 });
 
-test("Settings preserves an unsent task and opens defaults only from the list", async ($, on) => {
+test("Back preserves an unsent task and Settings still opens launch defaults", async ($, on) => {
   const { ui, sent, messages, click } = await setup($, on);
   await click("new");
   await ui.input({ key: "new-prompt", kind: "change", text: "Private draft" });
-  await click("settings");
-  await click("settings-defaults");
-  await click("agents");
+  await click("back");
+  await click("new");
   expect((await ui.find({ key: "new-prompt" }))?.props.value).toBe("Private draft");
   await click("back");
   await click("settings");
@@ -412,14 +389,14 @@ test("A delayed specialist receipt never resets a newer Agents form", async ($, 
   on("mcp.call", { tool: "agent_check" }, () => ({ value: {
     content: [{ type: "text", text: JSON.stringify({ checks }) }], isError: false,
   } }));
-  const form = { page: "new", formId: "other", prompt: "Keep me", alias: "New draft", route: "draft" };
+  const form = { page: "new", formId: "other", prompt: "Keep me", alias: "New draft", route: "direct" };
   const { sent, messages, ui, click, clock } = await setup($, on, () => {
     state = { shape: "manager-1", value: form };
     version++;
   });
-  await click("plan-roles");
+  await $.command.run({ command: "shipgang", args: "suggest", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   await ui.input({ key: "map-goal", kind: "change", text: "Research options" });
-  for (const key of ["manual-team", "add-role", "add:Researcher", "review-role", "member-start"]) await click(key);
+  for (const key of ["template:trial", "add-role", "add:Researcher", "review-role", "member-start"]) await click(key);
   for (let i = 0; i < 10 && await ui.find({ key: "member-next" }); i++) await click("member-next");
   await clock.advance(500);
   await click("member-confirm");
@@ -435,16 +412,17 @@ test("a server with other access labels keeps the pane and locks that agent to i
   manager.catalog[0]!.policy = "Auto-review · older wording";
   await clock.advance(2000);
   expect(await ui.find({ type: "Text", text: /Invalid ShipGang response/ })).toBeUndefined();
-  await click("agent-tools");
-  await click("defaults");
+  await click("settings");
+  await click("settings-defaults");
   expect(await ui.find({ key: "permission:grok:always-approve" })).toBeUndefined();
   await click("back");
+  await click("agents");
   await click("new");
   await click("advanced");
   expect(await ui.find({ key: "permission:grok:always-approve" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /older wording/ })).toBeDefined();
-  await click("review-idle");
-  await click("start");
+  await click("choose-model");
+  await click("start:model");
   expect(sent).toEqual([{ op: "create", server, agent: "grok", permission: "auto", cwd: "/project", alias: "" }]);
   await ui.unmount();
 });

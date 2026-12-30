@@ -2,8 +2,9 @@ import type { EngineInterface } from "claude-code";
 import type { AgentRow, Management, ManagerUI } from "../types";
 import { launchKey } from "./access";
 import { permissionLabel } from "../shared/access";
-import { notVerified } from "../shared/helper-exit";
-import { open, refresh } from "./activity";
+import { NOT_STARTED } from "../shared/launch";
+import { intentFor } from "./intent";
+import { discardLists, open, refresh } from "./activity";
 import { changeLaunch, changeManager, getManager } from "./controls";
 import { draft } from "./outbox";
 import { location } from "./peers";
@@ -12,7 +13,6 @@ import { getView, selectAgent, selectedId } from "./state";
 import { deliveryReceipt } from "./deadline";
 export { getManager } from "./controls";
 
-const INTENT_MS = 3000;
 const ERROR_LIMIT = 180;
 const UNKNOWN = "Outcome unknown · check Sessions before retrying";
 const STOP_REFUSALS = new Set(["No matching manager action.", "Session changed. Reopen it before sending.", "No active turn.", "Session closed."]);
@@ -34,14 +34,7 @@ export async function resize($: EngineInterface) {
 async function dispatch($: EngineInterface, action: Management): Promise<Result> {
   if (!(action.op === "revoke" && action.handle) && !(await getView($)).manager) throw new Error("Manager unavailable. Finish sessions before reconnecting.");
   const payload = JSON.stringify(action);
-  const root = $.plugin.root;
-  const proof = await $.process.run(["node", root + "/dist/intent.mjs"], {
-    cwd: root, timeoutMs: INTENT_MS, stdin: JSON.stringify({ payload }),
-  }).catch(() => undefined);
-  const intent = proof?.stdout.trim();
-  if (!proof || proof.exitCode !== 0 || proof.isStdoutTruncated || !intent || !/^[a-f0-9-]{36}$/.test(intent)) {
-    throw new Error(notVerified(proof?.exitCode));
-  }
+  const intent = await intentFor($, { payload });
   const result = await deliveryReceipt($, $.mcp.call(SERVER, "agent_manage", { payload, intent }))
     .catch(() => { throw new Error(UNKNOWN); });
   const text = result.content?.[0]?.text;
@@ -115,27 +108,28 @@ export async function manage($: EngineInterface, action: Management & { op: Excl
       if (typeof receipt.session !== "string" || typeof receipt.instance !== "string") throw new Error(UNKNOWN);
       const { session: id, instance, revision } = receipt;
       if ((onCreated || form?.confirm === "model") && (typeof revision !== "string" || !revision.startsWith(instance + ":"))) throw new Error(UNKNOWN);
-      // A Map specialist owns its receipt, never the Agents selection or its draft.
+      // A specialist owns its receipt, never the Agents selection or its draft.
       if (!specialist) {
         const moved = selected && original !== selected;
         const chooseModel = !moved && form?.confirm === "model";
         if (form?.prompt?.trim()) await draft($, "acp:" + instance + ":prompt", form.prompt);
-        if (!moved) await selectAgent($, receipt.session);
+        if (!moved) discardLists();
         await changeManager($, { ...(moved ? { notice: "Agent created · see Sessions" } : { selected: instance }),
           page: "list", tab: chooseModel ? "settings" : "chat", picker: chooseModel ? "launch-model:" + revision : "", offset: 0,
-          alias: "", option: "", rename: "", prompt: "", route: "via", formId: "" });
+          alias: "", option: "", rename: "", prompt: "", route: "direct", formId: "" });
+        if (!moved) await selectAgent($, receipt.session);
       }
       if (onCreated && revision) deliver = () => onCreated({ id, instance, revision });
     } else if (action.op === "close" && selected === action.session) {
       await selectAgent($, "");
-      await changeManager($, { selected: "", tab: "chat", notice: "Closed · transcript kept in History" });
+      await changeManager($, { selected: "", tab: "chat", notice: "Closed · transcript in All sessions" });
     } else {
       await changeManager($, { option: "", rename: "", notice: action.op === "revoke" ? "Handoff revoked" : "Updated" });
     }
   } catch (e) {
     const notice = e instanceof Error ? e.message : UNKNOWN;
-    if (specialist && (notice.startsWith("Not sent") || notice.startsWith("Manager unavailable") || notice.startsWith("Specialist start failed"))) {
-      notStarted?.(notice);
+    if (specialist && (notice.startsWith(NOT_STARTED) || notice.startsWith("Not sent") || notice.startsWith("Manager unavailable"))) {
+      notStarted?.(notice.startsWith(NOT_STARTED) ? notice.slice(NOT_STARTED.length) : notice);
     } else await changeManager($, { notice });
   } finally {
     try { if (claimed) await changeManager($, { busy: "" }); } finally { operating = false; }

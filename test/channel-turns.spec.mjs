@@ -55,20 +55,6 @@ for (const when of ["on arrival", "before delivery"]) test("a running turn refus
   }
 });
 
-test("a reply too long for the dialog is printed whole before the user decides", async t => {
-  const { $, hooks, question, sessionId, local, change, grants, prompts, printed } = await setup(t);
-  assert.equal((await change(await grants(), { kind: "local", alias: "review" })).ok, true);
-  const app = await local.connect(sessionId);
-  const { ask, ticket } = await question({ send: ({ requestId, text, threadId }) => app.send({ requestId, text, threadId }) });
-  const long = "A line of the handbook.\n".repeat(200) + "x".repeat(3199) + "Z";
-  assert.equal(long.length, 8000);
-  assert.equal((await hooks[answer]($, { ticket, answer: long })).result, "Reply released.");
-  assert.equal(JSON.parse(printed.map(line => line.slice(line.indexOf(": ") + 2)).join("")), long);
-  assert.ok(printed.every(line => line.length <= 2000));
-  assert.match(prompts[0], /8000 characters, printed in full[^]*Ends: "x+Z"/);
-  assert.equal((await app.wait(ask.requestId)).answer, long);
-});
-
 for (const mode of ["answer", "work"]) test("a turn that ends without a reply closes its question at once: " + mode, async t => {
   const f = await shared(t);
   const { ask, ticket, prompt } = await f.ask(mode);
@@ -136,15 +122,15 @@ function lose({ $ }, op) {
 const complete = ({ $, hooks }, turnId) => hooks["turn.complete"]($, { turnId }, async () => {});
 const typing = ({ $, hooks }, turnId) => hooks["prompt.submit"]($, { origin: { kind: "composer" }, turnId, text: "Run the tests" }, async e => e);
 
-for (const op of ["review", "answer"]) test("a reply that fails midway doesn't leave the app waiting: " + op, async t => {
+test("a reply whose result is lost isn't sent twice", async t => {
   const f = await shared(t);
   const { ask, ticket, prompt } = await f.ask();
-  interrupt(f, op);
+  interrupt(f, "answer");
   await begin(f, "a", prompt);
   assert.match((await f.hooks[answer](f.$, { ticket, answer: "Ready" })).deny, /unconfirmed/);
   assert.ok((await f.hooks[answer](f.$, { ticket, answer: "Ready" })).deny);
   await complete(f, "a");
-  assert.equal((await f.app.get(ask.requestId)).state, op === "review" ? "refused" : "answered");
+  assert.equal((await f.app.get(ask.requestId)).state, "answered");
 });
 
 for (const [op, state] of [["answer", "refused"], ["busy", "busy"]]) test("a lost close is sent again: " + op, async t => {
@@ -187,7 +173,7 @@ test("a late answer about an old question leaves the new one alone", async t => 
   await begin(f, "b", prompt);
   open();
   assert.ok((await late).drop);
-  assert.equal((await f.hooks[answer](f.$, { ticket, answer: "Done" })).result, "Reply released.");
+  assert.equal((await f.hooks[answer](f.$, { ticket, answer: "Done" })).result, "Reply sent.");
   assert.equal((await app.get(ask.requestId)).state, "answered");
 });
 
@@ -205,6 +191,14 @@ for (const slow of [false, true]) test("an app's question waits behind words the
   if (slow) { for (const fire of timers) fire(); open(); }
   assert.ok((await submitted).drop);
   assert.equal((await f.app.get(ask.requestId)).state, "busy");
+});
+
+test("a question its submit dropped after entering never reached Claude", async t => {
+  const f = await shared(t);
+  const { ask, prompt } = await f.ask();
+  assert.equal((await f.hooks["prompt.submit"](f.$, { origin: { kind: "peer" }, text: prompt }, async () => ({ drop: "Held" }))).drop, "Held");
+  const { state, entered } = await f.app.get(ask.requestId);
+  assert.deepEqual({ state, entered }, { state: "busy", entered: false });
 });
 
 test("typed words stop blocking apps once they were read, however the turns end", async t => {
@@ -228,7 +222,7 @@ test("typed words stop blocking apps once they were read, however the turns end"
   assert.equal(timers.length, 3);
 });
 
-for (const [reviewing, kind] of [[false, "composer"], [true, "composer"], [false, "bridge"]]) test("the person typing ends an answer turn and frees the app: " + kind + (reviewing ? ", during review" : ""), async t => {
+for (const kind of ["composer", "bridge"]) test("the person typing ends an answer turn and frees the app: " + kind, async t => {
   const f = await shared(t);
   const { $, hooks } = f;
   const { ask, ticket, prompt } = await f.ask();
@@ -240,18 +234,12 @@ for (const [reviewing, kind] of [[false, "composer"], [true, "composer"], [false
     await hooks["turn.complete"]($, { turnId }, async () => {}); } };
   const type = wait => hooks["prompt.submit"]($, { origin: { kind }, turnId: "a", text: "Run the tests", wait }, async e => e);
   await begin(f, "a", prompt);
-  let decide, late;
-  if (reviewing) {
-    const asked = new Promise(resolve => { $.ui.ask = () => { resolve(); return new Promise(r => { decide = r; }); }; });
-    late = hooks[answer]($, { ticket, answer: "Ready" });
-    await asked;
-  }
   await type(true);
   assert.deepEqual(aborted, []);
   assert.equal((await type(false)).text, "Run the tests");
   assert.deepEqual(aborted, ["a"]);
-  assert.equal((await f.app.get(ask.requestId)).state, "busy");
+  const { state, entered } = await f.app.get(ask.requestId);
+  assert.deepEqual({ state, entered }, { state: "busy", entered: true });
   assert.equal(await bash(f), "ran");
-  decide?.("Send reply");
-  if (late) assert.ok((await late).deny);
+  assert.ok((await hooks[answer]($, { ticket, answer: "Late" })).deny);
 });

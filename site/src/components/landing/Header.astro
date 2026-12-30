@@ -1,5 +1,6 @@
 ---
 import { isPublic, release } from "../../release.ts";
+import GitHubMark from "../GitHubMark.astro";
 import Mark from "../Mark.astro";
 
 interface Props {
@@ -16,5 +17,6 @@ const section = (id: string) => (home ? "#" : "/#") + id;
     <a class="lp-nav-wide" href={section("permission")}>Permissions</a>
     <a class="lp-nav-wide" href={section("release")}>{isPublic(release) ? "Install" : "Release"}</a>
     <a class="lp-book" href="/docs/"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 5q-3-2-8-1v12q4-1 8 1 4-2 8-1V4q-5-1-8 1v12"/></svg>Docs</a>
+    {isPublic(release) && <a class="lp-gh" href={release.repository} aria-label="ShipGang on GitHub"><GitHubMark size={22} /></a>}
   </nav>
 </header>

@@ -2,24 +2,20 @@ import { lockUnconfirmed } from "../shared/access";
 import type { EngineInterface, McpToolResult, Timer } from "claude-code";
 import { changeManager, getManager } from "./controls";
 import type { AgentRow, Manager, PanelProtocol, ReadIssue, View } from "../types";
-import { active, badge, clean, PANE, SERVER } from "./model";
+import { active, badge, PANE, SERVER } from "./model";
 import { readIssue, readWithDeadline, singleRead } from "./deadline";
 import { location } from "./peers";
 import { leavePermission, reconcileStops } from "./permission-state";
-import { validateStop } from "./map-state";
-import { pinAttention } from "./roster";
 import { MAP_MS, mapRow, readMap } from "./map-data";
 import { getView, selectAgent, selectedId, setView } from "./state";
 
 const readList = singleRead();
 const readMapList = singleRead();
-const readStats = singleRead();
 const readPanes = singleRead();
 const readOpenTabs = singleRead();
 const RAISE_MS = 350;
 const PANEL_PROTOCOL: PanelProtocol = "intent-v1";
 const REFRESH_MS = 2000;
-const STATS_MS = 350;
 const DOCK_WIDTH = 48;
 const INLINE_HEIGHT = 14;
 const WIDE_DOCK = 82;
@@ -29,8 +25,12 @@ function validRequest(pending: AgentRow["pending"]) {
   if (pending === undefined) return true;
   if (!pending || typeof pending.id !== "string" || !pending.id || typeof pending.text !== "string") return false;
   if (pending.kind !== "question" && pending.kind !== "permission") return false;
-  return pending.choices === undefined || (Array.isArray(pending.choices)
-    && pending.choices.every(c => c === "allow" || c === "reject"));
+  const text = (value: unknown) => typeof value === "string" && !!value;
+  const questions = pending.questions === undefined || (Array.isArray(pending.questions) && pending.questions.every(q =>
+    text(q?.question) && (q.multiSelect === undefined || q.multiSelect === true) && (q.options === undefined
+      || (Array.isArray(q.options) && q.options.every(o => text(o?.label) && (o.description === undefined || typeof o.description === "string"))))));
+  return questions && (pending.choices === undefined || (Array.isArray(pending.choices)
+    && pending.choices.every(c => c === "allow" || c === "reject")));
 }
 
 // agy quotes the query as JSON. Never decode control escapes or other tool inputs.
@@ -51,10 +51,7 @@ function webActivity(line: string) {
 
 function activityLabels(row: AgentRow): AgentRow {
   if (row.agent !== "agy") return row;
-  const telemetry = row.telemetry;
-  const events = telemetry?.events?.map(event => ({ ...event, text: webActivity(event.text) }));
-  return { ...row, current: webActivity(row.current), recent: row.recent.map(webActivity),
-    telemetry: events ? { ...telemetry, events } : telemetry };
+  return { ...row, current: webActivity(row.current), recent: row.recent.map(webActivity) };
 }
 
 // Some terminal hosts serialize structured MCP results as one JSON text block.
@@ -82,35 +79,6 @@ function sessions(result: McpToolResult): { rows: AgentRow[]; manager?: Manager 
   return { rows: rows.map(activityLabels), manager: manager && { ...manager, catalog: manager.catalog.map(lockUnconfirmed) } };
 }
 
-const compactRead = singleRead();
-const WINDOW_REFRESH_MS = 60_000;
-const WINDOW_READ_MS = 150;
-let compact: { key: string; until: number; limit?: number } | undefined;
-
-// Flightdeck's local summary gives the effective window without reading settings.env or calling the token API.
-async function compactWindow($: EngineInterface, key: string, window: number, startedAt: number) {
-  const now = await $.clock.now();
-  if (compact?.key !== key || compact.until <= now) {
-    const sample = { key, until: now + WINDOW_REFRESH_MS, limit: compact?.key === key ? compact.limit : undefined };
-    compact = sample;
-    const read = compactRead(() => $.session.usage({ breakdown: "summary" })).then(usage => {
-      const b = usage.context.breakdown;
-      if (usage.startedAt !== startedAt || usage.context.window !== window || !b) return;
-      sample.limit = b.isAutoCompactEnabled && b.rawMaxTokens > 0 && b.rawMaxTokens < window ? b.rawMaxTokens : undefined;
-    });
-    await readWithDeadline($, read, WINDOW_READ_MS).catch(() => undefined);
-  }
-  return compact.limit;
-}
-
-async function mainStats($: EngineInterface) {
-  const [model, usage] = await Promise.all([$.session.model(), $.session.usage()]);
-  const { percent, tokens, window } = usage.context;
-  const key = JSON.stringify([model, usage.startedAt, window]);
-  const limit = await compactWindow($, key, window, usage.startedAt);
-  return { model: clean(model), percent, tokens, window, compactWindow: limit, usd: usage.cost?.usd };
-}
-
 export async function managerSnapshot($: EngineInterface) {
   const result = await readWithDeadline($, readMapList(() => $.mcp.call(SERVER, "agent_list", { manager: "list" })));
   const data = !result.isError && sessions(result);
@@ -125,16 +93,16 @@ export async function reconcileSessions($: EngineInterface) {
 async function snapshot($: EngineInterface, shown: boolean): Promise<View> {
   const ui = await getManager($);
   const nav = shown ? await location($) : undefined;
-  const page = nav?.page === "team" && !nav.board ? "map" : nav?.page;
-  const visible = page === "agents";
+  const plan = nav?.page === "team" && !nav.board;
+  const visible = nav?.page === "agents";
   const detail = visible && ui.page === "list" ? await selectedId($) : "";
-  const manager = page === "map" || (page === "peers" && nav?.live) ? "list" : !visible ? undefined : detail ? ui.tab : ui.page === "history" ? "history" : "list";
+  const dashboard = visible && !detail && ui.page === "list";
+  const manager = plan || (nav?.page === "peers" && nav.live) ? "list" : !visible ? undefined
+    : detail ? ui.tab : dashboard ? "history" : "list";
   const list = () => $.mcp.call(SERVER, "agent_list", { ...(detail && { detail }), ...(manager && { manager }) });
-  const dashboard = visible && manager === "list" && ui.page === "list";
-  const [result, main, graph, roster] = await Promise.all([
-    page === "map" ? readWithDeadline($, readMapList(list), MAP_MS).catch(() => undefined) : readList(list),
-    dashboard ? readWithDeadline($, readStats(() => mainStats($)), STATS_MS).catch(() => undefined) : undefined,
-    page === "map" ? readMap($) : undefined,
+  const [result, graph, roster] = await Promise.all([
+    plan ? readWithDeadline($, readMapList(list), MAP_MS).catch(() => undefined) : readList(list),
+    plan ? readMap($) : undefined,
     dashboard ? readMap($, "agents") : undefined,
   ]);
   if (!result || result.isError) {
@@ -148,7 +116,7 @@ async function snapshot($: EngineInterface, shown: boolean): Promise<View> {
   }
   const { rows } = parsed;
   if (graph) return { graph, manager: parsed.manager, rows: rows.map(mapRow), shown };
-  return { roster, ...(parsed.manager && { manager: parsed.manager, main }), rows: [...rows].sort((a, b) => badge(a).rank - badge(b).rank), shown };
+  return { roster, ...(parsed.manager && { manager: parsed.manager }), rows: [...rows].sort((a, b) => badge(a).rank - badge(b).rank), shown };
 }
 
 let lastGood: { at: number; count: number } | undefined;
@@ -163,6 +131,9 @@ let skipped = 0;
 const MAX_RETRY_TICKS = 15;
 let awaiting = new Set<string>();
 const identity = (row: AgentRow) => JSON.stringify([row.id, row.transcript]);
+
+// A list read before a new selection cannot judge whether that selection still exists.
+export function discardLists() { generation++; }
 
 export async function refresh($: EngineInterface, tick = false) {
   await refreshSnapshot($, tick);
@@ -185,15 +156,19 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
     const pane = panes?.find(p => p.id === PANE);
     const shown = !!pane?.isShown;
     const unavailable: View = { rows: [], shown, notice: "ShipGang unavailable", issue };
-    const next: View = panes ? await readWithDeadline($, snapshot($, shown)).catch(error => {
+    const next: View = panes ? await readWithDeadline($, snapshot($, shown)).catch(async error => {
       unavailable.issue = readIssue(error);
+      // A pane opened right after launch reads before the host has connected the server. That is not a fault yet.
+      const servers = await $.state.get({ plugin: "engine", key: "servers" }).catch(() => undefined);
+      if (servers?.value?.some(s => s.name === SERVER && s.state === "pending")) unavailable.starting = true;
       return unavailable;
     }) : unavailable;
     const at = await $.clock.now();
     if (timer !== polling || generation !== current) return; // A newer send may have started while agent_list was in flight.
     if (!next.notice) lastGood = { at, count: next.rows.length };
     // An unavailable server is not evidence that all agents stopped.
-    retryTicks = next === unavailable ? Math.min(MAX_RETRY_TICKS, retryTicks * 2 + 1) : 0;
+    // A server that is still starting is read again on every tick, so the list shows as soon as it is up.
+    retryTicks = next === unavailable ? next.starting ? 1 : Math.min(MAX_RETRY_TICKS, retryTicks * 2 + 1) : 0;
     skipped = shown && retryTicks === 1 ? 0 : retryTicks;
     if (!pane && !next.notice && !next.rows.some(active)) {
       timer?.cancel();
@@ -201,7 +176,6 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
     }
     if (!shown || next.notice) leavePermission();
     const previous = await getView($);
-    if (next.graph) next.graph.pins = pinAttention(next, tick ? previous.graph?.pins : undefined);
     if (next.manager) {
       const ui = await getManager($);
       const id = await selectedId($);
@@ -220,7 +194,6 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
     }
     if (!next.notice) awaiting = new Set(next.rows.filter(r => active(r) && r.origin === "user").map(identity));
     if (JSON.stringify(next) !== JSON.stringify(previous)) {
-      if (previous.graph || next.graph) await validateStop($, next);
       if (next.manager && !next.graph) await reconcileStops($, next.rows);
       await setView($, next);
     }
@@ -244,7 +217,7 @@ export function watch($: EngineInterface) {
   timer = $.clock.every(REFRESH_MS, () => {
     if (skipped) { skipped--; return; }
     if (readPanes.pending()) return;
-    if (readList.pending()) return location($).then(nav => nav.page === "map" || nav.page === "team" && !nav.board ? refresh($, true) : undefined);
+    if (readList.pending()) return location($).then(nav => nav.page === "team" && !nav.board ? refresh($, true) : undefined);
     return refresh($, true);
   });
 }

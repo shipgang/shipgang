@@ -1,85 +1,101 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { build, permissionCard, toText, type Geometry, type Replay } from "../src/replay/model.ts";
+import { build, NAMES, permissionCard, toText, type Geometry, type Replay } from "../src/replay/model.ts";
 import { crop, parse } from "../src/terminal/ansi.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const captures = { sessions: read("../src/captures/sessions.ansi"), permission: read("../src/captures/permission-review.ansi") };
-const r: Replay = build(captures);
-const sessionsGrid = parse(captures.sessions, 110, 30);
-const permissionGrid = parse(captures.permission, 110, 30);
-const pane = (grid: ReturnType<typeof parse>) => crop(grid, { x: 62, width: 48, height: 26 });
+const story = Object.fromEntries(NAMES.map(name => [name, read("../src/captures/story-" + name + ".ansi")])) as Parameters<typeof build>[0];
+const r: Replay = build(story);
+const screen = (name: (typeof NAMES)[number]) => parse(story[name], 110, 30);
+const line = (row: { ch: string }[]) => row.map(c => c.ch).join("");
+// A row ends with its agent and state: "  YouTube reviews   agy   ● Running ›".
+const ids = (name: string) => [...toText(r.frames[name].pane).matchAll(/ (\w+) +[○●✓] \w+ ›/g)].map(m => m[1]);
 
-test("the two-asks list and the permission review are the captures, cell for cell", () => {
-  assert.deepEqual(r.panes.twoAsks.grid, pane(sessionsGrid));
-  assert.deepEqual(r.panes.full.grid, pane(permissionGrid));
-});
-
-test("the chat is the captured conversation, with the lines that opened the pane on top", () => {
-  const chat = crop(sessionsGrid, { width: 61, height: 26 });
-  const lines = toText(r.chats.cooked).split("\n");
-  assert.deepEqual(lines.slice(0, 2), toText(chat.slice(23, 25)).split("\n"));
-  assert.deepEqual(lines.slice(3), toText(chat.slice(1, 23)).split("\n").slice(0, lines.length - 3));
-  assert.deepEqual(r.bottom, sessionsGrid.slice(26, 30));
-});
-
-test("every frame keeps the capture's size", () => {
-  for (const [key, { grid }] of Object.entries(r.panes)) {
-    assert.equal(grid.length, 26, key);
-    for (const row of grid) assert.equal(row.length, 48, key);
-  }
-  for (const [key, grid] of Object.entries(r.chats)) {
-    assert.equal(grid.length, 26, key);
-    for (const row of grid) assert.equal(row.length, 61, key);
+test("every frame is its capture, cell for cell, with the chat from its first line", () => {
+  for (const name of NAMES) {
+    const grid = screen(name);
+    // The typed capture's prompt has a second line, so its rule sits a row higher.
+    const top = name === "typed" ? 25 : 26;
+    assert.match(line(grid[top]), /^─+$/, name);
+    const start = grid.slice(0, top).findIndex(row => line(row).slice(0, 61).trim());
+    assert.deepEqual(r.frames[name].pane, crop(grid, { x: 62, width: 48, height: top }), name);
+    assert.deepEqual(r.frames[name].bottom, grid.slice(top, 30), name);
+    const chat = r.frames[name].chat;
+    assert.deepEqual(chat.slice(0, top - start), crop(grid, { y: start, width: 61, height: top - start }), name);
+    for (const row of chat.slice(top - start)) assert.equal(line(row).trim(), "", name);
+    assert.doesNotMatch(toText(chat), /Claude Code v|Opus|Sonnet|Haiku|Fable/, name);
   }
 });
 
-// Words no capture shows come from the plugin's own code; these fail when that code changes.
-const plugin = (path: string) => read("../../" + path);
-test("derived words match the plugin", () => {
-  assert.match(plugin("hooks/navigation.tsx"), /waiting === 1 \? " ask" : " asks"/);
-  assert.match(toText(r.panes.oneAsk.grid), / › Sessions {2}1 ask {2}Board {2}Settings/);
-  assert.match(toText(r.panes.idle4.grid), / › Sessions {2}Board {2}Settings/);
-  const model = plugin("hooks/model.ts");
-  assert.match(model, /text: "○ Idle", color: "inactive"/);
-  assert.match(model, /text: "● Running"/);
-  assert.match(plugin("hooks/appearance.ts"), /quiet: "inactive"/);
-  // "One call only" is drawn in ink.quiet, so its captured colour is the inactive one the idle badge uses.
-  assert.match(plugin("hooks/permission.tsx"), /color=\{ink\.quiet\}[^>]*>One call only/);
-  const once = permissionGrid.find(row => row.map(c => c.ch).join("").includes("One call only"))!;
-  const idle = r.panes.idle1.grid.find(row => row.map(c => c.ch).join("").includes("○ Idle"))!;
-  assert.equal(idle.find(c => c.ch === "○")!.style.fg, once.find(c => c.ch === "O")!.style.fg);
-  const permission = plugin("hooks/permission.tsx");
-  assert.match(permission, /const REVIEW_GAP = 6;/);
-  assert.match(toText(r.panes.folded.grid), /^Reject {6}Review$/m);
-  const folded = r.panes.folded.grid.find(row => row.map(c => c.ch).join("").startsWith("Reject"))!;
-  const full = r.panes.full.grid.find(row => row.map(c => c.ch).join("").startsWith("Reject"))!;
-  for (const i of [6, 11, 18, 47]) assert.deepEqual(folded[i].style, full[6].style, "gap cell " + i);
-  assert.match(plugin("hooks/session-list.ts"), /action: ask \? permission \? "Review" : "Answer" : "Open chat"/);
+test("every frame keeps the capture's size, so a second prompt line does not move the window", () => {
+  for (const [key, f] of Object.entries(r.frames)) {
+    const below = key === "typed" ? 5 : 4;
+    assert.deepEqual([f.pane.length, f.chat.length, f.bottom.length], [30 - below, 30 - below, below], key);
+    for (const row of f.pane) assert.equal(row.length, 48, key);
+    for (const row of f.chat) assert.equal(row.length, 61, key);
+  }
 });
 
-test("the timeline opens on two asks, lingers there and keeps the permission view short", () => {
-  assert.equal(r.steps.findLast(s => s.at <= r.first && s.pane)?.pane, "twoAsks");
-  assert.deepEqual(r.still, { pane: "twoAsks", chat: "cooked" });
-  const enter = r.steps.find(s => s.pane === "twoAsks")!.at;
-  const leave = r.steps.find(s => s.pane === "folded")!.at;
-  const back = r.steps.find(s => s.pane === "allowed")!.at;
-  assert.ok(leave - r.first >= 3800, "first visit to two asks: " + (leave - r.first));
-  assert.ok(leave - enter >= 4000, "two asks each round: " + (leave - enter));
-  assert.ok(back - leave < 2500, "permission view: " + (back - leave));
-  assert.ok(r.loop >= 12000 && r.loop <= 14000, "round: " + r.loop);
-  const dwell = Number(/ALLOW_DWELL_MS = (\d+)/.exec(plugin("hooks/permission-state.ts"))?.[1]);
-  const full = r.steps.find(s => s.pane === "full")!.at;
-  const press = r.steps.find(s => s.at > full && s.press)!.at;
-  assert.ok(dwell > 0 && press - full > dwell, "Allow once is pressed after the pane's dwell");
-  for (const [key, { grid }] of Object.entries(r.panes)) assert.ok(!toText(grid).includes("No sessions yet"), key);
+test("the request is the typed capture's, typed a line at a time into a prompt row before its cursor", () => {
+  const typed = screen("typed").slice(26, 28).map(row => line(row));
+  assert.deepEqual(typed.map(row => row.slice(0, 2).trim()), ["❯", ""]);
+  assert.deepEqual(typed.map(row => row.slice(2).trimEnd()), r.typing.map(l => l.text));
+  assert.deepEqual(r.typing.map(l => l.frame), ["empty", "typed"]);
+  for (const l of r.typing) {
+    const row = r.frames[l.frame].bottom[l.row];
+    assert.ok(row[l.cursor].style.bg, l.frame + ": the cursor is the captured inverse cell");
+    assert.equal(line(row).slice(l.col).trimEnd(), l.frame === "empty" ? "" : l.text);
+    assert.ok(l.col + l.text.length < 48, "a phone shows the line and its cursor");
+  }
+  const [first, second] = r.typing.map(l => l.text.length);
+  const turn = r.steps.find(s => s.frame === "typed")!;
+  assert.equal(turn.typed, first, "the second line starts once the first is whole");
+  const letters = r.steps.filter(s => s.typed && s !== turn);
+  assert.deepEqual(letters.map(s => s.typed), Array.from({ length: first + second }, (_, i) => i + 1));
+  assert.ok(letters[first - 1].at < turn.at && turn.at < letters[first].at);
+  for (const [i, s] of letters.entries()) if (i) assert.ok(s.at > letters[i - 1].at);
+  const sent = r.steps.find(s => s.frame === "sent")!;
+  assert.equal(sent.typed, 0, "sending clears the prompt");
+  for (const s of r.steps) if (s !== sent && s.frame && !["empty", "typed"].includes(s.frame)) assert.ok(s.at > sent.at, s.frame + " comes after the request is sent");
 });
 
-test("sessions stay idle until Claude briefs them", () => {
-  const briefed = r.steps.find(s => s.chat === "called2")!.at;
-  for (const s of r.steps) if (s.pane?.startsWith("idle")) assert.ok(s.at < briefed, s.pane);
-  for (const s of r.steps) if (s.pane?.startsWith("run")) assert.ok(s.at >= briefed, s.pane);
+// What a frame shows at a time in the round, and which half a phone sees.
+const at = (t: number) => {
+  let frame = "", view = "";
+  for (const s of [...r.steps].sort((a, b) => a.at - b.at)) if (s.at <= t) { frame = s.frame ?? frame; view = s.view ?? view; }
+  return { frame, view };
+};
+
+test("a phone's chat view cuts no chat line", () => {
+  for (let t = 0; t < r.loop; t += 50) {
+    const { frame, view } = at(t);
+    if (view === "chat") for (const row of r.frames[frame].chat) assert.ok(line(row).trimEnd().length <= 48, frame + ": " + line(row));
+  }
+});
+
+test("the list holds its rows in place from the fourth start to the end", () => {
+  const order = ids("run-agy");
+  assert.equal(order.length, 4);
+  for (const name of ["watch-1", "watch-2"]) assert.match(toText(r.frames[name].pane), /‹ Sessions/, name);
+  for (const name of ["back", "done-agy", "summary"]) assert.deepEqual(ids(name), order, name);
+  assert.equal(toText(r.frames.back.pane).split("✓ Done").length - 1, 3);
+  assert.equal(toText(r.frames["done-agy"].pane).split("✓ Done").length - 1, 4);
+});
+
+test("the round starts at the first letter, opens the top row and ends on the answer", () => {
+  const answered = r.steps.filter(s => s.frame?.startsWith("summary-")).at(-1)!.at;
+  assert.ok(r.loop - answered >= 9000, "the answer holds long enough to read");
+  assert.equal(r.steps[0].at, 0);
+  assert.equal(r.steps[0].frame, "empty");
+  const open = r.steps.find(s => s.pointer && s.at < r.steps.find(x => x.frame === "watch-1")!.at)!.pointer!;
+  const top = r.frames["run-agy"].pane.findIndex(row => / \w+ +● Running ›/.test(line(row)));
+  assert.equal(open.row, top, "the pointer opens the newest row, which stays on top");
+  assert.match(line(r.frames["run-agy"].pane[open.row]).slice(open.col - 2), /^YouTube reviews +agy /);
+  assert.equal(r.still.frame, r.steps.filter(s => s.frame?.startsWith("summary-")).at(-1)!.frame);
+  assert.deepEqual(toText(r.frames[r.still.frame].chat), toText(r.frames.summary.chat));
+  for (const hand of Object.values(r.still.crew)) assert.deepEqual(hand, { done: true });
 });
 
 const geometry = JSON.parse(read("../src/captures/frames.json"));
@@ -87,34 +103,29 @@ const capture = (name: string) => ({ ansi: read(`../src/captures/${name}.ansi`),
 const wide = capture("permission-review-wide");
 const phone = capture("permission-review-phone");
 
-test("the site's permission captures wrap the tool input only between words", () => {
+test("the site's permission captures show the whole command on one row", () => {
   const rows = (c: { ansi: string; frame: Geometry }) => {
     const card = permissionCard(c.ansi, c.frame);
-    return card.grid.slice(card.rows.input, card.rows.once).map(r => r.map(c => c.ch).join("").trimEnd());
+    return card.grid.slice(card.rows.input, card.rows.allow).map(r => r.map(c => c.ch).join("").trimEnd());
   };
   assert.equal(wide.frame.dock.width, 64);
-  assert.deepEqual(rows(wide), ['npm test -- card-form · {"command":"npm test -- card-form"}']);
+  assert.deepEqual(rows(wide), ["npm test -- card-form"]);
   assert.equal(phone.frame.dock.width, 50);
-  assert.deepEqual(rows(phone), ['npm test -- card-form · {"command":"npm test', '-- card-form"}']);
-  // The replay's default dock cuts "test" in two, which is why the notes don't use it.
-  assert.deepEqual(rows({ ansi: captures.permission, frame: geometry["permission-review"] }), ['npm test -- card-form · {"command":"npm tes', 't -- card-form"}']);
-  // All come from one capture run: the same session asks in the list and in every review.
-  const id = (text: string) => /opencode · Agent · ([0-9a-f]{8})/.exec(text)?.[1] ?? /Agent · ([0-9a-f]{8})/.exec(text)?.[1];
+  assert.deepEqual(rows(phone), ["npm test -- card-form"]);
+  assert.deepEqual(rows({ ansi: captures.permission, frame: geometry["permission-review"] }), ["npm test -- card-form"]);
+  // The list and every review name the same task and agent.
   const plain = (ansi: string, f: { cols: number; rows: number }) => toText(parse(ansi, f.cols, f.rows));
-  const listed = id(plain(captures.sessions, geometry.sessions));
-  assert.ok(listed);
-  assert.equal(id(plain(captures.permission, geometry["permission-review"])), listed);
-  assert.equal(id(plain(wide.ansi, wide.frame)), listed);
-  assert.equal(id(plain(phone.ansi, phone.frame)), listed);
+  assert.match(plain(captures.sessions, geometry.sessions), /Fix expiry month check +opencode +Permission ›/);
+  for (const c of [{ ansi: captures.permission, frame: geometry["permission-review"] }, wide, phone]) assert.match(plain(c.ansi, c.frame), /opencode · Fix expiry month check/);
 });
 
 for (const [name, ansi, frame] of [["wide", () => wide.ansi, () => wide.frame], ["phone", () => phone.ansi, () => phone.frame], ["default", () => captures.permission, () => geometry["permission-review"]]] as const)
 test(`the permission notes point at the lines they explain in the ${name} capture`, () => {
   const card = permissionCard(ansi(), frame());
   const line = (n: number) => card.grid[n].map(c => c.ch).join("");
-  assert.match(line(0), /^‹ Back/);
+  assert.match(line(0), /^‹ Sessions/);
   assert.match(line(card.rows.who), /^opencode .*▌ Permission$/);
-  assert.match(line(card.rows.input), /\{"command":/);
-  assert.match(line(card.rows.once), /^One call only\. No rule saved\./);
+  assert.match(line(card.rows.input), /^npm test -- card-form *$/);
+  assert.match(line(card.rows.where), /^no sandbox · "\/work\/checkout" *$/);
   assert.match(line(card.rows.allow), /^Reject +Allow once$/);
 });

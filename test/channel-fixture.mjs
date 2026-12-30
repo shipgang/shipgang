@@ -25,9 +25,8 @@ export async function setup(t, parent) {
   const path = join(home, "in" + sessionId.slice(0, 8));
   const server = createServer();
   const children = [];
-  const prompts = [], printed = [];
   const hooks = {};
-  const tools = [{ name: "AskUserQuestion", mcp: false }];
+  const tools = [];
   const { channelCommand, endChannel, channelHooks, grants, updateGrant, scheduleLocal } = await import(source + "#" + sessionId);
   channelHooks((event, ...args) => {
     hooks[event === "tool.run" ? args[0].tool : event] = args.at(-1);
@@ -79,12 +78,7 @@ export async function setup(t, parent) {
         return { exitCode: status, stdout };
       },
     },
-    ui: { invalidate() {}, toast() {}, log: line => { printed.push(line); }, ask: async (prompt, choices) => {
-      // The host refuses a longer question.
-      if (prompt.length > 2000) throw new Error("InputValidationError");
-      prompts.push(prompt);
-      return choices.options[1];
-    } },
+    ui: { invalidate() {}, toast() {} },
   };
   server.listen(path);
   await once(server, "listening");
@@ -153,7 +147,7 @@ export async function setup(t, parent) {
     $.clock.after = delay;
     await task();
   }
-  return { $, hooks, start, cleanup, prompts, printed, home, client, arrive, question, sessionId, children, local: localSessions(join(home, ".shipgang-v1")), grants: () => grants($), discover,
+  return { $, hooks, start, cleanup, home, client, arrive, question, sessionId, children, local: localSessions(join(home, ".shipgang-v1")), grants: () => grants($), discover,
     change: (view, choice) => updateGrant($, view, choice), run: args => channelCommand($, args), end: () => endChannel($) };
 }
 

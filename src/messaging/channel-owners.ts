@@ -3,6 +3,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { CODE, UUID } from "../../shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const PERMISSIONS = 0o7777;
 const PROBE_MS = 100;
@@ -22,7 +23,7 @@ export function forget(path: string) {
 function gone(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return false; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+  catch (error) { return isErrno(error, "ESRCH"); }
 }
 
 // A shared home can expose sockets whose PIDs are invisible in this namespace.
@@ -34,7 +35,7 @@ function refused(path: string) {
       resolve(dead);
     }
     socket.once("connect", () => finish(false));
-    socket.once("error", error => finish((error as NodeJS.ErrnoException).code === "ECONNREFUSED"));
+    socket.once("error", error => finish(isErrno(error, "ECONNREFUSED")));
     socket.setTimeout(PROBE_MS, () => finish(false));
   });
 }
@@ -62,7 +63,7 @@ export async function retireChannels(dir: string, rows: { instanceId: string }[]
           if (endpoint(socket) === identity) unlinkSync(socket);
         }
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") { keep.add(pid); continue; }
+        if (!isErrno(error, "ENOENT")) { keep.add(pid); continue; }
       }
       retired.push(path);
     }

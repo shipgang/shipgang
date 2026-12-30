@@ -226,7 +226,7 @@ test("versioned batch controls persist across tabs, task review and stop; Accept
   expect(await text(/Stopped by you/)).toBeDefined();
   expect(await find("stop-batch")).toBeUndefined();
   await click("discard");
-  await click("tab:feed");
+  await click("back");
   expect(await text(/stopped · 1\/3/)).toBeDefined();
   expect(state.controls).toEqual(["pause_batch", "resume_batch", "stop_batch"].map((op, i) => ({ op, ...ref, batch, version: 4 + i })));
   current.batch = { ...running(), status: "finished", spent: 3 };

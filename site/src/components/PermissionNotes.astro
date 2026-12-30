@@ -1,9 +1,8 @@
 ---
-// The permission review from the captures, with four notes tied to its lines: beside the card in a wide box, under
-// it with matching numbers in a narrow one. The heading is the page's; it must not promise that every action is
-// shown before it runs: agents with full access act without asking.
-// Two real captures, so ShipGang's own wrap of the tool input never cuts a word: a 64-column dock keeps it on one
-// row and is shown wherever it reads at 11 px or more; phones get a 50-column dock, which wraps it after "npm test ".
+// The permission review from the captures, with four notes tied to its lines, top to bottom: beside the card in a
+// wide box, under it with matching numbers in a narrow one. The heading is the page's; it must not promise that every
+// action is shown before it runs: agents with full access act without asking.
+// Two real captures: a 64-column dock, shown wherever it reads at 11 px or more, and a 50-column dock for phones.
 import { permissionCard, type Geometry } from "../replay/model.ts";
 import { toHtml } from "../terminal/ansi.ts";
 import geometry from "../captures/frames.json";
@@ -13,7 +12,7 @@ import "../captures/colors.css";
 
 type Note = { title: string; text: string };
 interface Props {
-  /** Four notes, in this order: who asks, the tool input, one call only, when Allow once appears. */
+  /** Four notes, in this order: who asks, where it runs, the tool input, Allow once. */
   notes?: [Note, Note, Note, Note];
   caption?: string;
   class?: string;
@@ -22,9 +21,9 @@ interface Props {
 const {
   notes = [
     { title: "Who is asking", text: "The agent, its folder and its task." },
+    { title: "Where it runs", text: "Its sandbox and folder, always shown before you can allow." },
     { title: "Tool input", text: "Here, OpenCode wants to run npm test -- card-form." },
-    { title: "One call only", text: "Allow once answers this request alone." },
-    { title: "When can I allow it?", text: "If the input is missing, hidden or cut short, Allow once won't appear." },
+    { title: "Allow once", text: "Answers this request alone, on the last page of a long one. It won't appear if the input is missing, hidden or cut short." },
   ],
   caption = "OpenCode asks to run the card form tests. Sample data.",
   class: className,
@@ -33,13 +32,13 @@ const frames = geometry as unknown as Record<string, Geometry>;
 const cards = [
   { key: "wide", card: permissionCard(wideAnsi, frames["permission-review-wide"]) },
   { key: "narrow", card: permissionCard(narrowAnsi, frames["permission-review-phone"]) },
-].map(({ key, card }) => ({ key, card, anchors: [card.rows.who, card.rows.input, card.rows.once, card.rows.allow] }));
+].map(({ key, card }) => ({ key, card, anchors: [card.rows.who, card.rows.where, card.rows.input, card.rows.allow] }));
 const anchors = cards[0].anchors;
 const sides = ["left", "right", "left", "right"];
-// Beside the card, a note runs down from its line; one with a later note of its side within 3 rows (the one-row tool
-// input sits 2 rows above Allow once) runs up from its line instead.
+// Beside the card, a note runs down from its line; one with a later note of its side within 3 rows runs up from its
+// line instead.
 const up = anchors.map((row, i) => anchors.some((next, j) => j > i && sides[j] === sides[i] && next - row < 4));
-const label = "ShipGang permission review: opencode asks to run npm test -- card-form for the task Fix expiry month check. One call only. No rule saved. Reject or Allow once.";
+const label = "ShipGang permission review: opencode asks to run npm test -- card-form for the task Fix expiry month check, with no sandbox, in /work/checkout. Reject or Allow once.";
 ---
 
 <figure class:list={["sg-perm", className]}>

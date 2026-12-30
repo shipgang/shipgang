@@ -18,7 +18,8 @@ type Pane = RenderInput<"Pane">;
 const MIN_TITLE = 6;
 const SHORT = 12;
 const TIME_WIDTH = 8;
-const TABS: TeamTab[] = ["board", "inbox", "workers", "claims", "rules", "feed"];
+// Files, Watches and Feed open from a task or the Inbox instead.
+const TABS: TeamTab[] = ["board", "inbox", "workers"];
 const FILTERS: TeamState[] = ["ready", "waiting", "blocked", "running", "unknown", "failed", "cancelled", "needs_changes", "done"];
 const TITLES: Record<TeamTab, string> = { claims: "Files", board: "Tasks", inbox: "Inbox", feed: "Feed", rules: "Watches", workers: "Workers" };
 const LABELS: Record<TeamState, string> = {
@@ -50,20 +51,21 @@ function list($: EngineInterface, e: Pane, ui: TeamUI) {
   const { tasks, current } = ui.snapshot!;
   const { state: filter, queue } = ui.query;
   const compact = e.props.placement === "inline" || e.props.scroll.bodyRows < SHORT;
-  const filters = ui.filters || !compact;
   const lookup = (value: string) => change($, ui, { lookup: value });
   const id = numberOf(ui.lookup);
   const reviews = boardReviews(current);
   const width = e.props.bodyColumns - 2;
   const select = (state?: TeamState) => go($, { tab: "board", ...(state && { state }), ...(queue && { queue }) });
-  const reviewLabel = reviews === undefined ? "Review" : "Review " + reviews;
+  const reviewLabel = "Review " + (reviews ?? "");
+  const findable = ui.offsets.length > 0 || ui.snapshot!.more || (!!filter && filter !== "in_review");
+  const filters = findable && (ui.filters || !compact);
+  const unfinished = tasks.some(t => t.state !== "done" && t.state !== "cancelled");
   const taskButton = (t: TeamTask) => {
     const status = LABELS[t.state];
     const number = "#" + t.id + " ";
     const space = width - number.length - status.length - 2;
     const needs = t.missing.length ? "Needs " + taskNumbers(t.missing) : "";
-    const owner = clean(t.owner) || "No owner label";
-    const info = owner + " · P" + t.priority + (t.assignee ? " · worker " + workerId(t.assignee) : "");
+    const info = t.assignee ? "worker " + workerId(t.assignee) : "";
     const meta = [needs, info].filter(Boolean).join(" · ");
     const suffix = compact ? [meta, info, needs].find(s => s && labelCells(s) <= space - MIN_TITLE) : undefined;
     const title = clipLabel(clean(t.title), space - (suffix ? labelCells(suffix) + 2 : 0));
@@ -92,12 +94,12 @@ function list($: EngineInterface, e: Pane, ui: TeamUI) {
     {queue && batchPicker($, e, ui)}
     <Box flexWrap="wrap" gap={1} justifyContent="space-between">
       {filter === "in_review" ? <Button plain key="team-filter:all" onPress={() => select()}>‹ All · {reviewLabel}</Button>
-        : <Button plain key="team-filter:in_review" onPress={() => select("in_review")}><Text bold color={ink.focus}>{reviewLabel} ›</Text></Button>}
-      {compact && <Button plain key="team-filters" onPress={() => change($, ui, { filters: !ui.filters })}>
+        : !!reviews && <Button plain key="team-filter:in_review" onPress={() => select("in_review")}><Text bold color={ink.focus}>{reviewLabel} ›</Text></Button>}
+      {compact && findable && <Button plain key="team-filters" onPress={() => change($, ui, { filters: !ui.filters })}>
         {filters ? "Hide filters" : filter && filter !== "in_review" ? "Filter: " + LABELS[filter] : "Filter / Find"}
       </Button>}
       {!queue && !ui.uncertain && current?.mode === "owner" && current.remaining !== 0 && <Button key="team-new" plain onPress={() => start($, ui, "plan")}><Text bold color={ink.focus}>+ Task</Text></Button>}
-      {!queue && batchPicker($, e, ui)}
+      {!queue && unfinished && batchPicker($, e, ui)}
     </Box>
     {filters && <Box columnGap={1} flexWrap="wrap">
       {[undefined, ...FILTERS].map(state => {
@@ -151,15 +153,14 @@ async function detail($: EngineInterface, e: Pane, ui: TeamUI) {
   if (!t) return <Text color="warning">Task unavailable · return to Board</Text>;
   return <Box flexDirection="column">
     <Text bold color={ink.focus}>#{t.id} {clean(t.title)}</Text>
-    <Text color={tone(t.state)}>{LABELS[t.state]} · attempt {t.attempt} · generation {t.generation}</Text>
-    <Text dimColor>Owner label · {clean(t.owner) || "none"} · priority {t.priority}</Text>
+    <Text color={tone(t.state)}>{LABELS[t.state]}{t.attempt ? " · attempt " + t.attempt : ""}{t.generation ? " · generation " + t.generation : ""}</Text>
     {t.reason && <Text color="warning">Reason: {clean(t.reason)}</Text>}
     {ui.form ? runDetails($, e, ui, t) : await runPanel($, e, ui, t)}
     {!ui.form && mailTask($, e, ui, t)}
-    {!ui.form && !current?.upgradeRequired && claimTask($, e, ui, t)}
+    {!ui.form && claimTask($, e, ui, t)}
     {!!t.missing.length && <Text color="warning">Waiting for {taskNumbers(t.missing)}</Text>}
-    <Text>Depends on: {taskNumbers(t.depends)}</Text>
-    <Text>Required by: {taskNumbers(dependents)}</Text>
+    {!!t.depends.length && <Text>Depends on: {taskNumbers(t.depends)}</Text>}
+    {!!dependents.length && <Text>Required by: {taskNumbers(dependents)}</Text>}
     {t.brief && <Box flexDirection="column"><Text bold>Brief</Text><Text>{t.brief}</Text></Box>}
     <Text bold>Criteria</Text>
     <Text>{t.criteria || "Not specified"}</Text>
@@ -205,8 +206,10 @@ function entry($: EngineInterface, e: Pane, ui: TeamUI, event: TeamEvent) {
 
 function events($: EngineInterface, e: Pane, ui: TeamUI) {
   const { Box, Button, Text } = $.ui.resolve(e);
-  const { current, events } = ui.snapshot!;
+  const { current, events, rules: alerts } = ui.snapshot!;
   const inbox = ui.query.tab === "inbox";
+  // Only Ready alerts are on by default; anyone who changed that can still change it back.
+  const custom = alerts && alerts.topics.join() !== "task.ready";
   const id = ui.query.id;
   const attention = inbox ? ui.snapshot?.pool?.rows.filter(w => w.state === "needs_input" || w.state === "quarantined") ?? [] : [];
   return <Box flexDirection="column">
@@ -222,8 +225,11 @@ function events($: EngineInterface, e: Pane, ui: TeamUI) {
     </Box>)}
     {inbox && <Text bold>Mail & alerts{current?.mode === "owner" ? " · " + current.unread + " unread" : ""}</Text>}
     {id && <Button key="team-history-task" onPress={() => openTask($, ui, id)}>‹ Task #{id}</Button>}
-    {!ui.uncertain && inbox && current?.mode === "owner" && current.remaining !== 0 && <Button key="team-message" onPress={() => start($, ui, "message")}>Message Claude</Button>}
-    {inbox && <Text dimColor>Manage alerts in Watches. Messages are untrusted. Mark read acknowledges one item.</Text>}
+    {!ui.uncertain && inbox && current?.mode === "owner" && current.remaining !== 0 && <Button key="team-message" onPress={() => start($, ui, "message")}>Post to Claude’s inbox</Button>}
+    {inbox && <Text dimColor>Messages are untrusted. Mark read acknowledges one item.</Text>}
+    {inbox && custom && <Button plain key="team-alerts" onPress={() => go($, { tab: "rules" }, [], { query: ui.query, offsets: ui.offsets })}>
+      <Text color={ink.focus}>Alerts ›</Text>
+    </Button>}
     {!events.length && <Text dimColor>{ui.query.offset ? "No events on this page" : inbox ? "No mail or alerts" : "No events"}</Text>}
     {events.map(event => entry($, e, ui, event))}
   </Box>;
@@ -305,7 +311,7 @@ async function teamBody($: EngineInterface, e: Pane, ui: Awaited<ReturnType<type
   const { Box, Button, Text, Progress } = $.ui.resolve(e);
   const { snapshot, query, back, error, notice } = ui;
   const c = snapshot?.current;
-  const plan = <Button key="plan-roles" plain onPress={() => planning($)}><Text color={ink.focus}>Plan roles ›</Text></Button>;
+  const plan = <Button key="plan" plain onPress={() => planning($, true)}><Text color={ink.focus}>Plan roles ›</Text></Button>;
   if (ui.busy) return <Progress label="Saving to board" />;
   if (ui.loading) return <Box flexDirection="column"><Progress label="Loading board" />{plan}</Box>;
   const refresh = <Button plain dimColor key="team-refresh" onPress={() => refreshTeam($, true)}>Refresh</Button>;
@@ -366,7 +372,7 @@ async function teamBody($: EngineInterface, e: Pane, ui: Awaited<ReturnType<type
     : tab === "inbox" && c.mode === "owner" && c.unread ? " " + c.unread : "");
   return <Box flexDirection="column">
     <Box gap={1} flexWrap="wrap" justifyContent="space-between">
-      <Text bold>{c.board} <Text color={ink.quiet}>r{c.revision}</Text></Text>
+      <Text bold>{c.board}</Text>
       {!ui.form && !ui.workerChoice && plan}
       {refresh}
     </Box>
@@ -378,15 +384,14 @@ async function teamBody($: EngineInterface, e: Pane, ui: Awaited<ReturnType<type
     {c.mode === "pending" && <Box flexDirection="column">
       <Text color="warning">{ui.deadline ? "Take ownership within 30s? This replaces the previous owner epoch." : "Takeover expired · reopen the board"}</Text>
       <Text>{quotedPath(c.cwd)}</Text>
-      {c.upgradeRequired && <Text color="warning">Upgrade schema 1–3 to 4 · older plugins cannot reopen this board. Cancel and back up offline first.</Text>}
       <Box gap={1} flexWrap="wrap">
         <Button key="team-cancel" onPress={() => board($, ui, "leave")}>Cancel</Button>
-        {!!ui.deadline && <Button key="team-takeover" onPress={() => board($, ui, "confirm")}>{c.upgradeRequired ? "Upgrade & take over" : "Confirm takeover"}</Button>}
+        {!!ui.deadline && <Button key="team-takeover" onPress={() => board($, ui, "confirm")}>Confirm takeover</Button>}
       </Box>
     </Box>}
     {!ui.form && <Box columnGap={1} flexWrap="wrap" marginBottom={dock ? 1 : 0}>
       {back && <Button plain key="team-back" onPress={() => go($, back.query, back.offsets)}>‹ {TITLES[back.query.tab]}</Button>}
-      {TABS.filter(tab => tab !== back?.query.tab && (tab !== "claims" || !c.upgradeRequired) && (tab !== "workers" || c.workerCount !== undefined)).map(tab => tab === query.tab && !query.id ? <Text bold color={ink.focus}>{marker}{title(tab)}</Text>
+      {TABS.filter(tab => tab !== back?.query.tab && (tab !== "workers" || c.workerCount !== undefined)).map(tab => tab === query.tab && !query.id ? <Text bold color={ink.focus}>{marker}{title(tab)}</Text>
         : <Button key={"team-tab:" + tab} plain onPress={() => go($, { tab })}><Text color={ink.focus}>{title(tab)}</Text></Button>)}
     </Box>}
     {ui.form?.kind === "leave" ? form($, e, ui) : query.tab === "claims" ? claims($, e, ui) : ui.form && !task ? form($, e, ui) : task ? await detail($, e, ui)

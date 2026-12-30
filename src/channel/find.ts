@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 import { promisify } from "node:util";
-import { SECRET_PATH } from "../../shared/secret-files.ts";
+import { SECRET_PATH } from "../../contacts/hooks/secret-files.ts";
 import { redact } from "../redaction.ts";
 
 const MAX_FILES = 20_000;
@@ -33,7 +33,7 @@ const listed = async (root: string) => promisify(execFile)("git", ["-c", "core.f
 
 const inRepository = (folder: string): boolean => existsSync(join(folder, ".git")) || (dirname(folder) !== folder && inRepository(dirname(folder)));
 
-export type Found = { path: string; text?: string };
+type Found = { path: string; text?: string };
 
 async function search(root: string, path: string, wanted: string) {
   const full = join(root, path);

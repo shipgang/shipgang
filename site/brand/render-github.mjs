@@ -15,24 +15,28 @@ const uploads = process.argv[2] && resolve(process.argv[2]);
 // still reads at 11 px there. Rounded, see-through corners sit on GitHub's light and dark pages alike.
 const hero = `
   html, body { background: none !important; }
-  .lp-hero { block-size: 1470px; padding: 0; overflow: clip; border-radius: 28px; background: var(--sg-sea); }
+  .lp-hero { block-size: 1506px; padding: 0; overflow: clip; border-radius: 28px; background: var(--sg-sea); }
   .lp-hero::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff1f; }
   .lp-act { display: none; }
-  .lp-scene--port { inset-block-start: -105px; }
+  .lp-scene--port { inset-block-start: -125px; }
   .lp-pitch { inset-block-start: 62px; inline-size: 1500px; }
   .lp-pitch h1 { font-size: 82px; }
   .lp-pitch h1 br { display: none; }
   .lp-lede { max-inline-size: none; margin-block-start: 14px; font-size: 26px; }
-  .lp-show { inline-size: 1500px; margin-block-start: 462px; }
-  .lp-pair { inset-inline-start: 8%; }
+  .lp-show { inline-size: 1500px; margin-block-start: 348px; }
   .lp-show .sg-replay__under { margin-block-start: 14px; font-size: 21px; }
+  .lp-show .sg-replay__steps { display: none; }
+  .lp-show .sg-replay__stage { --pixel: 2px; }
+  .lp-show .sg-replay__tag { font-size: 21px; }
 `;
+// The card's text is held at 17 px so the side notes clear the picture's edges; the room below is for the longest note.
 const permission = `
   html { font-size: 18px; }
   html, body { background: none !important; }
   .lp-review { inline-size: 1280px; margin: 0; padding-block-start: 48px; overflow: clip; border-radius: 22px; background: var(--sg-sea); box-shadow: inset 0 0 0 1px #ffffff1f; }
   .lp-review .lp-hgroup { display: none; }
-  .lp-review .sg-perm { padding-block-end: 36px; }
+  .lp-review .sg-perm { padding-block-end: 92px; }
+  .lp-review .sg-perm__figure { --fs: 17px; }
   .lp-review .sg-perm__notes b { font-size: 19px; }
   .lp-review .sg-perm__cap { font-size: 17px; }
 `;
@@ -58,8 +62,8 @@ try {
       { file: "readme-hero.webp", keep: ".lp-hero", css: hero, width: 1600, scale: 1 },
       { file: "readme-permission.webp", keep: ".lp-review", css: permission, width: 1280, scale: 1.25 },
     ]) {
-      // Reduced motion gives the still frame of the replay: two requests waiting. The page's own policy would refuse
-      // the style sheet added here.
+      // Reduced motion gives the still frame of the replay: the answer, with four sessions done. The page's own policy
+      // would refuse the style sheet added here.
       const context = await chrome.newContext({
         viewport: { width: shot.width, height: 900 }, deviceScaleFactor: shot.scale, reducedMotion: "reduce", bypassCSP: true,
       });

@@ -52,7 +52,7 @@ export async function stopTurn($: EngineInterface, row: AgentRow, prior?: StopRe
   } finally { acting.delete(id); }
 }
 
-export async function turnControl($: EngineInterface, e: RenderInput<"Pane">, row: AgentRow, key: string) {
+export async function turnControl($: EngineInterface, e: RenderInput<"Pane">, row: AgentRow, key: string, brief = false) {
   const { Button, Box, Text } = $.ui.resolve(e);
   const prior = await stopReceipt($, stopKey(row));
   const state = prior?.state;
@@ -60,7 +60,7 @@ export async function turnControl($: EngineInterface, e: RenderInput<"Pane">, ro
   return <Box gap={1} flexWrap="wrap">
     {state && <Text color="warning">{stopStatus[state]}</Text>}
     {state !== "stopping" && <Button plain key={check ? "check-" + key : key} onPress={() => stopTurn($, row, prior)}>
-      <Text color="error">{check ? "Check" : state ? "Retry Stop" : "Stop turn"}</Text>
+      <Text color="error">{check ? "Check" : state ? "Retry Stop" : brief ? "Stop" : "Stop turn"}</Text>
     </Button>}
   </Box>;
 }

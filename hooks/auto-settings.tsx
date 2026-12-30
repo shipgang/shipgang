@@ -4,7 +4,7 @@ import { ink, labelCells, paneGrid, primaryAction } from "./appearance";
 import { applySetting, listSettings, previewSetting } from "./auto-connect";
 import { permissionLines } from "./composer";
 import { clean, quotedPath } from "./model";
-import { settingsView } from "./peers";
+import { location, navigate, settingsView } from "./peers";
 import { findSetupPeers, askSetup } from "./setup";
 import { ALLOW_DWELL_MS } from "./permission-state";
 
@@ -172,7 +172,7 @@ function documentPage($: EngineInterface, e: Pane, view: Screen, doc: Document, 
 }
 
 // Keep paid help in the header, away from the rule rows and review footer.
-function setupBar($: EngineInterface, e: Pane, token: string, page: List | Rule) {
+function setupBar($: EngineInterface, e: Pane, token: string, page: List | Rule, fromSettings = false) {
   const cli = page.kind === "rule" ? page.row.cli : page.focus;
   const back = page.kind === "rule" ? page.back : undefined;
   const { Box, Button, Text } = $.ui.resolve(e);
@@ -180,7 +180,8 @@ function setupBar($: EngineInterface, e: Pane, token: string, page: List | Rule)
   const settings = async () => { if (back) await show($, token, back); else await openSettings($, token); };
   return <Box justifyContent="space-between">
     {cli ? <Button plain key="auto-settings" onPress={settings}>{compact ? "Back" : "‹ Settings"}</Button>
-      : <Button plain key="auto-peers" onPress={() => findSetupPeers($, token)}>{compact ? "Peers" : "‹ Peers"}</Button>}
+      : fromSettings ? <Button plain key="auto-settings" onPress={() => navigate($, { page: "settings", peer: "" })}>{compact ? "Back" : "‹ Settings"}</Button>
+      : <Button plain key="auto-peers" onPress={() => findSetupPeers($, token)}>{compact ? "Back" : "‹ Find terminal"}</Button>}
     <Button plain key="auto-ask" onPress={() => askSetup($, token, cli, page.kind === "list" && !!page.focus)}>
       <Text {...primaryAction}>{compact ? "Ask Claude (paid)" : " Ask Claude (paid turn) "}</Text>
     </Button>
@@ -245,7 +246,7 @@ function rulePage($: EngineInterface, e: Pane, token: string, rule: Rule, rows: 
   </Box>;
 }
 
-function listPage($: EngineInterface, e: Pane, token: string, list: List, rows: number) {
+async function listPage($: EngineInterface, e: Pane, token: string, list: List, rows: number) {
   const { Box, Button, Text } = $.ui.resolve(e);
   const { width, inset } = paneGrid(e);
   const items = list.rows ?? [];
@@ -257,7 +258,7 @@ function listPage($: EngineInterface, e: Pane, token: string, list: List, rows: 
   const offset = Math.floor(list.offset / limit) * limit;
   const go = async (start: number) => { await show($, token, { ...list, offset: start }); };
   return <Box flexDirection="column" paddingX={inset}>
-    {setupBar($, e, token, list)}
+    {setupBar($, e, token, list, (await location($)).fromSettings)}
     {intro && <Button plain key="auto-find" onPress={() => findSetupPeers($, token)}>
       <Text color={ink.focus} bold> Find sessions · no file edits </Text>
     </Button>}
@@ -313,7 +314,11 @@ export async function settingsPage($: EngineInterface, e: Pane, token: string) {
   }
   if (!view) return listPage($, e, token, { kind: "list", offset: 0 }, rows);
   const { page } = view;
-  if (page.kind === "busy") return <Text dimColor>{page.label}</Text>;
+  // The page tabs give way to this screen, so a slow read still needs a way out.
+  if (page.kind === "busy") return <Box flexDirection="column">
+    <Text dimColor>{page.label}</Text>
+    <Button plain key="auto-back" onPress={() => openSettings($, token)}>‹ Settings</Button>
+  </Box>;
   if (page.kind === "list") return listPage($, e, token, page, rows);
   if (page.kind === "rule") return rulePage($, e, token, page, rows);
   const now = await $.clock.now();

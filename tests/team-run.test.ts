@@ -240,6 +240,8 @@ test("a replacement question cannot inherit a draft and the exact deadline expir
 });
 
 test("Team permissions require all pages of the exact request; resize and changed content invalidate progress", async ($, on) => {
+  const focus: string[] = [];
+  on("ui.focus", { plugin: "*" }, (_, e) => { if (e.element) focus.push(e.element); return {}; });
   const { ui, click, find, state, active, worker, current, clock } = await setup($, on);
   const text = "run " + "界e\u0301".repeat(70) + " end";
   active({ kind: "permission", text, id: requestId, choices: ["allow", "reject"] });
@@ -247,7 +249,10 @@ test("Team permissions require all pages of the exact request; resize and change
   expect(await find("deny")).toBeDefined();
   expect(await find("allow")).toBeUndefined();
   await click("answer");
+  expect(await ui.find({ type: "Text", text: "sandbox read-only ·" })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: '"/My\\u0020\\u0020Repo"' })).toBeDefined();
   await click("next-request");
+  expect(focus).toEqual(["team-discard", "team-discard"]);
   await ui.redraw({ ...pane.props, bodyColumns: 30 });
   expect(await find("allow")).toBeUndefined();
   await click("discard");
@@ -262,9 +267,10 @@ test("Team permissions require all pages of the exact request; resize and change
     expect(await find("allow")).toBeUndefined();
     await click("next-request");
   }
-  expect(pages.join("")).toBe(text);
+  expect(pages.join("")).toBe(text + 'Folder"/My\\u0020\\u0020Repo"');
   expect(await find("allow")).toBeDefined();
   worker.pending!.text = "Changed command";
+  await ui.redraw({ ...pane.props, bodyColumns: 48 });
   current.presence!++;
   await clock.advance(5000);
   expect(await find("allow")).toBeUndefined();
@@ -417,12 +423,12 @@ for (const reject of [true, false]) test("Team permission at 24 columns keeps Ne
   await ui.redraw({ ...pane.props, bodyColumns: 24, placement: reject ? "inline" : "dock", scroll: { offset: 0, bodyRows } });
   await click("task:4");
   await click("answer");
-  for (let page = 0; page < 3; page++) {
+  for (;;) {
     expect(renderedHeight(await ui.drawn()) <= bodyRows).toBe(true);
     const nav = (await find("permission-nav"))!;
     expect(nav.text.startsWith("Reject")).toBe(reject);
     expect(nav.text).not.toContain("Allow");
-    if (page === 2) break;
+    if (!await find("next-request")) break;
     expect(await find("allow")).toBeUndefined();
     const controls = (await ui.findAll({ type: "Button" })).filter(b => b.key !== "team-discard" && b.key?.startsWith("team-"));
     expect(controls.map(b => b.text).join(" ").length).toBeLessThan(24 - "Allow once".length);
@@ -440,12 +446,12 @@ for (const reject of [true, false]) test("Team permission at 24 columns keeps Ne
 test("Team approval cannot revive after a resize round trip or leaving the tab", async ($, on) => {
   const { ui, click, state, active, find, clock } = await setup($, on);
   active({ kind: "permission", text: "Read?", id: requestId, choices: ["allow", "reject"] });
-  const small = { ...pane.props, bodyColumns: 24 };
+  const small = { ...pane.props, bodyColumns: 48 };
   await ui.redraw(small);
   await click("task:4");
   await click("answer");
   expect(await find("allow")).toBeDefined();
-  await ui.redraw({ ...small, bodyColumns: 30 });
+  await ui.redraw({ ...small, bodyColumns: 54 });
   await ui.redraw(small);
   await clock.advance(500);
   expect(await find("allow")).toBeUndefined();

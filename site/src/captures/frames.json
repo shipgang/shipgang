@@ -99,5 +99,149 @@
   "watch-narrow": {
     "cols": 48,
     "rows": 40
+  },
+  "story-empty": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-typed": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 25
+    }
+  },
+  "story-sent": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-new-grok": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-run-grok": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-new-codex": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-run-codex": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-new-muse": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-run-muse": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-new-agy": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-run-agy": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-watch-1": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-watch-2": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-back": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-done-agy": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
+  },
+  "story-summary": {
+    "cols": 110,
+    "rows": 30,
+    "dock": {
+      "x": 62,
+      "width": 48,
+      "rows": 26
+    }
   }
 }

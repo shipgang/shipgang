@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { hiddenCharacters } from "../../shared/characters.ts";
+import { NOT_STARTED } from "../../shared/launch.ts";
 import type { Management, Manager } from "../../types/index.d.ts";
 import { launchPolicy, resolveSandbox } from "../config.ts";
 import { display, redact } from "../transcript.ts";
@@ -84,8 +85,9 @@ export function registerManager(server: McpServer, fleet: Fleet) {
   async function perform(action: Management) {
     if (action.op === "create" || action.op === "defaults") {
       const item = snapshot().catalog.find(c => c.agent === action.agent);
-      if (manager.server !== action.server || starting) throw new Error("Launch changed or pending. Refresh Agents first.");
-      if (!item || (action.sandbox !== undefined && !item.sandboxes.includes(action.sandbox))) throw new Error("Invalid launch profile.");
+      const refuse = (text: string) => new Error(action.op === "create" && action.specialist ? NOT_STARTED + text : text);
+      if (manager.server !== action.server || starting) throw refuse("Launch changed or pending. Refresh Agents first.");
+      if (!item || (action.sandbox !== undefined && !item.sandboxes.includes(action.sandbox))) throw refuse("Invalid launch profile.");
       starting = true;
       // Rotate even on failure: independently minted proofs for the same form must not start two agents.
       manager.server = randomUUID();
@@ -101,8 +103,8 @@ export function registerManager(server: McpServer, fleet: Fleet) {
         return { session: s.id, ...fleet.binding(s) };
       } catch (e) {
         if (action.op === "defaults") throw new Error("Cannot save access defaults. Refresh and check your ShipGang home.");
-        if (e instanceof WorkspaceIssue || e instanceof StartupIssue) throw e;
-        if (action.specialist) throw new Error("Specialist start failed. Check CLI, login and restricted mode. No fallback.");
+        if (e instanceof WorkspaceIssue || e instanceof StartupIssue) throw refuse(e.message);
+        if (action.specialist) throw refuse("Specialist start failed. Check CLI, login and restricted mode. No fallback.");
         throw new Error("Start failed. Check vendor login, launch profile and workspace.");
       } finally { starting = false; }
     }

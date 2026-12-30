@@ -35,7 +35,10 @@ test("plugin, relay, package and runtime versions agree", () => {
   for (const path of [".claude-plugin/plugin.json", "skills/relay-message/scripts/.claude-plugin/plugin.json"]) {
     assert.equal(JSON.parse(read(path)).version, version, path);
   }
-  assert.equal(JSON.parse(read(".claude-plugin/marketplace.json")).plugins[0].version, version);
+  const [listed, contactsListed] = JSON.parse(read(".claude-plugin/marketplace.json")).plugins;
+  assert.equal(listed.version, version);
+  const contacts = JSON.parse(read("contacts/.claude-plugin/plugin.json"));
+  assert.deepEqual([contactsListed.name, contactsListed.version, contactsListed.description], [contacts.name, contacts.version, contacts.description]);
   const lock = JSON.parse(read("package-lock.json"));
   assert.equal(lock.version, version);
   assert.equal(lock.packages[""].version, version);
@@ -123,7 +126,7 @@ test("bundled server drives an agent over MCP", async () => {
       return (result.structuredContent as { sessions: { revision: string; response: string }[] }).sessions[0];
     };
     const { revision, response } = await inspect();
-    assert.equal(response, "Hello done");
+    assert.equal(response, "Hello\ndone");
     const action = { session, revision, message: "from pane" };
     const submit = (args: Record<string, unknown>) => mcp.callTool({ name: "agent_panel", arguments: args });
     assert.equal((await submit(action)).isError, true);
@@ -144,7 +147,7 @@ test("bundled server drives an agent over MCP", async () => {
     const user = await call("agent_wait", { session, wait_ms: 5000 });
     assert.match(user, /User turn/);
     assert.doesNotMatch(user, /Hello/);
-    assert.equal((await inspect()).response, "Hello done");
+    assert.equal((await inspect()).response, "Hello\ndone");
     const short = opened.match(/watch\.mjs ([0-9a-f]{8})\)/)![1];
     assert.match(await call("agent_close", { session: short }), /closed fake-session-unsafe\/suffix/);
     assert.deepEqual((await list()).structuredContent, { panelProtocol: "intent-v1", sessions: [] });

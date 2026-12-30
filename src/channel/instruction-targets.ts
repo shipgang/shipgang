@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { autoCLIs, type AutoCLI, type InstructionTarget } from "../../shared/auto-connect.ts";
 import { hiddenCharacters } from "../../shared/characters.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const OTHER_WRITE = 0o022;
 const claudeFile = ".claude/CLAUDE.md";
@@ -69,7 +70,7 @@ async function present(home: string, file: string) {
     }
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (isErrno(error, "ENOENT")) return false;
     throw error;
   }
 }

@@ -125,8 +125,8 @@ test("handoffs exclude ordinary sends and reject replay, stale follow-ups, revok
   assert.match(answer, /brief/);
   assert.equal((await inspect()).delegatedFrom, initial.revision);
   const { telemetry } = (await list()).sessions[0];
-  assert.ok(telemetry?.started && telemetry.ended && telemetry.ended >= telemetry.started);
-  assert.deepEqual(telemetry.events?.map(e => e.text), ["Turn complete", "Claude delegated", "Session opened"]);
+  assert.ok(telemetry?.created && telemetry.started && telemetry.ended);
+  assert.ok(telemetry.created <= telemetry.started && telemetry.started <= telemetry.ended);
   assert.doesNotMatch(JSON.stringify(telemetry), /brief/);
   assert.doesNotMatch(JSON.stringify(await inspect()), /shipgang:/);
   await call("agent_wait", { session: handle });
@@ -146,6 +146,21 @@ test("handoffs exclude ordinary sends and reject replay, stale follow-ups, revok
   await act({ op: "close", ...old }, true);
   await send(replacement, true);
   assert.deepEqual((await inspect()).chat, []);
+});
+
+test("closing one session cannot redirect its prefix or suffix to another session", async t => {
+  const agent = (id: string) => ({ command: process.execPath, args: [fake], env: { FAKE_ID: id } });
+  const fleet = new Fleet({ first: agent("019a1234-aaaa-1111-deadbeef"), second: agent("019a1234-bbbb-2222-deadbeef") });
+  t.after(() => fleet.shutdown());
+  const first = await fleet.create({ agent: "first", cwd: root }, "claude");
+  const second = await fleet.create({ agent: "second", cwd: root }, "user");
+  assert.throws(() => fleet.need("019a1234"), /ambiguous/);
+  await fleet.close(first, "claude");
+  await assert.rejects(fleet.send(first.id, "already closed"), { message: "This session is closed; agent_list shows the live ones" });
+  await assert.rejects(fleet.send("019a-1234", "not for the second session"), /closed session.*full/i);
+  assert.throws(() => fleet.need(first.shortId, true), /closed session.*full/i);
+  assert.equal(second.turn, null);
+  for (const key of [second.id, "019a1234-b", "2222-deadbeef"]) assert.equal(fleet.need(key), second);
 });
 
 test("an expired handoff cannot be consumed", async t => {
@@ -294,7 +309,7 @@ test("a symlinked report directory fails privately without breaking the speciali
   assert.deepEqual(readdirSync(outside), []);
 });
 
-test("Map identifies a waiting ACP question without the text or reply capability", async t => {
+test("Sessions identifies a waiting ACP question without the text or reply capability", async t => {
   const { act, form, call, list } = await setup(t, "question");
   await act(await form());
   await call("agent_send", { session: id, text: "question" });

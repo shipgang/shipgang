@@ -2,18 +2,22 @@
 // Reproduces the site's terminal frames: real Claude Code with the ShipGang plugin from this checkout,
 // a local stand-in for the model API and scripted ACP agents. Sample data only: an empty HOME, an invented
 // project, no account. On the host it builds the capture image and reruns itself inside it with no network.
-// Usage: node site/captures/harness/run.mjs [--explore]   (needs Docker; --explore stops after the first turn)
+// Usage: node site/captures/harness/run.mjs [--story] [--explore]   (needs Docker; without --story it makes the
+// checkout frames and then the demo story's; --explore stops with the pane open and leaves the box running)
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { terminalColors } from "../../scripts/terminal-colors.mjs";
+import * as story from "./story.mjs";
+import { parse } from "../../src/terminal/ansi.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../..");
 const out = resolve(here, "../../src/captures");
 const IMAGE = "shipgang-capture:2.1.354";
 const explore = process.argv.includes("--explore");
+const inStory = process.argv.includes("--story");
 
 if (!process.env.SHIPGANG_CAPTURE_BOX) {
   const run = (args, opts = {}) => execFileSync("docker", args, { stdio: "inherit", ...opts });
@@ -26,11 +30,13 @@ if (!process.env.SHIPGANG_CAPTURE_BOX) {
     IMAGE, "node", box + "/" + relative(repo, join(here, "run.mjs")), ...process.argv.slice(2),
   ];
   run(explore ? ["run", "-d", "--name", "shipgang-capture", ...args.slice(1)] : ["run", ...args]);
+  // The story is a second conversation, so it gets a fresh box and an empty Sessions list.
+  if (!explore && !inStory) run(["run", ...args, "--story"]);
   process.exit(0);
 }
 
 const HOME = "/home/dev";
-const PROJECT = "/work/checkout";
+const PROJECT = inStory ? story.PROJECT : "/work/checkout";
 const SOCKET = "sgcap";
 const PORT = 8790;
 const COLS = 110;
@@ -46,15 +52,19 @@ const FIRST_TASK =
   "If there's no command, say so. Don't run anything or edit files.";
 const TASK = "Reword the declined-card message in src/messages.ts so it tells the shopper what to do next.";
 
-const files = {
-  "checkout/package.json": JSON.stringify({ name: "checkout", version: "1.4.0", private: true, scripts: { test: "vitest run" } }, null, 2) + "\n",
-  "checkout/README.md": "# checkout\n\nThe card form and payment step of the shop.\n\n## Tests\n\nRun `npm test`.\n",
-  "checkout/CHANGELOG.md": "# Changelog\n\n## 1.4.0\n- Saved cards on the payment step.\n",
-  "checkout/src/card-form.ts": "export function validExpiry(month: number) {\n  return month >= 1 && month <= 13;\n}\n",
-  "checkout/src/messages.ts": 'export const declined = "Payment failed (code 51).";\n',
-  "checkout/src/payment-client.ts":
+const files = inStory ? story.files : {
+  "project/package.json": JSON.stringify({ name: "checkout", version: "1.4.0", private: true, scripts: { test: "vitest run" } }, null, 2) + "\n",
+  "project/README.md": "# checkout\n\nThe card form and payment step of the shop.\n\n## Tests\n\nRun `npm test`.\n",
+  "project/CHANGELOG.md": "# Changelog\n\n## 1.4.0\n- Saved cards on the payment step.\n",
+  "project/src/card-form.ts": "export function validExpiry(month: number) {\n  return month >= 1 && month <= 13;\n}\n",
+  "project/src/messages.ts": 'export const declined = "Payment failed (code 51).";\n',
+  "project/src/payment-client.ts":
     "export async function pay(url: string, init: RequestInit) {\n  const response = await fetch(url, init);\n  return response.json();\n}\n",
-  ".claude/settings.json": JSON.stringify({ permissions: { allow: ["mcp__plugin_shipgang_shipgang"], defaultMode: "default" } }, null, 2),
+};
+// No tips and one plain verb while Claude works: Claude Code otherwise picks a playful one at random for each run.
+const settings = {
+  permissions: { allow: ["mcp__plugin_shipgang_shipgang"], defaultMode: "default" },
+  spinnerTipsEnabled: false, spinnerVerbs: { mode: "replace", verbs: ["Working"] },
 };
 const KEY = "sk-ant-api03-demo-capture-key-0000000000000000";
 const claudeJson = {
@@ -63,19 +73,21 @@ const claudeJson = {
   projects: { [PROJECT]: { hasTrustDialogAccepted: true, allowedTools: [] } },
 };
 // Stand-ins for the vendor CLIs, so the built-in launch profiles stay as shipped.
-const shims = {
+const shims = inStory ? story.shims : {
   grok: "question grok",
   opencode: "permission opencode",
   agy: "done agy",
 };
-const npx = { "codex-acp": "running codex" };
+const npx = inStory ? story.npx : { "codex-acp": "running codex" };
 
 function setup() {
   for (const [path, body] of Object.entries(files)) {
-    const at = path.startsWith("checkout/") ? join(PROJECT, path.slice("checkout/".length)) : join(HOME, path);
+    const at = join(PROJECT, path.slice("project/".length));
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, body);
   }
+  mkdirSync(join(HOME, ".claude"), { recursive: true });
+  writeFileSync(join(HOME, ".claude/settings.json"), JSON.stringify(settings, null, 2));
   writeFileSync(join(HOME, ".claude.json"), JSON.stringify(claudeJson, null, 2));
   const bin = join(HOME, ".capture-bin");
   mkdirSync(bin);
@@ -118,6 +130,8 @@ async function waitFor(test, what, ms = 60_000, target = "cap") {
   throw new Error("timed out waiting for " + what + "\n" + screen(target));
 }
 const has = (...labels) => (s) => labels.every((l) => s.includes(l));
+// One row of the pane holding every label.
+const paneRow = (...labels) => (s) => s.split("\n").some((l) => { const row = [...l].slice(dock(s).x).join(""); return labels.every((x) => row.includes(x)); });
 
 function find(s, label, { minX = 0, line } = {}) {
   const rows = s.split("\n");
@@ -170,10 +184,30 @@ function dock(s) {
   return { x: divider + 1, width: cols - divider - 1, rows: lines.findIndex((l) => l.startsWith("────")) };
 }
 
+const ready = () => (process.stdout.write("ready\n"), new Promise(() => {}));
 const captured = {};
+// Claude Code's banner tops the chat and names a model, which no frame does. With the pane docked the frame cannot
+// start lower, so the chat cells above the first line holding `text` are emptied and the pane beside them is kept.
+function blankChat(ansi, plain, text, cols) {
+  const lines = ansi.split("\n");
+  const top = plain.split("\n").findIndex((l) => l.includes(text));
+  if (top < 0) throw new Error("no chat line with " + text);
+  const width = dock(plain).x - 1;
+  const out = lines.map((line, y) => {
+    if (y >= top) return line;
+    const at = line.indexOf("│");
+    return "\x1b[0m" + " ".repeat(width) + (line.slice(0, at).match(/\x1b\[[0-9;:]*m/g) ?? []).join("") + line.slice(at);
+  }).join("\n");
+  const cells = (text) => parse(text, cols, lines.length).map((row, y) => JSON.stringify(y < top ? row.slice(width) : row));
+  const before = cells(ansi), after = cells(out);
+  if (before.some((row, y) => row !== after[y])) throw new Error("emptying the chat above " + text + " changed other cells");
+  return out;
+}
+
 // from: start at the first line holding this text, so Claude Code's banner stays out; last: start at its last
-// such line; until: stop before the first line matching it (the model line of the detailed transcript).
-function save(name, target = "cap", { from, last, until } = {}) {
+// such line; until: stop before the first line matching it (the model line of the detailed transcript);
+// chatFrom: empty the chat column above the first line holding this text.
+function save(name, target = "cap", { from, last, until, chatFrom } = {}) {
   let ansi = tmux("capture-pane", "-e", "-N", "-p", "-t", target).replace(/\n+$/, "");
   let plain = screen(target);
   let [cols, rows] = tmux("display-message", "-p", "-t", target, "#{pane_width} #{pane_height}").trim().split(" ").map(Number);
@@ -192,6 +226,7 @@ function save(name, target = "cap", { from, last, until } = {}) {
     plain = keep(plain);
     rows = plain.split("\n").length;
   }
+  if (chatFrom) ansi = blankChat(ansi, plain, chatFrom, cols);
   const d = dock(plain);
   captured[name] = { cols, rows, ...(target === "cap" && d.width && d.width < cols ? { dock: d } : {}) };
   writeFileSync(join(out, name + ".ansi"), ansi + "\n");
@@ -201,27 +236,106 @@ function save(name, target = "cap", { from, last, until } = {}) {
 const launch = setup();
 mkdirSync(out, { recursive: true });
 try { execFileSync("tmux", ["-L", SOCKET, "kill-server"], { stdio: "ignore" }); } catch {}
-const model = spawn(node, [join(here, "model.mjs"), String(PORT)], { env: { ...process.env, CAPTURE_CWD: PROJECT }, stdio: "ignore" });
+const model = spawn(node, [join(here, "model.mjs"), String(PORT), ...(inStory ? ["story"] : [])], { env: { ...process.env, CAPTURE_CWD: PROJECT }, stdio: "ignore" });
 try {
   tmux("new-session", "-d", "-s", "cap", "-x", String(COLS), "-y", String(ROWS), launch);
   await waitFor(has("❯ ", "manual mode"), "the prompt");
+  if (inStory) await storyFrames();
+  else await checkoutFrames();
+  writeFileSync(join(out, "frames.json"), JSON.stringify({ ...(inStory ? JSON.parse(readFileSync(join(out, "frames.json"), "utf8")) : {}), ...captured }, null, 2) + "\n");
+  writeFileSync(join(out, "colors.css"), terminalColors(out));
+} finally {
+  try { execFileSync("tmux", ["-L", SOCKET, "kill-server"], { stdio: "ignore" }); } catch {}
+  model.kill();
+}
+
+
+// One full-screen frame per state of the story, in the order it happens.
+async function storyFrames() {
+  const steps = (c) => c.steps.filter((s) => s[0] === "tool").map((s) => "→ " + s[1]);
+  const shot = (name) => save(name, "cap", { chatFrom: "❯ /shipgang" });
+  await type("/shipgang");
+  // Enter runs the entry the menu marks. A menu opened before the plugin's command exists keeps its mark on the
+  // live-chat skill when the command arrives above it, so the name is typed again for a fresh menu.
+  const menu = await waitFor(has("Message ACP agents"), "the /shipgang command in the menu");
+  const marked = (s) => /^\s*❯ \/shipgang\s+Message ACP agents/m.test(s);
+  if (!marked(menu)) {
+    await keys("C-u");
+    await type("/shipgang");
+    await waitFor(marked, "the /shipgang command marked in the menu");
+  }
+  await keys("Enter");
+  await waitFor(has("No agents yet"), "the empty Sessions list");
+  if (explore) await ready();
+  shot("story-empty");
+  // A backslash before Return starts a new line in the prompt.
+  for (const [i, line] of story.PROMPT.entries()) {
+    if (i) { await type("\\"); await keys("Enter"); }
+    await type(line);
+  }
+  shot("story-typed");
+  await keys("Enter");
+  // The chat wraps this line, so look for its start only.
+  await waitFor(has(story.INTRO.split(" ").slice(0, 3).join(" ")), "Claude's first line");
+  shot("story-sent");
+  for (const c of story.crew) {
+    story.open("new-" + c.agent);
+    await waitFor(paneRow(c.agent, "○ Idle"), c.agent + "'s session");
+    shot("story-new-" + c.agent);
+    story.open("send-" + c.agent);
+    await waitFor((s) => s.includes(c.label) && !s.includes("○ Idle"), c.agent + " at work");
+    shot("story-run-" + c.agent);
+  }
+
+  // Finishing an agent opens every gate it still waits at, in order.
+  const gates = (c) => c.steps.filter((s) => s[0] === "gate").map((_, i) => c.agent + "-" + (i + 1));
+  const watched = story.crew.at(-1);
+  await click(watched.label);
+  await waitFor(has("‹ Sessions", steps(watched)[0]), "the opened session");
+  await unhover();
+  shot("story-watch-1");
+  // The others end while this session is open, one after another.
+  for (const c of story.crew.slice(0, -1)) {
+    for (const g of gates(c)) story.open(g);
+    await sleep(700);
+  }
+  story.open(gates(watched)[0]);
+  // The pane wraps the finding, so look for its first word only.
+  await waitFor(has(watched.steps.findLast((s) => s[0] === "say")[1].split(" ")[0], "● Running"), "its finding");
+  shot("story-watch-2");
+  await click("‹ Sessions");
+  await waitFor((s) => s.includes("Find terminal") && s.split("✓ Done").length === story.crew.length, "the list with one still running");
+  await unhover();
+  shot("story-back");
+  story.open(gates(watched)[1]);
+  await waitFor((s) => s.split("✓ Done").length - 1 === story.crew.length, "all of them done");
+  shot("story-done-" + watched.agent);
+  story.open("summary");
+  // The verb is drawn at random and can hold an accent: "Sautéed".
+  await waitFor((s) => /✻ \p{L}+ for /u.test(s), "the summary");
+  shot("story-summary");
+}
+
+async function checkoutFrames() {
   await type(PROMPT);
   await keys("Enter");
   await waitFor(has("waiting agents in /shipgang"), "the delegation turn", 120_000);
   if (!explore) save("delegate", "cap", { from: "❯ Hand out" });
   await type("/shipgang");
   await keys("Enter");
-  await waitFor(has("Recent & active", "! Permission", "? Question"), "the Sessions list");
-  if (explore) {
-    process.stdout.write("ready\n");
-    await new Promise(() => {});
-  }
+  await waitFor(has("Permission", "Answer"), "the Sessions list");
+  if (explore) await ready();
   await frames();
-  writeFileSync(join(out, "frames.json"), JSON.stringify(captured, null, 2) + "\n");
-  writeFileSync(join(out, "colors.css"), terminalColors(out));
-} finally {
-  try { execFileSync("tmux", ["-L", SOCKET, "kill-server"], { stdio: "ignore" }); } catch {}
-  model.kill();
+}
+
+// The form keeps its draft and has no button that empties it. Ctrl+K removes one row of the box at a time.
+async function clearTask() {
+  await click("Task:");
+  for (let i = 0; i < 12 && !screen().includes("What should the agent do?"); i++) {
+    await keys("C-a");
+    await keys("C-k");
+  }
+  await waitFor(has("What should the agent do?"), "an empty task box");
 }
 
 async function frames() {
@@ -247,7 +361,7 @@ async function frames() {
     await sleep(1000);
   }
   tmux("resize-window", "-t", "cap", "-x", String(COLS), "-y", String(ROWS));
-  await waitFor((s) => s.split("\n")[0].includes("│") && s.includes("Recent & active"), "the docked pane again");
+  await waitFor((s) => s.split("\n")[0].includes("│") && s.includes("Find terminal"), "the docked pane again");
 
   await click("Board");
   await waitFor(has("No board open"), "the Board tab");
@@ -256,78 +370,72 @@ async function frames() {
   await click("Sessions");
 
   await click("Retry payment client");
-  await waitFor(has("Profile · agent-full-access", "→ Run npm test"), "the running session");
+  await waitFor(has("agent-full-access", "→ Run npm test"), "the running session");
   await unhover();
   save("session-running");
-  await click("Back");
+  await click("‹ Sessions");
 
-  await click("Review ›");
-  await waitFor(has("One call only. No rule saved."), "the permission request");
-  await click("Review", { line: "Reject" });
+  await click("Permission ›");
+  await waitFor(has("Review to allow"), "the permission request");
+  await click("Review to allow");
   await waitFor(has("Allow once"), "the permission review");
   await unhover();
   save("permission-review");
-  await click("Back");
+  await click("‹ Sessions");
 
-  // The same review where the site shows it. The tool input row holds dock - 5 cells and ShipGang cuts it at that
-  // cell, not at a space. An expanded pane gets about 44% of the terminal: 64 columns at 146 fit the whole input
-  // on one row; 50 columns at 114, for phones, cut it right after "npm test ".
-  await click("Expand", { line: "Map" });
-  for (const [cols, width, name, sign] of [
-    [146, 64, "permission-review-wide", '{"command":"npm test -- card-form"}'],
-    [114, 50, "permission-review-phone", '-- card-form"}'],
+  // The same review at the two sizes the site shows it. A wider pane gets about 44% of the terminal: 64 columns at
+  // 146, and 50 columns at 114 for phones.
+  await click("Wider pane");
+  for (const [cols, width, name] of [
+    [146, 64, "permission-review-wide"],
+    [114, 50, "permission-review-phone"],
   ]) {
     tmux("resize-window", "-t", "cap", "-x", String(cols), "-y", String(ROWS));
-    await waitFor((s) => dock(s).width === width && s.includes("Recent & active"), `the expanded pane at ${width} columns`);
-    await click("Review ›");
-    await waitFor(has("One call only. No rule saved."), `the permission request at ${width} columns`);
-    await click("Review", { line: "Reject" });
-    await waitFor(has("Allow once", sign), `the permission review at ${width} columns`);
+    await waitFor((s) => dock(s).width === width && s.includes("Find terminal"), `the wider pane at ${width} columns`);
+    await click("Permission ›");
+    await waitFor(has("Review to allow"), `the permission request at ${width} columns`);
+    await click("Review to allow");
+    await waitFor(has("Allow once"), `the permission review at ${width} columns`);
     await unhover();
     save(name);
-    await click("Back");
+    await click("‹ Sessions");
   }
   tmux("resize-window", "-t", "cap", "-x", String(COLS), "-y", String(ROWS));
-  await waitFor((s) => dock(s).width === 48 || s.includes("Compact"), "the pane at 110 columns");
-  await click("Compact", { line: "Map" });
-  await waitFor((s) => dock(s).width === 48 && s.includes("Expand"), "the compact pane again");
+  await waitFor((s) => dock(s).width === 48 && s.includes("Narrower pane"), "the pane at 110 columns");
+  await click("Narrower pane");
+  await waitFor((s) => dock(s).width === 48 && s.includes("Wider pane"), "the narrower pane again");
 
   await click("New agent");
   await click("Task:");
   await type(TASK);
   await keys("Escape");
-  await click("Send as written");
-  await click("Review", { line: "Cancel" });
+  await click("Review before sending");
   await waitFor(has("Review task", "May cost money", "Send to grok"), "the New agent review");
   await unhover();
   save("new-agent-review");
-  await click("Edit", { line: "Send to grok" });
-  await click("Cancel");
+  await click("‹ Edit", { line: "Send to grok" });
 
-  await click("New agent");
   await click("codex", { line: "● grok" });
   await click("Advanced");
   await click("read-only");
-  await click("Send as written");
   await click("Advanced");
-  await click("Task:");
+  await clearTask();
   await type(FIRST_TASK);
   await keys("Escape");
-  await click("Review", { line: "Cancel" });
+  await click("Review before sending");
   await click("Show full task");
   await waitFor(has("Review task", "Access · read-only", "Collapse task", "Send to codex"), "the codex review");
   await unhover();
   save("first-task-review");
-  await click("Edit", { line: "Send to codex" });
-  await click("Cancel");
+  await click("‹ Edit", { line: "Send to codex" });
+  await clearTask();
+  await click("‹ Sessions");
 
-  await click("Expand", { line: "Map" });
   await click("New agent");
-  await waitFor(has("Hide CLIs", "Advanced ▾"), "the expanded New agent form");
+  await waitFor(has("What should the agent do?", "Advanced ▾"), "the empty New agent form");
   await unhover();
   save("new-agent");
-  await click("Cancel");
-  await click("Compact");
+  await click("‹ Sessions");
 
   tmux("new-session", "-d", "-s", "watch", "-x", "80", "-y", "32",
     "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "dist/watch.mjs") + "' -agy-");

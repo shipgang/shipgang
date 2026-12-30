@@ -13,7 +13,15 @@ npm run dev
 
 Edit docs in `src/content/docs/docs/` and navigation in `src/sidebar.ts`. The build creates Markdown copies and `llms.txt`. Use `<Install />` for install instructions and `<Terminal />` for terminal frames. New MDX components need a Markdown equivalent in `src/markdown.ts`.
 
-For terminal changes, `npm run captures` regenerates frames in `src/captures/` with Docker, a local stand-in model and scripted agents. Use sample data only.
+For terminal changes, `npm run captures` regenerates frames in `src/captures/` with Docker, a local stand-in model and scripted agents. Use sample data only. `node captures/harness/run.mjs --story` recaptures only the demo story. A capture sometimes stops on a wait that timed out; run it again.
+
+Rebuild the frame font after a recapture, because Claude Code’s spinner glyph and closing verb change from run to run and the font holds only the characters the frames use:
+
+```sh
+uv run --with fonttools --with brotli python scripts/term-font.py <dejavu-fonts-ttf-2.37/ttf>
+```
+
+The source is DejaVu Sans Mono 2.37: unpack `dejavu-fonts-ttf-2.37.tar.bz2` from <https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37>.
 
 ## Verify changes
 

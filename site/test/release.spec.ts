@@ -14,6 +14,8 @@ test("a public GitHub release installs from owner/repo", () => {
   assert.equal(marketplaceSource(value), "owner/repo");
   assert.deepEqual(installCommands(value), ["/plugin marketplace add owner/repo", "/plugin install shipgang@shipgang"]);
   assert.match(installMarkdown(value), /^```\n\/plugin marketplace add owner\/repo\n/);
+  assert.deepEqual(installCommands(value, "shipgang-contacts"), ["/plugin marketplace add owner/repo", "/plugin install shipgang-contacts@shipgang"]);
+  assert.match(installMarkdown(value, "shipgang-contacts"), /\n\/plugin install shipgang-contacts@shipgang\n```$/);
 });
 
 test("other hosts keep the full repository address", () => {

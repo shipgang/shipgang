@@ -6,7 +6,7 @@ const MAX_DEPTH = 32;
 const HIDDEN = "[redacted · approval disabled]";
 const TOO_LARGE = "[truncated · approval disabled]";
 // Already-masked input can be unchanged by a second redaction pass.
-const INCOMPLETE = /[[<]\s*(?:redacted|masked|hidden|truncated|omitted|withheld)\b|\bapproval disabled\b|\p{Default_Ignorable_Code_Point}|\p{Cs}/iu;
+const INCOMPLETE = /[[<]\s*(?:redacted|masked|hidden|truncated|omitted|withheld)\b|\bapproval disabled\b|\p{Default_Ignorable_Code_Point}|\p{Cs}|\u2800/iu;
 export const incomplete = (text: string) => INCOMPLETE.test(text) || redact(text) !== text;
 const decisions = ["allow", "reject"] as const;
 type Decision = typeof decisions[number];
@@ -53,7 +53,12 @@ function prepare({ toolCall, options = [] }: Params) {
   const tooLarge = body.length > MAX_INPUT || input === TOO_LARGE || title === TOO_LARGE;
   const hidden = title === HIDDEN || input === HIDDEN || incomplete(body);
   const complete = !tooLarge && !hidden && !missing;
-  const review = tooLarge ? TOO_LARGE : hidden ? HIDDEN : missing ? "[missing raw input · approval disabled]" : body;
+  // Only the shown text changes: an input that is just the title's own command is printed once.
+  const echo = complete && toolCall?.title === title && content === undefined && locations === undefined
+    && !!raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).join() === "command"
+    && (raw as Record<string, unknown>).command === title;
+  const shown = echo ? title : title + (input ? "\n" + input : "");
+  const review = tooLarge ? TOO_LARGE : hidden ? HIDDEN : missing ? "[missing raw input · approval disabled]" : shown;
   const text = (bypass ? "⚠ OUTSIDE sandbox · " : "") + review;
   const ids = new Map<Decision, string>();
   for (const decision of decisions) {

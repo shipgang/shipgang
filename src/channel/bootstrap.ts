@@ -9,6 +9,7 @@ import { providerIds } from "./orca-identity.ts";
 import { changed, label, localCommand, selected, vendors, type Candidate, type Target } from "./targets.ts";
 import { LiveError } from "./rendezvous.ts";
 import { fingerprint, Unconfirmed } from "./wire.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const handle = (v: unknown): v is string => typeof v === "string" && v.startsWith("term_") && UUID.test(v.slice("term_".length));
 const ORCA = ["--environment", "local", "--json"];
@@ -98,7 +99,7 @@ export async function scanTargets(automatic: boolean) {
   const unavailable: string[] = [];
   const scan = async <T extends Candidate>(name: string, run: () => Promise<T[]>) => {
     try { return await run(); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") unavailable.push(name);
+      if (!isErrno(error, "ENOENT")) unavailable.push(name);
       return [];
     }
   };

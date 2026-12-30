@@ -65,6 +65,12 @@
   background: #ffffff20;
 }
 
+.lp-nav > .lp-gh {
+  justify-content: center;
+  inline-size: 44px;
+  margin-inline: -12px -10px;
+}
+
 /* Scenes: a clipped layer behind the section. The picture sits at the centre at a whole-number scale; the canvas
    replaces it once drawn. */
 
@@ -260,34 +266,24 @@
   transform: translateY(-2px);
 }
 
+/* Second to the main action: a dark glass the scene behind it cannot wash out. */
+.lp-button--quiet {
+  background: #08181bd9;
+  color: var(--sg-ink);
+  box-shadow: inset 0 0 0 1px #ffffff55, 0 6px 24px #02121066;
+}
+
+.lp-button--quiet:hover {
+  background: #14292dee;
+}
+
 .lp-show {
   position: relative;
   isolation: isolate;
   inline-size: min(72%, 1030px);
   margin: calc(var(--lp-sky) * 0.586 - var(--lp-top)) auto 0;
-  scroll-margin-top: 7vh;
-}
-
-.lp-pair {
-  display: flex;
-  gap: 6px;
-  position: absolute;
-  inset-inline-start: 6%;
-  inset-block-end: calc(100% - 3px);
-  z-index: 2;
-  pointer-events: none;
-  filter: drop-shadow(0 2px 2px #031111e6);
-}
-
-.lp-pair img {
-  inline-size: 76px;
-  block-size: 92px;
-  image-rendering: pixelated;
-  transition: opacity 0.22s;
-}
-
-.lp-pair .is-away {
-  opacity: 0;
+  /* The window, the crew under it and the steps fit one screen from "See it in action". */
+  scroll-margin-top: 8px;
 }
 
 /* The window in the port: a glass frame around it, and a title bar with lit buttons. */
@@ -299,12 +295,6 @@
   border: 7px solid transparent;
   border-radius: 21px;
   outline-color: #fff3;
-}
-
-/* The inner edge warms up while agents wait. */
-.lp-show .sg-replay__window::after {
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sg-hi) calc(var(--sg-warm) * 60%), var(--sg-terminal-border));
 }
 
 .lp-show .sg-replay__chrome {
@@ -336,16 +326,6 @@
 
 .lp-show .sg-replay__toggle {
   border-radius: 8px;
-}
-
-.lp-show:has(.is-paused) .lp-pair img {
-  transition: none;
-}
-
-@container sg-replay (max-width: 40rem) {
-  .lp-show .sg-replay__screen {
-    background: var(--sg-terminal-pane);
-  }
 }
 
 /* Sections */
@@ -652,7 +632,15 @@
   color: #ccdddc;
 }
 
-.lp-endcopy .lp-button {
+.lp-endcopy > .lp-button {
+  margin-block-start: 24px;
+}
+
+.lp-endact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 16px;
   margin-block-start: 24px;
 }
 
@@ -698,15 +686,10 @@
   }
 }
 
-/* Below this the two-column window would set its text under 12 px, so the pane stands alone in a narrower frame. */
+/* Below this the two-column window would set its text under 12 px, so a phone-width window slides between its halves. */
 @media (max-width: 1004px) {
   .lp-show {
     max-inline-size: 520px;
-  }
-
-  .lp-pair img {
-    inline-size: 38px;
-    block-size: 46px;
   }
 }
 
@@ -856,10 +839,6 @@
     border-radius: 16px;
   }
 
-  .lp-show .sg-replay__window::after {
-    border-radius: 12px;
-  }
-
   .lp-show .sg-replay__chrome {
     block-size: 38px;
   }
@@ -936,11 +915,6 @@
 }
 
 @media (max-width: 400px) {
-  .lp-pair {
-    inset-inline-start: 5%;
-    gap: 3px;
-  }
-
   :is(.lp-bio, .lp-warning) h3 {
     font-size: 16px;
   }

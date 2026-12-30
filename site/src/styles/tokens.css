@@ -80,6 +80,8 @@
   --sg-terminal-border: #41605e;
   --sg-terminal-radius: 12px;
   --sg-term: var(--sg-terminal-ground);
+  /* The terminal's default text; inverse cells such as the prompt cursor paint it as their ground. */
+  --sg-term-ink: #e6e6e6;
 
   /* Container paint, one per agent. */
   --sg-codex: #d75828;

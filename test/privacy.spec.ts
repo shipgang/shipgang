@@ -297,6 +297,10 @@ test("requests and tool boundaries never finalize split credentials", t => {
     'API_KEY=\\"first canary word\\"', "TOKEN=\nBearer canary", begin + "canary\ncanary\n" + end,
     "postgres://user:canary@host", "https://host/?access_token=canary&ok=1",
     "sk-canary0123456789abcdef", "ghp_canary0123456789abcdef", "github_pat_canary0123456789abcdef",
+    "Authorization: Basic canary01234567==", "Cookie: sid=canary; pref=canary", "Set-Cookie: sid=canary; HttpOnly",
+    "DB_PASS=canary", "MYSQL_PWD='canary words'", "STRIPE_KEY=canary", "curl -u user:canary https://example.invalid",
+    "glpat-" + "canary0123456789abcdef", "hf_" + "canary0123456789abcdef", "rk_live_" + "canary0123456789abcdef",
+    "https://hooks.slack.com/services/" + "T00000000/B00000000/canary0123456789abcdef",
     "eyJcanary0123456.eyJcanary0123456.canary0123456", "API_\x1b[32mKEY=canary",
     begin + "canary " + end, begin + "\ncanary\n" + end,
   ]) {
@@ -368,6 +372,16 @@ test("an interrupted long credential is never flushed to a transcript, pane or s
   assert.equal(final.error, "TOKEN=[redacted]");
   assert.doesNotMatch(read(), /canary|privatetail/);
   assert.equal(turn.drain().text, "");
+});
+
+test("a drain shows the last activity lines and counts the ones before them", t => {
+  const { turn } = fixture(t);
+  const lines = Array.from({ length: 130 }, (_, i) => "✓ step " + i);
+  for (const line of lines) turn.record(line);
+  assert.deepEqual(turn.drain().activity, ["… 70 earlier", ...lines.slice(70)]);
+  for (const line of lines.slice(0, 60)) turn.record(line);
+  assert.deepEqual(turn.drain().activity, lines.slice(0, 60));
+  assert.deepEqual(turn.drain().activity, []);
 });
 
 test("credentials are masked before the drain, preview and tool input limits", t => {
@@ -495,6 +509,21 @@ test("watcher strips terminal controls including partial tails and quotes legacy
   assert.doesNotMatch(output, /(?!\n)[\p{Cc}\p{Bidi_Control}]/u);
   assert.doesNotMatch(output, /^(?:■|▶)/m);
   assert.match(output, /partial/);
+});
+
+test("watcher prints a backlog whole and in order across read blocks", t => {
+  const { cwd } = fixture(t);
+  const path = join(cwd, "legacy.log");
+  const BLOCK = 65_536;
+  const row = (i: number) => "row " + i + " " + "x".repeat(70) + "\n";
+  let head = "";
+  for (let i = 0; Buffer.byteLength(head + row(i)) < BLOCK - 1; i++) head += row(i);
+  // The arrow's three bytes sit on both sides of the first block's end, in the middle of a line.
+  head += "y".repeat(BLOCK - 1 - Buffer.byteLength(head)) + "→ split\n";
+  const text = head + Array.from({ length: 2500 }, (_, i) => "→ later " + row(i)).join("") + "last";
+  writeFileSync(path, text);
+  assert.ok(Buffer.byteLength(text) > BLOCK * 3);
+  assert.equal(watch(path), text.split("\n").map(line => line ? "│ " + line : "").join("\n"));
 });
 
 test("agent-provided lines and metadata cannot impersonate trusted watcher records", t => {

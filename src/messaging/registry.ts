@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { lockDirectory } from "../platform/lock.ts";
 import { forget, markerPath, markOwner, retireChannels } from "./channel-owners.ts";
 import { trustedParent } from "./home.ts";
+import { isErrno } from "../platform/errno.ts";
 
 export interface Registration {
   sessionId: string;
@@ -34,7 +35,6 @@ const PREFIX = "claude:";
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const ALIAS = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const matches = (s: unknown, re: RegExp): s is string => typeof s === "string" && re.test(s);
-const isError = (e: unknown, code: string) => e instanceof Error && "code" in e && e.code === code;
 
 function checkPath(path: string) {
   if (typeof path !== "string" || !isAbsolute(path) || resolve(path) !== path || /\p{Cc}/u.test(path)) {
@@ -79,7 +79,7 @@ async function binding(path: string) {
     // Inodes can be recycled immediately after unlink.
     return { dev: String(s.dev), ino: String(s.ino), ctimeNs: String(s.ctimeNs) };
   } catch (e) {
-    if (!isError(e, "ENOENT") && !isError(e, "ENOTDIR")) throw e;
+    if (!isErrno(e, "ENOENT", "ENOTDIR")) throw e;
   }
 }
 
@@ -93,10 +93,10 @@ export async function directory(dir: string, create = false) {
   await checkParent(dir);
   if (create) {
     try { await mkdir(dir, { mode: 0o700 }); }
-    catch (e) { if (!isError(e, "EEXIST")) throw e; }
+    catch (e) { if (!isErrno(e, "EEXIST")) throw e; }
   }
   const s = await lstat(dir).catch((e: unknown) => {
-    if (!create && isError(e, "ENOENT")) return;
+    if (!create && isErrno(e, "ENOENT")) return;
     throw e;
   });
   if (!s) return false;
@@ -133,7 +133,7 @@ function checkFile(s: Stats) {
 
 async function stageExists(path: string) {
   const s = await lstat(path).catch((e: unknown) => {
-    if (isError(e, "ENOENT")) return;
+    if (isErrno(e, "ENOENT")) return;
     throw e;
   });
   if (!s) return false;
@@ -144,7 +144,7 @@ async function stageExists(path: string) {
 async function read(dir: string): Promise<RecordData[]> {
   const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
   const file = await open(join(dir, SNAPSHOT), flags).catch((e: unknown) => {
-    if (isError(e, "ENOENT")) return;
+    if (isErrno(e, "ENOENT")) return;
     throw e;
   });
   if (!file) return [];

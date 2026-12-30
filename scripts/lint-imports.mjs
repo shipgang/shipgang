@@ -11,19 +11,24 @@ const layers = {
   config: ["types"],
   domain: ["domain", "config", "types"],
   platform: ["platform"],
-  channel: ["channel", "messaging", "domain", "platform", "shared"],
+  channel: ["channel", "messaging", "domain", "platform", "shared", "contacts"],
   messaging: ["messaging", "types", "shared", "platform"],
   team: ["team", "platform", "messaging", "types"],
   // The manifest's engines range is the one source for the oldest supported Claude Code.
   mcp: ["mcp", "platform", "team", "domain", "config", "types", "shared", ".claude-plugin"],
   entry: ["mcp", "domain", "messaging", "config", "types"],
-  hooks: ["hooks", "types", "shared"],
+  hooks: ["hooks", "types", "shared", "contacts"],
   tests: ["tests", "hooks", "types"],
+  // Installed alone from its folder, so it may reach nothing outside it.
+  contacts: ["contacts"],
+  // The example connector the contacts tests load: a plugin of its own beside shipgang-contacts.
+  connector: ["connector", "contacts"],
 };
 
 function layer(file) {
   const [root, part] = file.split("/");
   if (file.startsWith("skills/relay-message/scripts/hooks/")) return "hooks";
+  if (file.startsWith("test/contacts-example/connector/")) return "connector";
   if (root !== "src") return root;
   if (["index.ts", "watch.ts", "message.ts", "intent.ts", "worker.ts"].includes(part)) return "entry";
   if (part === "config.ts") return "config";
@@ -59,8 +64,8 @@ function check(file) {
     if (from === "shared" && !name.startsWith(".")) report("portable-only");
     if (isBuiltin(name)) return;
     // These virtual modules are supplied by the terminal host, not npm.
-    if ((from === "hooks" || from === "tests") && name === "claude-code") return;
-    if (from === "tests" && name === "claude-code/testing") return;
+    if ((from === "hooks" || from === "tests" || from === "contacts" || from === "connector") && name === "claude-code") return;
+    if ((from === "tests" || file.startsWith("contacts/tests/")) && name === "claude-code/testing") return;
     if (name.startsWith("@agentclientprotocol/") && ["messaging", "team", "config", "hooks", "tests"].includes(from)) {
       report("no-acp");
     }

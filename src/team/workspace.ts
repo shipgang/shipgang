@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { FORMAT, metadata } from "./journal.ts";
+import { metadata } from "./journal.ts";
 import { openStorage, transaction } from "./storage.ts";
 
 export function workspace(cwd: string) {
@@ -28,16 +28,16 @@ export async function reattach(root: string, name: string, cwd: string, approval
       const stamp = [file.dev, file.ino, file.ctimeNs, file.size].join(":");
       const token = createHash("sha256").update(JSON.stringify([stamp, meta, cwd, target])).digest("hex");
       if (approval && approval !== token) throw new Error("STALE: board or folder changed. Review again.");
-      return { previous: meta.cwd, target, format: meta.format, token };
+      return { previous: meta.cwd, target, token };
     };
     const preview = transaction(storage, false, review);
     if (!approval) return { previous: preview.previous, next: preview.target.cwd, token: preview.token };
     storage.backup();
     transaction(storage, true, db => {
-      const { format, target } = review(db);
+      const { target } = review(db);
       db.prepare("UPDATE meta SET cwd=?, identity=?, epoch=epoch+1, revision=revision+1").run(target.cwd, target.identity);
       // Old reservations need a fresh path review in the new tree.
-      if (format === FORMAT) db.prepare("UPDATE claims SET workspace=?, stale=1, version=version+1 WHERE closed IS NULL").run(target.identity);
+      db.prepare("UPDATE claims SET workspace=?, stale=1, version=version+1 WHERE closed IS NULL").run(target.identity);
     });
   } finally { await storage.close(); }
 }

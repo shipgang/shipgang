@@ -72,8 +72,9 @@ class PrivateKeys {
   private notice() { return "\n[" + this.withheld + " lines withheld: unterminated key block]\n"; }
 }
 const ENV_NAME = /\b(?=[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|PRIVATE_KEY|ACCESS_KEY))[A-Z0-9_]+/;
-const ENV_FIELD = new RegExp(ENV_NAME.source + "[ ]*[=:]");
-const JSON_FIELD = /["'](?:[\w-]*[_-])?(?:accessToken|refreshToken|clientSecret|token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key)\\*["']\s*(?:[=:]|$)/i;
+const LOGIN_FIELD = /\b(?:DB_PASS|MYSQL_PWD|STRIPE_KEY) *=(?!=)/;
+const ENV_FIELD = new RegExp("(?:" + ENV_NAME.source + " *[=:]|" + LOGIN_FIELD.source + ")");
+const JSON_FIELD = /["'](?:[\w-]*[_-])?(?:accessToken|refreshToken|clientSecret|token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|DB_PASS|MYSQL_PWD|STRIPE_KEY|authorization|cookie|set-cookie)\\*["']\s*(?:[=:]|$)/i;
 export const credentialKey = (key: string) => JSON_FIELD.test(JSON.stringify(key) + ":");
 const QUERY_FIELD = /[?&#](?:key|api[_-]?key|(?:access_|refresh_|id_)?token|client_secret|password|signature)=/i;
 const BEARER = /\bBearer(?=\s|$)/i;
@@ -236,14 +237,25 @@ class QuotedValues {
     return result + text.slice(from);
   }
 }
-const SECRET_PATTERNS: [RegExp, string | typeof configValue][] = [
+const BASIC = /\bAuthorization: *Basic +/i;
+const COOKIE = /\b(?:Set-)?Cookie: */i;
+const CURL_USER = /(?<![\w-])curl(?: +-[\w-]+)* +(?:-u +|--user(?: +|=))/;
+function envValue(match: string, field: string, value: string) {
+  if (LOGIN_FIELD.test(field) && /^(?:[\w$]+\.)*[\w$]+(?:\(\)|\.[A-Z_]+);?$/.test(value)) return match;
+  return field + "[redacted]";
+}
+const SECRET_PATTERNS: [RegExp, string | typeof configValue | typeof envValue][] = [
   // A bounded scheme keeps a long run of word characters linear.
   [/(\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/:@]+:)[^\s/@]+@/gi, "$1[redacted]@"],
   [/\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]"],
-  [/\b(sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|xai-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,})/g, "[redacted]"],
+  [new RegExp("(" + BASIC.source + String.raw`)(?!auth(?:entication)?\b)[A-Za-z0-9+/]{4,}={0,2}`, "gi"), "$1[redacted]"],
+  [new RegExp("(" + COOKIE.source + String.raw`)(?=[\w.-]+=)[^\n]+`, "gi"), "$1[redacted]"],
+  [new RegExp("(" + CURL_USER.source + String.raw`)(?:"[^":\n]*:[^"\n]*"|'[^':\n]*:[^'\n]*'|[^\s:'"]*:[^\s'"]+)`, "g"), "$1[redacted]"],
+  [/(https:\/\/hooks\.slack\.com\/services\/)[\w-]+\/[\w-]+\/[\w-]+/gi, "$1[redacted]"],
+  [/\b(sk-[A-Za-z0-9_-]{16,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|glpat-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,})/g, "[redacted]"],
   [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "[redacted jwt]"],
   [new RegExp("(" + QUERY_FIELD.source + String.raw`)(?!\\["'])[^&#\s"'<>]+`, "gi"), "$1[redacted]"],
-  [new RegExp("(" + ENV_FIELD.source + String.raw`\s*)(?!\\["'])[^\s"']+`, "g"), "$1[redacted]"],
+  [new RegExp("(" + ENV_FIELD.source + String.raw`\s*)(?!\\["'])([^\s"']+)`, "g"), envValue],
   [CONFIG_VALUE, configValue],
 ];
 function mask(body: string, values = new QuotedValues(), final = true) {
@@ -258,9 +270,9 @@ export function redact(s: string) {
 
 // Only publish prefixes that cannot be rewritten by a later chunk. A URL may
 // still gain an @, and a short token may not yet meet the masking threshold.
-const TOKEN_STARTS = ["sk-", "sk_", "xai-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+const TOKEN_STARTS = ["sk-", "sk_", "rk_", "glpat-", "hf_", "xai-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
   "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "AKIA", "AIza", "eyJ", "npm_"];
-const RISK = new RegExp([FIELD.source, CONFIG_KEY, "-----", "://", "\\b(?:" + TOKEN_STARTS.join("|") + ")"].join("|"), "i");
+const RISK = new RegExp([FIELD.source, BASIC.source, COOKIE.source, CURL_USER.source, CONFIG_KEY, "-----", "://", "\\b(?:" + TOKEN_STARTS.join("|") + ")"].join("|"), "i");
 function stablePrefix(text: string) {
   const escape = text.search(/\p{Cc}/u);
   const clean = terminalText(escape < 0 ? text : text.slice(0, escape));
@@ -319,3 +331,6 @@ export class RedactedStream {
 
 export const singleLine = (s: string) => redact(s).replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trim();
 export const display = (s: string) => singleLine(s).slice(0, MAX_DISPLAY);
+// An agent's own line breaks stay; runs of blank lines shrink to one.
+export const lines = (s: string) => redact(s).split(/\r\n?|\n/)
+  .map(line => line.replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();

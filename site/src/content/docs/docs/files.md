@@ -8,15 +8,15 @@ sidebar:
   order: 14
 ---
 
-Open the agent in **Sessions** and choose **Activity → Copy transcript path**. In a narrow pane, **Activity** is **Log**. Open that file in a viewer that follows changes, or use the [transcript watcher](/docs/commands/). For a recently closed session, try **Sessions → More → History**. It lists up to 20 closures on this server, not every log on disk.
+Open the agent in **Sessions** and choose **Details → Copy path to full log**. Open that file in a viewer that follows changes, or use the [transcript watcher](/docs/commands/). For a recently closed session, open **Sessions → All sessions**, select a closed row, then choose **Copy transcript path**. The list includes up to 20 closures on this server, not every log on disk.
 
 Logs can contain your prompt, agent text, questions, answers, commands, output and diffs the agent reports. Redaction can miss sensitive information. Inspect the file before sharing even a small excerpt.
 
-If ShipGang can’t write the transcript header, the session won’t start. If a write fails later, the session continues. Tool results, the session’s **Activity** tab and **History** mark the transcript as incomplete. The next successful write marks the gap in the file. Check the actual changes rather than relying on a partial log.
+If ShipGang can’t write the transcript header, the session won’t start. If a write fails later, the session continues. Tool results, the session’s **Details** and the closed session in **All sessions** mark the transcript as incomplete. The next successful write marks the gap in the file. Check the actual changes rather than relying on a partial log.
 
 ## Delete a transcript
 
-Copy its path first. When the work is done, choose **Manage → Close… → Close session**. Check the path and delete that one `.log` file with your file manager. This leaves separate copies, such as reports or backups, untouched.
+Copy its path first. When the work is done, choose **Details → Close session… → Close session**. Check the path and delete that one `.log` file with your file manager. This leaves separate copies, such as reports or backups, untouched.
 
 On macOS and Linux, ShipGang creates the transcript directory with owner-only access (`0700`) and new logs with owner read/write access (`0600`). Other programs running as you can read them.
 
@@ -25,14 +25,14 @@ On macOS and Linux, ShipGang creates the transcript directory with owner-only ac
 These paths are relative to `~/.shipgang` unless you set [`SHIPGANG_HOME`](/docs/configuration/).
 
 - `transcripts/` contains managed session logs ending in `.log`. Closing a session keeps its log.
-- `reports/` holds optional role results as Markdown files named by UUID. Look for **Copy report path** in **Chat** or **Files** when a report is available.
+- `reports/` holds optional role results as Markdown files named by UUID. When a report is available, the session’s **Details** shows **Copy report path** under **SESSION**.
 - `teams/<board>/board.sqlite` holds the board, not the project files. Leaving the board doesn’t delete it.
 - `access/defaults.json` stores saved launch permissions. Keep the directory private (0700) and the file owner-only (0600). Use **Settings → Launch defaults** to change it.
 - `agents.json` is optional. It defines or overrides agent profiles.
 
 ## Back up a board
 
-Finish runs and close workers. Stop all readers and writers before copying the whole board directory, including any recovery journal. Keep permissions intact and put the backup somewhere private outside the repository. Don’t copy only the SQLite file. If you see **Upgrade & take over**, back up first: older versions can’t reopen the upgraded board.
+Finish runs and close workers. Stop all readers and writers before copying the whole board directory, including any recovery journal. Keep permissions intact and put the backup somewhere private outside the repository. Don’t copy only the SQLite file.
 
 When you [attach a board to a different folder](/docs/board/#the-project-folder-changed), ShipGang saves a verified copy named `before-attach-<id>.sqlite` beside `board.sqlite`. The copy has owner-only permissions (`0600`). Deleting the folder also deletes that copy.
 

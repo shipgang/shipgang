@@ -11,12 +11,14 @@ import { display, redact, type Origin } from "../transcript.ts";
 
 const MIN_SESSION_KEY = 6;
 const HISTORY_LIMIT = 20;
+const CLOSED_LIMIT = 4096;
+const MAX_CLOSED_ID = 1024;
 const RESERVE_MS = 900_000;
 const PREFIX = "shipgang:";
 const UNKNOWN_SESSION = "unknown session; agent_list shows the live ones";
 
 type RecordState = {
-  instance: string; owner: Origin; alias?: string; version: number;
+  instance: string; owner: Origin; alias?: string; version: number; created: number;
   reservation?: { from: string; handle: string; revision: string; expires: number };
   delivered?: { from: string; handle: string; promptId: string };
 };
@@ -48,6 +50,7 @@ export class Fleet {
   private readonly dedicated = new Map<string, Session>();
   private readonly starting = new Set<Session>();
   private readonly metadata = new WeakMap<Session, RecordState>();
+  private closedIds: { id: string; key: string; shortId: string }[] | undefined = [];
   private stopping = false;
 
   /** agents.json problems found at startup, shown in the pane. */
@@ -75,7 +78,7 @@ export class Fleet {
     }
     // Never publish a Team session in the map reachable by agent_* or Direct, even during start.
     if (manager) {
-      this.metadata.set(s, { version: 0, ...manager });
+      this.metadata.set(s, { version: 0, created: Date.now(), ...manager });
       this.sessions.set(s.id, s);
     } else this.dedicated.set(s.id, s);
   }
@@ -185,10 +188,14 @@ export class Fleet {
     const exact = this.sessions.get(id);
     if (exact) return exact;
     const key = id.replace(/-/g, "");
-    const hits = [...this.sessions.values()].filter(s => {
-      const k = s.id.replace(/-/g, "");
-      return s.shortId === id || (key.length >= MIN_SESSION_KEY && (k.startsWith(key) || k.endsWith(key)));
-    });
+    const matches = (candidate: string, shortId: string) => shortId === id
+      || (key.length >= MIN_SESSION_KEY && (candidate.startsWith(key) || candidate.endsWith(key)));
+    if (!this.closedIds) throw new Error("Session history limit reached; use the full session ID from agent_list");
+    if (this.closedIds.some(s => s.id === id)) throw new Error("This session is closed; agent_list shows the live ones");
+    if (this.closedIds.some(s => matches(s.key, s.shortId))) {
+      throw new Error("This key matches a closed session; use the full session ID from agent_list");
+    }
+    const hits = [...this.sessions.values()].filter(s => matches(s.id.replace(/-/g, ""), s.shortId));
     if (hits.length === 1) return hits[0];
     throw new Error(hits.length ? `session id "${id}" is ambiguous` : UNKNOWN_SESSION);
   }
@@ -199,6 +206,9 @@ export class Fleet {
     await s.close(by);
     if (this.sessions.get(s.id) !== s) return;
     this.sessions.delete(s.id);
+    // Evicting even one ID could silently redirect an old key. Fall back to exact IDs instead.
+    if (this.closedIds && (this.closedIds.length >= CLOSED_LIMIT || s.id.length > MAX_CLOSED_ID)) this.closedIds = undefined;
+    this.closedIds?.push({ id: s.id, key: s.id.replace(/-/g, ""), shortId: s.shortId });
     this.history.unshift({ instance, alias, by, agent: display(s.agent), transcript: redact(s.transcript.path), transcriptIncomplete: s.transcript.incomplete });
     this.history.length = Math.min(HISTORY_LIMIT, this.history.length);
   }

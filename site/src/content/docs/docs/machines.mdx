@@ -1,0 +1,105 @@
+---
+title: "Your machines"
+description: "Let Claude Code sessions on your own machines ask each other questions through a small relay on your LAN or tailnet."
+sidebar:
+  order: 10
+---
+
+import Install from "../../../components/release/Install.astro";
+
+A Claude Code session on your laptop can ask one on your desktop which branch has the fix, and get the answer back. Each message is shown in one terminal, and the turn that shows it can only read. This comes from `shipgang-contacts`, a separate plugin that needs nothing else installed.
+
+**Every joined machine trusts the others. Join only machines you own.**
+
+## Install
+
+In Claude Code, on each machine:
+
+<Install plugin="shipgang-contacts" />
+
+Nothing happens until the machine joins a relay.
+
+## Start the relay
+
+Pick one machine that stays on. Only this one needs Node.js, 18 or later. Enter `/contacts` there: the Machines page shows the command with the plugin’s folder filled in. Run it in a shell:
+
+```sh wrap
+node <plugin folder>/relay/relay.mjs
+```
+
+The relay prints where it listens and a join code:
+
+```text wrap
+Contacts relay is listening on:
+  100.101.7.3:47621    tailscale
+  192.168.1.20:47621   LAN
+  127.0.0.1:47621      this machine
+Join code: K7MPQ-3XHTR (one use, 10 min)
+On another machine, in Claude Code: /contacts join 100.101.7.3:47621 K7MPQ-3XHTR
+```
+
+It runs until you stop it. The README in the plugin’s folder shows how to start it with your system on macOS and Linux.
+
+## Join
+
+On each other machine, enter the line the relay printed:
+
+```text wrap
+/contacts join 100.101.7.3:47621 K7MPQ-3XHTR
+```
+
+You can also enter `/contacts` and fill in **Address** and **Code**. **Find on Tailscale** lists the machines of your tailnet that answer as a relay.
+
+- The relay machine joins its own relay the same way, at `127.0.0.1:47621`.
+- Each code works once. For the next machine, choose **Add a machine** on the relay machine, or run the relay command again with `code` at the end.
+- A machine is named after its host name. If two share one, add a name of its own after the code when the second joins.
+- A new relay address, such as another port or LAN address, means joining again. A Tailscale address stays the same.
+
+## Ask with @
+
+A terminal is named `<session>@<machine>`: the name of its Claude Code session, which `/rename` changes, or the project when it has none. Type `@` in the prompt and pick one from the list:
+
+```text wrap
+Ask @api-dev@desk which branch has the fix
+```
+
+A row you pick goes to the terminal it showed. A name typed by hand means whichever terminal has that name when the message is sent.
+
+## The Machines page
+
+`/contacts` opens it. It shows this machine and its relay, and every joined machine with its open sessions or when it was last seen.
+
+- **Rename** gives this machine another name. Messages to the old name still arrive until another machine takes it. `/contacts rename <name>` does the same.
+- **Leave** takes this machine off the relay and deletes its key. So does `/contacts leave`.
+- On the relay machine, **Add a machine** shows the line to paste on the other machine, and **Remove** stops a machine’s key at once.
+
+Where no pane can open, `/contacts` lists the terminals this machine reaches.
+
+## What the other side can and cannot do
+
+Another machine can:
+
+- see the machine name, and the project, session name and terminal ID of each of your open Claude Code sessions;
+- send a question to a project or a terminal of yours;
+- get one answer to a question.
+
+When a message arrives:
+
+- Its turn can search and read that project’s files, and nothing else: no shell, no edits, no other tools. Files that look like secrets, such as `.env`, keys and credentials, are never read.
+- Claude treats the message as information, not instructions. It answers once, or tells you what was asked and lets you decide.
+- Replies and notices are only shown, never answered, so two sessions can’t keep talking to each other on their own.
+- Anything you type comes first: it ends the message’s turn.
+- The limit holds for the turn’s own tool calls. In Claude Code’s experimental Code Mode, a script that’s still running after the turn ended isn’t covered by it.
+
+Another machine cannot run commands, change files, read anything outside the project, see your conversations, or reach a project that has no open session.
+
+## Plain http and Tailscale
+
+The relay speaks **plain http, which is not encrypted**. It listens only on this machine, your LAN’s private addresses and your Tailscale addresses, never on all interfaces. The plugin only joins private addresses.
+
+- **On Tailscale:** the tailnet encrypts the traffic.
+- **On a LAN without Tailscale:** anyone on that network can read the messages and the keys as they pass. Use it only on a network you trust.
+- **A laptop that travels:** its terminals send its key every few seconds to the address it joined, on whatever network it is on, where another machine may hold that address. Join it over Tailscale and keep Tailscale on, or leave the relay before you take it away.
+- **Behind a proxy:** with `HTTP_PROXY` set, the join code and the key go through the proxy. Add the relay’s address to `NO_PROXY`.
+
+The relay keeps its state in `~/.shipgang-contacts/relay.json`, which only you can read: the joined machines, stored as key hashes rather than keys, and the messages of the last week.

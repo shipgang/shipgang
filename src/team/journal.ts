@@ -11,7 +11,7 @@ const MAX_WATCHES = 100;
 const MESSAGE_BACKPRESSURE = 20_000;
 export const FORMAT = 4;
 
-export type Meta = { format: number; board: string; cwd: string; identity: string; epoch: number; revision: number };
+export type Meta = { board: string; cwd: string; identity: string; epoch: number; revision: number };
 
 export function initialize(db: DatabaseSync, board: string, cwd: string, identity: string) {
   db.exec(`
@@ -34,13 +34,8 @@ export function initialize(db: DatabaseSync, board: string, cwd: string, identit
     CREATE TABLE messages (seq INTEGER PRIMARY KEY REFERENCES events(seq), body TEXT NOT NULL,
       replyTo INTEGER REFERENCES messages(seq)) STRICT;
   `);
-  upgradeSchema(db, 1);
-  db.prepare("INSERT INTO meta VALUES (1,?,?,?,1,0)").run(board, cwd, identity);
-}
-
-export function upgradeSchema(db: DatabaseSync, format: number) {
-  if (format === 1) installRules(db);
-  if (format < 3) db.exec(`
+  installRules(db);
+  db.exec(`
     CREATE TABLE attempts (task INTEGER REFERENCES tasks(id), attempt INTEGER, instance TEXT NOT NULL,
       prompt TEXT NOT NULL, run TEXT NOT NULL, outcome TEXT NOT NULL, result TEXT,
       PRIMARY KEY(task, attempt), UNIQUE(instance, prompt)) STRICT;
@@ -53,6 +48,7 @@ export function upgradeSchema(db: DatabaseSync, format: number) {
       PRIMARY KEY(prompt,request)) STRICT;
     PRAGMA user_version=${FORMAT};
   `);
+  db.prepare("INSERT INTO meta VALUES (1,?,?,?,1,0)").run(board, cwd, identity);
 }
 
 // Each running turn may still need both an unknown event and its explicit resolution.
@@ -67,12 +63,12 @@ export function metadata(db: DatabaseSync): Meta {
   if (format === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
     throw new Error("INCOMPLETE: incomplete initialization. Use Create board to finish setup.");
   }
-  if (format !== FORMAT && format !== 1 && format !== 2 && format !== 3) {
+  if (format !== FORMAT) {
     throw new Error("SCHEMA: unsupported board version or incomplete initialization. Restore a compatible backup.");
   }
   const row = db.prepare("SELECT board,cwd,identity,epoch,revision FROM meta WHERE singleton=1").get();
   if (!row) throw new Error("CORRUPT: board metadata missing");
-  return { ...row, format } as Meta;
+  return row as Meta;
 }
 
 export function unread(db: DatabaseSync, actor: TeamActor) {
@@ -179,7 +175,6 @@ export class Journal {
   }
 }
 
-// Only on explicit lookup. An epoch without a takeover event has a full journal and cannot add records.
 export function lookupUserEvent(db: DatabaseSync, input: TeamLookup) {
   const kind = input.kind === "plan" ? "task.created" : input.kind === "run_message" ? "worker.sent" : "message.received";
   const events = db.prepare(`SELECT e.seq,e.id FROM requests r JOIN events e
@@ -188,8 +183,12 @@ export function lookupUserEvent(db: DatabaseSync, input: TeamLookup) {
     .all(input.requestId, kind);
   if (events.length !== 1) return { found: false };
   const { seq, id } = events[0];
-  const row = db.prepare("SELECT 1+count(*) AS epoch FROM events WHERE kind='board.takeover' AND seq<?").get(seq);
-  if (row?.epoch !== input.epoch || (input.kind === "plan" && !id)) return { found: false };
+  // Reattaching also advances the epoch. Older format-4 takeovers recorded only the word "takeover".
+  const owner = db.prepare("SELECT correlation FROM events WHERE kind='board.takeover' AND seq<? ORDER BY seq DESC LIMIT 1").get(seq);
+  const epoch = owner?.correlation === "takeover"
+    ? db.prepare("SELECT 1+count(*) AS epoch FROM events WHERE kind='board.takeover' AND seq<?").get(seq)?.epoch
+    : Number(owner?.correlation ?? 1);
+  if (epoch !== input.epoch || (input.kind === "plan" && !id)) return { found: false };
   return { found: true, seq: Number(seq), ...(input.kind === "plan" && { task: Number(id) }) };
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRow } from "../../types/index.d.ts";
 import { permissionReview } from "./permission.ts";
-import { handlerFor, teamQuestion, type Pending } from "../adapters.ts";
+import { askedQuestions, handlerFor, teamQuestion, type Pending } from "../adapters.ts";
 import { display, singleLine, type TurnOrigin } from "../transcript.ts";
 
 const MAX_QUESTION = 3000;
@@ -51,7 +51,8 @@ export class Requests {
     const clean = singleLine(handler.describe(p.params));
     const clipped = clean.length > MAX_QUESTION;
     const text = clipped ? clean.slice(0, MAX_QUESTION) + "… [truncated]" : clean;
-    return { id: p.id, kind, text: text.toWellFormed() };
+    const questions = askedQuestions(p.params, MAX_QUESTION);
+    return { id: p.id, kind, text: text.toWellFormed(), ...(questions && { questions }) };
   }
 
   answer(answer: string, requestId?: string, team = false) {

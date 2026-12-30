@@ -9,8 +9,8 @@ const pane = paneAt(46, 17);
 
 function setup(on: On, automatic = false) {
   const clock = mock.clock(on);
-  mock.store(on, automatic ? { ...installChecked, "local-terminal-v1": sessionId } : installChecked);
-  const state = { offers: [offer], calls: 0, register: 0, sessionId, tools: [] as string[], auto: [] as boolean[] };
+  mock.store(on, automatic ? { ...installChecked, "local-terminal-v2": sessionId } : installChecked);
+  const state = { offers: [offer], calls: 0, register: 0, sessionId, tools: [] as string[] };
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("command.register", () => ({ value: { command: "shipgang" } }));
   on("ui.open", () => ({ value: { isPlaced: true } }));
@@ -22,8 +22,6 @@ function setup(on: On, automatic = false) {
     if (e.argv[2] === "running") return { value: { exitCode: 0, stdout: JSON.stringify({ sessions: [], unavailable: [] }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
     if (e.argv[2] === "local-epoch") return { value: { exitCode: 0, stdout: JSON.stringify(sessionId), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
     if (e.argv[2] === "control") {
-      const { data } = JSON.parse(String(e.init?.stdin));
-      if (data.op === "auto") state.auto.push(data.on);
       return { value: { exitCode: 0, stdout: JSON.stringify({ ok: true, apps: [] }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
     }
     expect(e.argv[2]).toBe("discover");
@@ -31,22 +29,24 @@ function setup(on: On, automatic = false) {
     return { value: { exitCode: 0, stdout: JSON.stringify({ offers: state.offers }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
   });
   on("tool.list", () => ({ value: state.tools.map(name =>
-    ({ name, mcp: name !== "AskUserQuestion", registeredBy: { plugin: "shipgang" } })) as never }));
+    ({ name, mcp: true, registeredBy: { plugin: "shipgang" } })) as never }));
   on("tool.register", (_, e) => { state.register++; return { value: { tool: "mcp__shipgang__" + e.name } }; });
   return { state, clock };
 }
 
 async function mount($: Engine, interactive = true) {
   await $.session.start({ isInteractive: interactive, surface: "terminal", cwd: "/" });
-  await $.command.run({ command: "shipgang", args: "peers", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
-  return $.ui.mount(pane);
+  await $.command.run({ command: "shipgang", args: "", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
+  const ui = await $.ui.mount(pane);
+  await ui.press({ key: "settings" });
+  return ui;
 }
 
 
 test("Pair one app precedes account-wide access; choosing the audience neither scans nor shares", async ($, on) => {
   const { state, clock } = setup(on);
   const ui = await mount($);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   expect(state.calls).toBe(0);
   const choices = await ui.findAll({ type: "Button" });
   expect(choices.findIndex(b => b.key === "apps-paired")).toBeLessThan(choices.findIndex(b => b.key === "apps-local"));
@@ -62,7 +62,7 @@ test("Pair one app precedes account-wide access; choosing the audience neither s
   await ui.input({ key: "local-name", kind: "change", text: "review" });
   await ui.press({ key: "local-review" });
   const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
-  for (const part of ["@review", "OS account", "paid turns", "do project work", "tool permissions", "review every reply"]) expect(text).toContain(part);
+  for (const part of ["@review", "OS account", "paid turns", "project work or files", "tool permissions", "straight to the app"]) expect(text).toContain(part);
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
   expect(state.register).toBe(0);
   await ui.press({ key: "apps-cancel" });
@@ -79,7 +79,7 @@ test("Pair one app precedes account-wide access; choosing the audience neither s
 test("Local inline: complete policy and exact name before consent", async ($, on) => {
   const { state } = setup(on);
   const ui = await mount($);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
   await ui.press({ key: "apps-local" });
@@ -103,12 +103,12 @@ test("Apps: scan only on demand; review app, alias, code, cost, session and repl
   const { state, clock } = setup(on);
   const ui = await mount($);
   expect(state.calls).toBe(0);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   await ui.press({ key: "apps-paired" });
   expect((await ui.find({ key: "app:0" }))?.text).toContain("dashboard");
   await ui.press({ key: "app:0" });
   const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
-  for (const part of ["dashboard", "@review", "0123-4567-89AB", "00000000", "paid turns", "do project work", "review every reply", "restart"]) expect(text).toContain(part);
+  for (const part of ["dashboard", "@review", "0123-4567-89AB", "00000000", "paid turns", "project work or files", "straight to the app", "restart"]) expect(text).toContain(part);
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
   await ui.press({ key: "apps-pair" });
   expect(state.register).toBe(0);
@@ -128,7 +128,7 @@ test("Apps: inline review keeps the full target and match on the final page, res
   const { state, clock } = setup(on);
   state.offers = Array.from({ length: 8 }, (_, i) => ({ ...offer, code: String(i) + offer.code.slice(1), app: "d".repeat(31) + i }));
   const ui = await mount($);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   await ui.press({ key: "apps-paired" });
   await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
@@ -156,7 +156,7 @@ test("Apps: inline review keeps the full target and match on the final page, res
 test("Apps: noninteractive hosts do not expose app discovery or pairing", async ($, on) => {
   const { state } = setup(on);
   const ui = await mount($, false);
-  expect(await ui.find({ key: "apps" })).toBeUndefined();
+  expect(await ui.find({ key: "settings-apps" })).toBeUndefined();
   expect(state.calls).toBe(0);
   await ui.unmount();
 });
@@ -165,7 +165,7 @@ test("Apps: invalid discovery data and a changed session never reach registratio
   const { state, clock } = setup(on);
   state.offers = [{ ...offer, app: "wrong name" }, Object.assign({ ...offer }, { kind: "local" })];
   const ui = await mount($);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   await ui.press({ key: "apps-paired" });
   expect(await ui.find({ key: "app:0" })).toBeUndefined();
   state.offers = [offer];
@@ -182,11 +182,11 @@ test("Apps: invalid discovery data and a changed session never reach registratio
 test("Persistent scope survives a compact review and is never saved before tool readiness", async ($, on) => {
   const { clock, state } = setup(on);
   const ui = await mount($);
-  await ui.press({ key: "apps" });
+  await ui.press({ key: "settings-apps" });
   await ui.press({ key: "apps-local" });
   await ui.press({ key: "local-always" });
   const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
-  for (const part of ["This & future sessions", "resumed", "across projects", "paid turns", "review every reply"]) expect(text).toContain(part);
+  for (const part of ["This & future sessions", "resumed", "across projects", "paid turns", "straight to the app"]) expect(text).toContain(part);
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
   await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   for (let i = 0; i < 10 && await ui.find({ key: "apps-more" }); i++) {
@@ -201,15 +201,15 @@ test("Persistent scope survives a compact review and is never saved before tool 
   expect(state.register).toBe(2);
   await ui.redraw(pane.props);
   await ui.press({ key: "apps-refresh" });
-  expect(await ui.find({ type: "Text", text: /Here Off · New Off/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /Sharing is off here and by default/ })).toBeDefined();
   await ui.unmount();
 });
 
 test("Stopped here shows the default; global stop is reachable from compact pairing", async ($, on) => {
   const { state } = setup(on, true);
   const ui = await mount($);
-  await ui.press({ key: "apps" });
-  expect(await ui.find({ type: "Text", text: /Here Off · New On/ })).toBeDefined();
+  await ui.press({ key: "settings-apps" });
+  expect(await ui.find({ type: "Text", text: /Sharing is off here, on by default/ })).toBeDefined();
   await ui.press({ key: "apps-local" });
   await ui.input({ key: "local-name", kind: "change", text: "bad name" });
   await ui.redraw({ ...pane.props, bodyColumns: 24, scroll: { offset: 0, bodyRows: 6 } });
@@ -240,37 +240,4 @@ for (const { surface, isInteractive } of [{ surface: "terminal", isInteractive: 
   await clock.advance(2000);
   expect(reads).toBe(0);
   expect(state.register).toBe(0);
-});
-
-test("Auto reply: full consent to turn on, one press to turn off, and it fits both sizes", async ($, on) => {
-  const { state, clock } = setup(on, true);
-  state.tools = ["AskUserQuestion", "mcp__shipgang__submit_answer", "mcp__shipgang__search_project"];
-  on("ui.toast", () => ({ value: undefined }));
-  on("session.info", () => ({ value: { transcriptPath: "", isHosted: false } }));
-  on("process.spawn", async function* () {
-    yield { stream: "stdout" as const, text: '{"identity":"1.2"}\n' };
-    await new Promise(() => {});
-    return { value: { code: 0, signal: null } } as never;
-  });
-  const ui = await mount($);
-  await clock.advance(750);
-  await ui.press({ key: "apps" });
-  expect((await ui.find({ key: "auto-reply" }))?.text).toContain("Auto reply off");
-  expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
-  await ui.press({ key: "auto-reply" });
-  const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
-  for (const part of ["OS account", "marks which ones", "Unmarked questions still ask", "still blocked", "/clear"]) expect(text).toContain(part);
-  expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
-  await ui.press({ key: "auto-reply-on" });
-  expect(state.auto).toEqual([]);
-  await clock.advance(1000);
-  await ui.press({ key: "auto-reply-on" });
-  expect(state.auto).toEqual([true]);
-  await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
-  expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
-  expect((await ui.find({ key: "auto-reply" }))?.text).toContain("Auto on");
-  await ui.press({ key: "auto-reply" });
-  expect(state.auto).toEqual([true, false]);
-  expect((await ui.find({ key: "auto-reply" }))?.text).toContain("Auto off");
-  await ui.unmount();
 });

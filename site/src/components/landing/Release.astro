@@ -1,6 +1,7 @@
 ---
 import { isPublic, release } from "../../release.ts";
 import { site } from "../../site.ts";
+import GitHubMark from "../GitHubMark.astro";
 import Install from "../release/Install.astro";
 import Scene from "./Scene.astro";
 
@@ -13,7 +14,10 @@ const book = `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke
       <h2 id="release-title">Bring the crew aboard.</h2>
       <p>Version {site.version} is early. We’ve tested the agents mostly on macOS. In Claude Code:</p>
       <Install />
-      <a class="lp-button" href="/docs/install/">Install guide <Fragment set:html={book} /></a>
+      <div class="lp-endact">
+        <a class="lp-button" href="/docs/install/">Install guide <Fragment set:html={book} /></a>
+        <a class="lp-button lp-button--quiet" href={release.repository}><GitHubMark size={18} />Star on GitHub</a>
+      </div>
     </div>
   ) : (
     <div class="lp-endcopy">

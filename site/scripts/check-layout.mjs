@@ -1,6 +1,6 @@
 // No horizontal page scroll from 320 to 1440 px, with scripts on (motion allowed and reduced) and off; no terminal
 // frame cut off unless it is a scroll region; frames drawn in their own font; every page and code block on a dark
-// ground; the replay holds its "2 asks" still without scripts or motion and plays with both; the skip link is a docs
+// ground; the replay holds its still, four finished sessions, without scripts or motion and plays with both; the skip link is a docs
 // page's first Tab stop; no CSP violation, console error or page error; docs search runs under the CSP and indexes
 // page text only.
 import { browser, docsPages, NOT_FOUND, pages, report, serve } from "./lib.mjs";
@@ -17,10 +17,10 @@ let chrome;
 const problems = [];
 let runs = 0;
 
-/** The replay's pane text and asks count, read twice a little apart. */
+/** The replay's pane text, read twice a little apart. */
 const replayState = page => page.evaluate(() => {
   const root = document.querySelector(".sg-replay");
-  return root && { asks: root.dataset.asks, pane: root.querySelector(".sg-replay__pane")?.textContent ?? "" };
+  return root && { pane: root.querySelector(".sg-replay__pane")?.textContent ?? "" };
 });
 
 try {
@@ -54,9 +54,25 @@ try {
             cut: [
               ...screens.filter(s => !s.querySelector("pre[tabindex]") && s.scrollWidth > s.clientWidth + 1)
                 .map(s => `${s.closest("figure").dataset.frame} ${s.scrollWidth}/${s.clientWidth}`),
-              // The permission card and the replay window size their text to fit, and what spills is clipped.
-              ...[...document.querySelectorAll(".sg-perm__card pre, .sg-replay__window pre")].flatMap(pre => {
-                const frame = pre.closest(".sg-perm__card, .sg-replay__window");
+              // A phone shows the replay 48 columns at a time, so only a letter its edge cuts through is cut off.
+              ...[...document.querySelectorAll(".sg-replay__screen pre")].flatMap(pre => {
+                const screen = pre.closest(".sg-replay__screen"), style = getComputedStyle(screen), outer = screen.getBoundingClientRect();
+                // A phone clips the screen to its content box, so the slide never shows a sliver of the other half.
+                const box = { left: outer.left + parseFloat(style.paddingLeft), right: outer.right - parseFloat(style.paddingRight) };
+                const range = document.createRange();
+                const walk = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+                for (let node; (node = walk.nextNode());) for (let i = 0; i < node.length; i++) {
+                  // Rules are drawn the full width; clipping one cuts no word.
+                  if (/^[\s\u2500-\u257f]$/.test(node.data[i])) continue;
+                  range.setStart(node, i); range.setEnd(node, i + 1);
+                  const r = range.getBoundingClientRect();
+                  if ((r.left < box.right - 1 && r.right > box.right + 1) || (r.right > box.left + 1 && r.left < box.left - 1)) return ["sg-replay text cut at the window edge: " + JSON.stringify(node.data[i])];
+                }
+                return [];
+              }),
+              // The permission card sizes its text to fit, and what spills is clipped.
+              ...[...document.querySelectorAll(".sg-perm__card pre")].flatMap(pre => {
+                const frame = pre.closest(".sg-perm__card");
                 if (!pre.offsetParent) return [];
                 const box = frame.getBoundingClientRect(), pad = parseFloat(getComputedStyle(frame).paddingRight);
                 const over = pre.getBoundingClientRect().left + pre.scrollWidth - (box.right - pad);
@@ -75,7 +91,7 @@ try {
         if (replay && (!mode.javaScriptEnabled || mode.reducedMotion === "reduce")) {
           await page.waitForTimeout(1500);
           const later = await replayState(page);
-          if (replay.asks !== "2" || !/2 asks/.test(replay.pane)) problems.push(`${where(path)}: replay does not show its "2 asks" still`);
+          if (replay.pane.split("✓ Done").length !== 5) problems.push(`${where(path)}: replay does not show its still, four finished sessions`);
           if (later.pane !== replay.pane) problems.push(`${where(path)}: replay moves although it should stand still`);
         }
         runs++;
@@ -84,7 +100,7 @@ try {
     }
   }
 
-  // With scripts and motion the replay plays: the pane leaves the "2 asks" list within one round.
+  // With scripts and motion the replay plays: the pane leaves the finished list within one round.
   const withReplay = [];
   {
     const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } });

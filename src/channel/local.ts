@@ -48,7 +48,7 @@ export function localSessions(dir: string) {
     const wait = (requestId: string) => rpc({ op: "wait", requestId, instanceId: instance }, true);
     return {
       alias, sessionId, ask: (text: string, { mode, waitMs }: { mode?: Mode; waitMs?: number } = {}) => askOnce(send, wait, text, { mode, waitMs }), send, wait,
-      // A snapshot. The answered result carries the mode that applied.
+      /** "manual" only before 0.6.3, where the session's user could hold a reply for review. */
       async release() {
         const now = await rpc({ op: "session" });
         return record(now) && now.release === "auto" ? "auto" : "manual";

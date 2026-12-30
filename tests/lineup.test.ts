@@ -52,13 +52,10 @@ test("Template cards keep actions visible at intermediate dock heights and never
     await fits(bodyRows);
     expect(fieldInsets(await ui.drawn())).toEqual([0]);
     expect((await find("map-goal"))?.props.label).toBe(" Goal");
-    expect(await find("lineup:qa")).toBeDefined();
+    expect(await find("template:qa")).toBeDefined();
     expect(await find("open-board")).toBeDefined();
   }
-  await press("source:trial");
-  expect(await find("sources-back")).toBeDefined();
-  await press("sources-back");
-  await press("lineup:trial");
+  await press("template:trial");
   expect(await find("use-template")).toBeDefined();
   expect(writes).toHaveLength(0);
   await ui.unmount();
@@ -160,7 +157,7 @@ test("A template chosen before the goal explains all jobs; edits replace summari
 test("Report review stays above wrapped access text without skipping confirmation", async ($, on) => {
   const { ui, press, find, writes } = await setup($, on);
   await press("seat:2");
-  expect(await find("board-shortcut")).toBeDefined();
+  expect(await find("team")).toBeDefined();
   expect(await find("open-board")).toBeUndefined();
   await press("role-output");
   await press("output:report");
@@ -264,10 +261,6 @@ test("Lineup keeps edited briefs through goal changes, copies and renames; reset
   await press("reset-plan");
   expect(await find("template:trial")).toBeDefined();
   expect(await find("seat:2")).toBeUndefined();
-  await input("map-goal", "Manual fixture");
-  await press("manual-team");
-  expect(await find("review-role")).toBeUndefined();
-  expect(await find("add-role")).toBeDefined();
   expect(writes).toHaveLength(0);
   await ui.unmount();
 });
@@ -333,7 +326,7 @@ test("Lineup empty draft supports a custom profile and compact editing in 24×5"
   expect((await find("vendor:0"))?.text).toContain("Codex");
   await ui.redraw(compact);
   await fits(5);
-  expect(await find("plan-tabs")).toBeDefined();
+  expect(await find("open-board")).toBeDefined();
   await press("vendor:0");
   await fits(5);
   await press("pick:claude");
@@ -351,10 +344,6 @@ test("Lineup empty draft supports a custom profile and compact editing in 24×5"
   expect(await find("include-role")).toBeDefined();
   expect(await find("review-role")).toBeUndefined();
   await press("next-seat");
-  await press("plan-tabs");
-  await fits(5);
-  expect(await find("agents")).toBeDefined();
-  await press("team");
   await ui.redraw(pane.props);
   expect((await find("role-model"))?.text).toContain("haiku");
   expect((await find("role-brief"))?.props.value).toBe("Verify accessible labels");

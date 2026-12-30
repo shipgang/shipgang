@@ -1,10 +1,11 @@
 import type { EngineInterface, RenderInput } from "claude-code";
 import type { TeamRun, TeamTask, TeamUI, TeamUIForm, TeamWorker } from "../types";
-import { primaryAction } from "./appearance";
+import { ink, labelCells, primaryAction } from "./appearance";
 import { teamPrompt } from "../shared/team-prompt";
 import { ALLOW_DWELL_MS, beginTeamPermission, leaveTeamPermission, teamPermissionFrame, teamStep, teamVisible } from "./permission-state";
 import { permissionLines } from "./composer";
-import { quotedPath } from "./model";
+import { clean, PANE, quotedPath } from "./model";
+import { moveRing } from "./form-focus";
 import { fingerprint } from "./outbox";
 import { MAX_REASON, MAX_TEXT } from "./team-forms";
 import { apply, change, dispatch, field, go, refreshTeam } from "./team-state";
@@ -116,10 +117,17 @@ function geometry(e: Pane) {
 type Frame = NonNullable<ReturnType<typeof teamPermissionFrame>>;
 function permission($: EngineInterface, e: Pane, ui: TeamUI, p: Pending, frame: Frame, send: (answer: string) => Promise<void> | undefined) {
   const { Box, Button, Text } = $.ui.resolve(e);
-  const { rows, columns } = geometry(e);
+  const { rows: space, columns } = geometry(e);
+  const { run, current } = ui.snapshot!;
+  // Same rule as a session's review: Allow once only beside where the command runs and under which sandbox.
+  const rows = space - 1;
   const page = frame.page;
   const enough = rows > 0 && e.props.bodyColumns >= MIN_WIDTH;
-  const lines = enough ? permissionLines(p.text, columns) : [];
+  const access = !run!.sandbox ? "sandbox not specified" : run!.sandbox === "none" ? "no sandbox" : "sandbox " + clean(run!.sandbox);
+  const folder = quotedPath(current!.cwd);
+  // A folder cut to its ending could match another one, so a cut folder is also printed whole after the request.
+  const cut = labelCells(access + " · " + folder) > e.props.bodyColumns;
+  const lines = enough ? [...permissionLines(p.text, columns), ...(cut ? ["Folder", ...permissionLines(folder, columns)] : [])] : [];
   const total = enough ? Math.ceil(lines.length / rows) : 0;
   const visible = lines.slice(page * rows, (page + 1) * rows);
   const canAllow = visible.length > 0 && page === total - 1 && !!p.text.trim() && p.choices?.includes("allow");
@@ -134,6 +142,9 @@ function permission($: EngineInterface, e: Pane, ui: TeamUI, p: Pending, frame: 
       return;
     }
     if (typeof action === "number") {
+      // Same reason as a session's review: Returns that arrive together would press Allow once once it takes Next's focus.
+      await $.ui.focus({ requestId: PANE, key: "team-discard" }).catch(() => {});
+      moveRing("team-discard");
       if (teamStep(frame, action)) await field($, ui, { step: action });
       return;
     }
@@ -147,10 +158,14 @@ function permission($: EngineInterface, e: Pane, ui: TeamUI, p: Pending, frame: 
   return <Box flexDirection="column">
     <Box gap={1}>
       <Button plain key="team-discard" onPress={back}>Back</Button>
-      <Box flexGrow={1} flexShrink={1}><Text wrap="truncate-end">#{ui.query.id} · {ui.snapshot!.run!.agent}</Text></Box>
-      {e.props.bodyColumns >= SHOW_DEADLINE && <Text>by {new Date(ui.snapshot!.run!.deadline).toTimeString().slice(0, TIME_WIDTH)}</Text>}
+      <Box flexGrow={1} flexShrink={1}><Text wrap="truncate-end">#{ui.query.id} · {run!.agent}</Text></Box>
+      {e.props.bodyColumns >= SHOW_DEADLINE && <Text>by {new Date(run!.deadline).toTimeString().slice(0, TIME_WIDTH)}</Text>}
       {enough && <Text bold>{page + 1}/{total}</Text>}
     </Box>
+    {enough && <Box gap={1}>
+      <Box flexShrink={0}><Text color={ink.quiet}>{access} ·</Text></Box>
+      <Box flexShrink={1}><Text color={ink.quiet} wrap="truncate-start">{folder}</Text></Box>
+    </Box>}
     {enough ? <Box key="team-permission"><Text color="warning">{visible.join("\n")}</Text></Box> : <Text>Enlarge pane to review</Text>}
     <Box justifyContent="space-between">
       <Box key="team-permission-nav" gap={1}>
@@ -231,7 +246,12 @@ export async function runPanel($: EngineInterface, e: Pane, ui: TeamUI, t: TeamT
         {pending.kind === "question" && <Text>{pending.text}</Text>}
         <Box gap={1} flexWrap="wrap">
           {pending.choices?.includes("reject") && <Button key="team-deny" onPress={() => answer("reject")}>Reject</Button>}
-          <Button key="team-answer" onPress={() => begin("answer")}>{pending.kind === "permission" ? "Review permission" : "Answer"}</Button>
+          <Button key="team-answer" onPress={async () => {
+            await begin("answer");
+            if (pending.kind !== "permission") return;
+            await $.ui.focus({ requestId: PANE, key: "team-discard" }).catch(() => {});
+            moveRing("team-discard");
+          }}>{pending.kind === "permission" ? "Review permission" : "Answer"}</Button>
         </Box>
       </Box> : worker.state === "needs_input" && <Text color="warning">Incomplete or unsupported request · stop the run</Text>}
       <Button key="team-stop" onPress={() => begin("stop")}>Stop…</Button>

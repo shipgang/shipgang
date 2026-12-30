@@ -8,7 +8,7 @@ sidebar:
   order: 19
 ---
 
-ShipGang 0.6.2 is early. Use a trusted local account and a project you can recover.
+ShipGang 0.6.3 is early. Use a trusted local account and a project you can recover.
 
 ## Platform coverage
 
@@ -20,7 +20,7 @@ ShipGang doesn’t support sharing one home directory (`HOME`) across machines, 
 
 ## What the pane can see
 
-- Managed sessions belong to one running server. Reconnecting loses that roster. [History](/docs/files/) isn’t a way to resume a closed session.
+- Managed sessions belong to one running server. Reconnecting loses that roster. [All sessions](/docs/files/) isn’t a way to resume a closed session.
 - A transcript records what reaches ShipGang. **Files** is agent-reported, not a filesystem audit. Check the actual diff and tests before accepting work.
 - [Terminal discovery](/docs/terminals/) depends on the host, CLI and route. A missing card doesn’t prove a session is closed. An invitation or queued message doesn’t prove someone read it.
 - Model choices, usage and resume support vary. An interrupted turn may have changed files before the connection failed.

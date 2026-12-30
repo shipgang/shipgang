@@ -76,7 +76,7 @@ test("discovery is explicit; namesakes use different refs, drafts and receipts",
   const ui = await $.ui.mount(pane);
   expect(state.calls).toBe(0);
   state.rows.push({ ...busy, name: "spoof [112233]", ref: "aabb22" }, { ...idle, name: "no-ref", ref: "" });
-  await ui.press({ key: "peers" });
+  await $.command.run(command);
   expect((await ui.findAll({ type: "Button" })).filter(b => b.key?.startsWith("choose:"))).toHaveLength(2);
   await ui.input({ key: "filter", text: "aabb", kind: "change" });
   expect(await ui.find({ key: "choose:aaccee" })).toBeUndefined();

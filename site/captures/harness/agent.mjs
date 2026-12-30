@@ -1,7 +1,8 @@
 // Scripted ACP agent for product captures: sample work in an invented project, no model, no network.
-// argv[2] picks the script (permission | question | running | done); argv[3] names the CLI it stands in for.
+// argv[2] picks the script (permission | question | running | done | story); argv[3] names the CLI it stands in for.
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
+import { crew, gate } from "./story.mjs";
 
 const script = process.argv[2] ?? "done";
 const cli = process.argv[3] ?? "";
@@ -83,6 +84,16 @@ const scripts = {
     await sleep(200);
     done("e1", { content: edit });
     await say("Added a 1.4.1 entry above 1.4.0. No other files changed.\n");
+  },
+  // The demo story: this CLI's steps from story.mjs, held at each gate until the harness has its frame.
+  async story() {
+    let tools = 0, gates = 0;
+    for (const [kind, a, b] of crew.find(c => c.agent === cli).steps) {
+      if (kind === "say") await say(a);
+      if (kind === "tool") tool("s" + ++tools, a, b);
+      if (kind === "done") done("s" + tools);
+      if (kind === "gate") await gate(cli + "-" + ++gates);
+    }
   },
 };
 

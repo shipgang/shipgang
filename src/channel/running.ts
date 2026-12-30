@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { UUID } from "../../shared/channel.ts";
 import { hiddenCharacters } from "../../shared/characters.ts";
 import { redact } from "../redaction.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const MAX_BYTES = 8192;
 const MAX_TITLE = 200;
@@ -15,7 +16,7 @@ const TIMEOUT = 2000;
 const run = promisify(execFile);
 const MAX_OUTPUT = 1_048_576;
 const limits = { env: { LC_ALL: "C" }, timeout: TIMEOUT, killSignal: "SIGKILL" as const, maxBuffer: MAX_OUTPUT };
-const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
+const missing = (e: unknown) => isErrno(e, "ENOENT");
 
 type Detected = { cli: string; id: string; name: string };
 type Source = { cli: string; scan: () => Promise<Detected[]> };

@@ -1,52 +1,44 @@
-import { atom, read, update, type EngineInterface, type RenderInput } from "claude-code";
-import type { AgentRow, MainStats, Manager, ManagerUI, PeerList, View } from "../types";
+import { type EngineInterface, type RenderInput } from "claude-code";
+import type { Manager, ManagerUI, PeerList, View } from "../types";
 import { refresh } from "./activity";
 import { openChat } from "./composer";
 import { focusField } from "./form-focus";
 import { openNative } from "./peer-pane";
 import { switchPage } from "./navigation";
 import { openTerminal } from "./running";
-import { clipLabel, ink } from "./appearance";
+import { ink, primaryAction } from "./appearance";
 import { getManager } from "./controls";
-import { diagnostics, showDiagnostics } from "./diagnostics";
-import { inspector, onMap, profile, sessionCard, timeline } from "./inbox";
-import { RESET, startForm } from "./launch";
-import { patchManager, resize } from "./manage";
+import { diagnostics } from "./diagnostics";
+import { inspector, sessionRows } from "./inbox";
+import { startForm } from "./launch";
+import { resize } from "./manage";
 import { clean } from "./model";
-import { loadPeers, location, members } from "./peers";
-import { browser, filters, sameTarget, sessions, type Filter, type Session } from "./session-list";
+import { loadPeers, location, members, navigate } from "./peers";
+import { browser, closedSessions, sameTarget, sessions, type Session } from "./session-list";
 import { getView, selectedId } from "./state";
-import { planning } from "./team-goal";
-import { editable } from "./access";
+import { boardWorker } from "./team-goal";
+import { copyPath, transcriptGap } from "./manager-detail";
 
 type Pane = RenderInput<"Pane">;
-const inbox = atom({ plugin: "shipgang", key: "inbox" } as const, {}, { shape: "inbox-1" });
 const WIDE = 38;
 const SHORT = 5;
 const DOCK_MIN = 15;
-const TALL = 24;
-const MAX_LOG = 6;
-const TIME_WIDTH = 8;
-const GAUGE = 12;
-const FULL = 100;
-const HIGH = 80;
-const LOG_WIDTH = 12;
-const VENDOR_WIDTH = 16;
-const SEARCH_MARGIN = 18;
+const SEARCH_MARGIN = 20;
 const TINY_MARGIN = 8;
 const SEARCH_WIDE = 68;
-const DOCK_CHROME = 7;
-const DOCK_PAGE = 6;
-const HOME_CHROME = 6;
-const FULL_ACTIONS = 46;
-const INLINE_TOOLS = 53;
+const DOCK_CHROME = 5;
+const HOME_FOOTER = 1;
+const FULL_FOOTER = "   New agent   Find terminal Narrower pane ".length;
+const INSTANCE_SUFFIX = 8;
 const SHORT_PAGER = 30;
-const INLINE_RANGE = 78;
 
 let screen = browser();
 export function resetSessions() { screen = browser(); }
+export function sessionsHome() { return !screen.list && !screen.detail; }
+export function leaveSessions() { screen.leave(); }
+export function sessionsOrigin() { return screen.list ? "All sessions" : "Sessions"; }
 
-export async function sessionListVisible($: EngineInterface, view: View) {
+async function sessionListVisible($: EngineInterface, view: View) {
   if (!view.shown || !view.manager || view.notice || screen.detail) return false;
   const [ui, selected, health] = await Promise.all([getManager($), selectedId($), diagnostics($)]);
   return ui.page === "list" && !ui.busy && !selected && !health;
@@ -72,50 +64,10 @@ export async function sessionScroll($: EngineInterface, by: number): Promise<boo
   return true;
 }
 
-function browse($: EngineInterface, filter: Filter, rows: Session[]) {
-  screen.begin(filter, rows);
+function browse($: EngineInterface, rows: Session[]) {
+  screen.begin(rows);
   $.ui.invalidate("ui.render");
   return focusField($, "session-search");
-}
-
-export async function openAsks($: EngineInterface) {
-  if (!await browsing($)) return;
-  await browse($, "Asks", []);
-}
-
-function metrics($: EngineInterface, e: Pane, main: MainStats | undefined, rows: AgentRow[]) {
-  const { Box, Text } = $.ui.resolve(e);
-  const { tokens, compactWindow, usd } = main ?? {};
-  const window = compactWindow ?? main?.window;
-  const percent = compactWindow ? tokens === undefined ? undefined : Math.round(tokens * FULL / compactWindow) : main?.percent;
-  const fill = Math.max(0, Math.min(GAUGE, Math.round((percent ?? 0) * GAUGE / FULL)));
-  const color = (percent ?? 0) >= HIGH ? "warning" : ink.accent;
-  const fmt = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-  const wide = e.props.bodyColumns >= WIDE;
-  const events = rows.flatMap(r => (r.telemetry?.events ?? []).map(event => ({
-    ...event, name: clean(r.alias || r.agent),
-  }))).sort((a, b) => b.at - a.at).slice(0, MAX_LOG);
-  return <Box flexDirection="column">
-    {main ? <Box flexDirection="column">
-      <Text wrap="truncate-end"><Text bold color={ink.focus}>MAIN  </Text>{main.model}</Text>
-      <Text>
-        {percent !== undefined && <Text>{wide && <Text><Text color={color}>{"▰".repeat(fill)}</Text><Text dimColor>{"▱".repeat(GAUGE - fill)}</Text> </Text>}<Text bold>{percent}%</Text>  </Text>}
-        {window ? (tokens === undefined ? fmt.format(window) + " window" : fmt.format(tokens) + " / " + fmt.format(window)) : "Context not reported"}
-      </Text>
-      {!!compactWindow && !!main.window && <Text dimColor>Auto-compact window · model {fmt.format(main.window)}</Text>}
-      {usd !== undefined && usd > 0 && <Text dimColor>Estimated cost  <Text color="text">${usd.toFixed(2)}</Text></Text>}
-    </Box> : <Text dimColor>Main usage unavailable</Text>}
-    {events.length > 0 && <Box flexDirection="column">
-      <Text bold color={ink.quiet}>SESSION LOG</Text>
-      {events.map((event, i) => <Box key={String(i)} gap={1}>
-        {wide && <Box width={TIME_WIDTH} flexShrink={0}>
-          <Text dimColor>{new Date(event.at).toTimeString().slice(0, TIME_WIDTH)}</Text>
-        </Box>}
-        <Box width={wide ? LOG_WIDTH : TIME_WIDTH} flexShrink={0}><Text color={ink.focus} wrap="truncate-end">{event.name}</Text></Box>
-        <Box flexGrow={1} flexShrink={1}><Text wrap="truncate-end">{clean(event.text)}</Text></Box>
-      </Box>)}
-    </Box>}
-  </Box>;
 }
 
 function partial(view: View, peers: PeerList) {
@@ -125,19 +77,36 @@ function partial(view: View, peers: PeerList) {
     peers.loading && "Finding terminals…"].filter(Boolean).join(" · ");
 }
 
+export async function locateSession($: EngineInterface, key: string) {
+  const [ui, nav, view] = await Promise.all([getManager($), location($), getView($)]);
+  if (nav.page !== "team" || nav.board) return;
+  if (ui.busy || ui.page !== "list") { $.ui.toast("Finish the open agent form first"); return; }
+  const row = view.rows.find(r => r.instance && "acp:" + r.instance === key);
+  resetSessions();
+  if (row) { await openChat($, row, "team", view.manager?.server); return; }
+  await navigate($, { page: "agents", peer: "" });
+  await refresh($);
+  const current = await browsing($);
+  const match = current && sessions(current, await members($), false).find(s => s.key === key);
+  if (match) { screen.opened(match); $.ui.invalidate("ui.render"); }
+  else $.ui.toast("Session unavailable · check Sessions or /tasks");
+}
+
 async function openSession($: EngineInterface, e: Pane, session: Session, server: string) {
   const from = screen, list = screen.list;
   const [view, peers] = await Promise.all([browsing($), members($)]);
   const matches = view && screen === from && screen.list === list && !screen.detail && view.manager?.server === server
-    ? sessions(view, peers, e.surface === "terminal").filter(r => sameTarget(r, session)) : [];
+    ? ("closed" in session.target ? closedSessions(view.manager) : sessions(view, peers, e.surface === "terminal")).filter(r => sameTarget(r, session)) : [];
   const item = matches[0];
   if (!item || matches.length !== 1) {
     $.ui.toast("Session changed · choose it again");
     return;
   }
   const target = item.target;
+  if ("closed" in target) { screen.opened(item); $.ui.invalidate("ui.render"); return; }
   if ("member" in target) {
     const row = target.member.row;
+    if (target.member.source === "Board") return boardWorker($, target.member.task);
     if (!row) { screen.opened(item); $.ui.invalidate("ui.render"); return; }
     if (await openChat($, row, "agents", server)) from.opened(item);
     return;
@@ -153,32 +122,28 @@ function allSessions($: EngineInterface, e: Pane, rows: Session[], height: numbe
   const width = e.props.bodyColumns;
   const narrow = width < WIDE;
   const list = screen.list!;
-  const packed = inline && width >= INLINE_RANGE && height <= SHORT;
-  const capacity = inline ? Math.max(1, height - (packed ? 2 : 3))
-    : Math.max(1, Math.min(DOCK_PAGE, Math.floor((height - DOCK_CHROME) / 3)));
+  const capacity = Math.max(1, height - (inline ? 2 : DOCK_CHROME));
   const { start, count, slice } = screen.page(rows, capacity);
   const end = start + slice.length;
-  const filtered = list.filter !== "All" || !!list.query;
+  const filtered = !!list.query;
   const reload = async () => {
     if (screen.list === list && await browsing($)) await Promise.all([refresh($), loadPeers($, e.surface === "terminal")]);
   };
   const redraw = () => $.ui.invalidate("ui.render");
-  const change = (filter: Filter, value: string) => {
+  const input = (value: string) => {
     if (list !== screen.list) return;
-    screen.change(filter, value);
+    screen.change(value);
     redraw();
   };
-  const input = (text: string) => change(list.filter, text);
   const field = <Input rows={1} key="session-search" label={narrow ? "Find" : "Search"} value={list.query}
     placeholder={width >= SEARCH_WIDE ? "Name, CLI, project or ID" : narrow ? "ID" : "Name or ID"}
     submitLabel={inline && narrow ? "" : "filter"} onInput={input} onSubmit={input} />;
   const back = () => { if (screen.list === list) screen.back(); redraw(); };
   const turn = (by: number) => { if (screen.list === list) screen.turn(by); redraw(); };
-  const labels = { All: "All", Agents: "Agt", Terminals: "Term", Workers: "Work", Asks: "Asks" };
   const range = count ? start + 1 + "–" + end + (width < SHORT_PAGER ? "/" : " of ") + count : loading ? "Finding…" : "0 results";
   const suffix = loading && count ? " …" : "";
   const incomplete = !!issue && !loading;
-  const arrows = narrow || packed && !!issue;
+  const arrows = narrow;
   const prev = arrows ? "‹" : "‹ Prev", next = arrows ? "›" : "Next ›";
   const pager = <Box justifyContent="space-between" gap={1}>
     {start ? <Button plain key="inbox-prev" onPress={() => turn(-1)}>{prev}</Button> : <Text dimColor>{prev}</Text>}
@@ -187,69 +152,19 @@ function allSessions($: EngineInterface, e: Pane, rows: Session[], height: numbe
   </Box>;
   return <Box flexDirection="column">
     <Box justifyContent="space-between">
-      <Button plain key="inbox-back" onPress={back}><Text color={ink.focus}>{narrow ? "‹" : "‹ Back"}</Text></Button>
+      <Button plain key="inbox-back" onPress={back}><Text color={ink.focus}>{narrow ? "‹" : "‹ Sessions"}</Text></Button>
       {inline ? <Box width={width - (narrow ? TINY_MARGIN : SEARCH_MARGIN)}>{field}</Box> : <Text bold>All sessions</Text>}
-      {filtered ? <Button plain key="session-reset" onPress={() => change("All", "")}><Text color={ink.focus}>Reset</Text></Button>
+      {filtered ? <Button plain key="session-reset" onPress={() => input("")}><Text color={ink.focus}>Reset</Text></Button>
         : loading ? <Text dimColor>Loading</Text>
         : <Button plain key="session-refresh" onPress={reload}><Text color={ink.focus}>Refresh</Text></Button>}
     </Box>
     {!inline && <Box flexDirection="column" marginTop={1} marginBottom={1}>{field}</Box>}
-    <Box justifyContent="space-between" marginBottom={inline ? 0 : 1}>
-      {filters.map(f => f === list.filter ? <Text key={f} color={ink.accent} bold>{narrow ? labels[f] : f}</Text>
-        : <Button plain key={"filter:" + f} onPress={() => change(f, list.query)}><Text color={ink.focus}>{narrow ? labels[f] : f}</Text></Button>)}
-      {packed && pager}
-    </Box>
-    <Box flexDirection="column" height={capacity * (inline ? 1 : 3)}>
-      {slice.map(item => sessionCard($, e, item, inline, inline ? 0 : 1, () => open(item)))}
+    <Box flexDirection="column" height={capacity}>
+      {sessionRows($, e, slice, open)}
       {!count && <Text dimColor wrap="truncate-end">{loading ? "Finding sessions…" : filtered ? "No matches · try Reset"
         : issue || "No open sessions"}</Text>}
     </Box>
-    {!packed && pager}
-  </Box>;
-}
-
-async function utilities($: EngineInterface, e: Pane, manager: Manager, view: View) {
-  const { Box, Button, Text } = $.ui.resolve(e);
-  const state = await read($, inbox);
-  const { catalog } = manager;
-  const editableEntry = catalog.find(editable);
-  const width = e.props.bodyColumns;
-  const roomy = width >= WIDE;
-  const quick = !view.rows.length || !!state.quick;
-  const showMetrics = state.metrics ?? (view.rows.length > 0 && e.props.scroll.bodyRows >= TALL);
-  return <Box flexDirection="column">
-    <Box gap={2} flexWrap="wrap">
-      <Button plain key="history" onPress={() => patchManager($, { ...RESET, page: "history" })}>History</Button>
-      <Button plain key="diagnostics" onPress={() => showDiagnostics($, true)}>Diagnostics</Button>
-      {editableEntry && <Button key="defaults" plain onPress={() => startForm($, manager, editableEntry, true)}>Launch defaults ›</Button>}
-    </Box>
-    <Box justifyContent="space-between">
-      <Button plain key="inbox-metrics" onPress={async () => {
-        await update($, inbox, s => ({ ...s, metrics: !showMetrics }));
-      }}>{showMetrics ? "▾ " : "› "}{roomy ? "Context & log" : "Usage"}</Button>
-      {!!view.rows.length && !!catalog.length && <Button plain key="inbox-quick" onPress={async () => {
-        await update($, inbox, s => ({ ...s, quick: !quick }));
-      }}>{quick ? "▾ " : "› "}Quick launch</Button>}
-    </Box>
-    {quick && <Box flexDirection={roomy ? "column" : "row"} flexWrap="wrap" gap={roomy ? 0 : 1}>
-      {!catalog.length && <Text dimColor>No launch options configured</Text>}
-      {catalog.map(v => <Box key={v.agent}>
-        <Box width={roomy ? VENDOR_WIDTH : undefined}>
-          <Button key={"quick:" + v.agent} plain onPress={() => startForm($, manager, v)}>
-            <Text bold>{clipLabel(clean(v.agent), (roomy ? VENDOR_WIDTH : width) - 2)} <Text color={ink.focus}>›</Text></Text>
-          </Button>
-        </Box>
-        {roomy && <Text dimColor wrap="truncate-end">{[v.sandbox, v.permission].filter(Boolean).join(" · ") || v.policy.split(" · ")[0]}</Text>}
-      </Box>)}
-    </Box>}
-    {showMetrics && metrics($, e, view.main, view.rows)}
-    {timeline($, e, view.rows, width)}
-    {showMetrics && <Box flexDirection="column">
-      {view.rows.filter(row => row.origin !== "team").map(row => <Box key={row.id} justifyContent="space-between">
-        <Box flexShrink={1}><Text dimColor wrap="truncate-end">{clean(row.alias || row.agent)} · {clean(profile(row))}</Text></Box>
-        <Button plain key={"inbox-map:acp:" + row.instance} onPress={() => onMap($, "acp:" + row.instance)}>Map ›</Button>
-      </Box>)}
-    </Box>}
+    {pager}
   </Box>;
 }
 
@@ -258,54 +173,72 @@ export async function dashboard($: EngineInterface, e: Pane, view: View, manager
   const { bodyColumns: width, placement, scroll } = e.props;
   const terminal = e.surface === "terminal";
   const peers = await members($);
-  const all = sessions(view, peers, terminal);
+  const active = sessions(view, peers, terminal);
+  const all = screen.list ? [...active, ...closedSessions(manager)] : active;
   const banner = [manager.accessIssue && "Check private access/defaults.json · built-in launches unavailable", manager.configIssue && clean(manager.configIssue), ui.notice].filter(Boolean).join(" · ");
-  const height = scroll.bodyRows - (placement === "dock" && scroll.bodyRows > SHORT ? 2 : 1) - Number(!!banner);
-  const inline = placement !== "dock" || height < DOCK_MIN || width < WIDE;
+  const height = scroll.bodyRows - (screen.list ? 0 : placement === "dock" && scroll.bodyRows > SHORT ? 2 : 1) - Number(!!banner);
+  const compact = placement !== "dock" || width < WIDE;
   const issue = partial(view, peers);
   const open = (item: Session) => openSession($, e, item, manager.server);
   if (screen.detail) {
     const selected = all.find(r => r.key === screen.detail)?.target;
     const back = () => { screen.back(); $.ui.invalidate("ui.render"); };
+    if (selected && "closed" in selected) {
+      const item = selected.closed;
+      return <Box flexDirection="column">
+        <Button plain key="inbox-back" onPress={back}>‹ All sessions</Button>
+        <Text bold>{item.alias ? clean(item.alias) + " · " : ""}{clean(item.agent)}</Text>
+        <Text dimColor>Closed by {clean(item.by)} · {clean(item.instance).slice(-INSTANCE_SUFFIX)}</Text>
+        <Text wrap="truncate-start">{clean(item.transcript)}</Text>
+        {transcriptGap($, e, item.transcriptIncomplete)}
+        {copyPath($, e, "copy:" + item.instance, item.transcript, "transcript")}
+      </Box>;
+    }
     return selected && "member" in selected ? inspector($, e, selected.member, back) : <Box flexDirection="column">
       <Button plain key="inbox-back" onPress={back}>‹ Back</Button><Text color="warning">Selection unavailable</Text>
     </Box>;
   }
   if (screen.list) return <Box flexDirection="column">
     {!!banner && height >= 4 && <Text color="warning" wrap="truncate-end">{banner}</Text>}
-    {allSessions($, e, all, height, inline, issue, !!peers.loading, open)}
+    {allSessions($, e, all, height, compact || height < DOCK_MIN, issue, !!peers.loading, open)}
   </Box>;
-  const recent = screen.home(all);
-  const narrow = width < WIDE;
-  const tight = width < FULL_ACTIONS;
-  const compactTools = inline && width < INLINE_TOOLS;
-  const warning = recent.rows.slice(0, inline ? 3 : 4).find(item => item.warning)?.warning;
-  const spare = height - Number(!!issue) - Number(!!warning);
-  const cap = inline ? Math.min(3, Math.max(1, spare - 2)) : Math.min(4, Math.floor((spare - 3) / 3));
-  const cards = recent.rows.slice(0, cap);
-  const gap = !inline && spare >= cards.length * 3 + HOME_CHROME;
+  const { rows } = screen.home(all);
+  const left = width < FULL_FOOTER ? 1 : 2;
+  const resizeLabel = ui.large ? "Narrower pane" : "Wider pane";
+  const tight = width < FULL_FOOTER;
+  const resizeText = tight && ui.large ? "Narrower" : resizeLabel;
+  const find = tight ? "Find" : "Find terminal";
+  const empty = !rows.length && !issue && !banner;
+  const warning = rows.find(item => item.warning)?.warning;
+  const available = height - HOME_FOOTER - Number(!!issue) - Number(!!warning);
+  const count = rows.length + manager.history.length;
+  const overflow = manager.history.length > 0 || rows.length > available && rows.length > 1;
+  const cards = rows.slice(0, Math.max(1, available - Number(overflow)));
+  const gap = !compact && available >= cards.length * 2 ? 1 : 0;
   const first = manager.catalog[0];
-  const tools = <Button plain key="agent-tools" onPress={() => patchManager($, { utilities: !ui.utilities })}><Text color={ink.focus}>{ui.utilities ? "Less" : "More"}</Text></Button>;
-  const size = <Button plain key="resize" onPress={() => resize($)}><Text color={ink.focus}>{ui.large ? compactTools ? "−" : "Compact" : compactTools ? "+" : "Expand"}</Text></Button>;
-  const map = <Button plain key="map" onPress={() => onMap($)}><Text color={ink.focus}>Map</Text></Button>;
   return <Box flexDirection="column">
-    <Box justifyContent="space-between" marginBottom={gap ? 1 : 0}>
-      <Text bold>{compactTools ? "Recent" : !cards.length ? "Sessions" : recent.count === cards.length ? "Recently opened" : "Recent & active"}</Text>
-      {inline && map}{inline && tools}{inline && size}
-      <Button plain key="all" onPress={() => browse($, "All", recent.rows)}><Text color={ink.focus}>{compactTools ? "All ›" : "All sessions ›"}</Text></Button>
+    {overflow && <Box paddingLeft={left}>
+      <Button plain key="all" onPress={() => browse($, rows)}><Text color={ink.focus}>All sessions · {count} ›</Text></Button>
+    </Box>}
+    <Box flexDirection="column" gap={gap}>{sessionRows($, e, cards, open)}</Box>
+    <Box flexDirection="column" paddingLeft={left} paddingRight={1}>
+      {!!banner && <Text color={manager.accessIssue || manager.configIssue ? "error" : "warning"} wrap="truncate-end">{banner}</Text>}
+      {!!warning && <Text wrap="truncate-end" color="error">{clean(warning)}</Text>}
+      {!!issue && <Box gap={1}>
+        <Box flexShrink={1}><Text wrap="truncate-end" color="warning">{issue}</Text></Box>
+        {!peers.loading && <Button plain key="session-refresh" onPress={async () => {
+          await Promise.all([refresh($), loadPeers($, terminal)]);
+        }}>Retry</Button>}
+      </Box>}
+      {empty && <Box flexDirection="column" gap={height >= DOCK_MIN ? 1 : 0}>
+        <Text bold>No agents yet.</Text>
+        {height > SHORT && <Text>Ask Claude to hand a task to an agent{first ? ", or start one yourself:" : "."}</Text>}
+      </Box>}
+      <Box justifyContent="space-between" flexWrap="wrap" columnGap={1} marginTop={gap}>
+        {first && <Button plain key="new" onPress={() => startForm($, manager, first)}><Text {...primaryAction}>{tight ? "New" : " New agent "}</Text></Button>}
+        <Button plain key="peers" onPress={() => switchPage($, "peers", terminal)}><Text color={ink.focus}>{find}</Text></Button>
+        <Button plain key="resize" onPress={() => resize($)}>{resizeText}</Button>
+      </Box>
     </Box>
-    {!!banner && <Text color={manager.accessIssue || manager.configIssue ? "error" : "warning"} wrap="truncate-end">{banner}</Text>}
-    {!cards.length && !issue && <Text dimColor>No sessions yet</Text>}
-    {cards.map(item => sessionCard($, e, item, inline, inline ? 0 : 1, () => open(item)))}
-    {!!warning && <Text wrap="truncate-end" color="error">{clean(warning)}</Text>}
-    {!!issue && <Text wrap="truncate-end" color="warning">{issue}</Text>}
-    {gap && <Text color={ink.quiet}>{"─".repeat(width)}</Text>}
-    <Box justifyContent="space-between">
-      <Button plain key="peers" onPress={() => switchPage($, "peers", terminal)}><Text color={ink.focus}>{narrow ? "Find" : tight ? "Find terminal" : "Find terminal ›"}</Text></Button>
-      {first && <Button plain key="new" onPress={() => startForm($, manager, first)}><Text color={ink.focus}>{narrow ? "New" : tight ? "New agent" : "New agent ›"}</Text></Button>}
-      <Button plain key="plan-roles" onPress={() => planning($)}><Text color={ink.focus}>{narrow ? "Plan" : tight ? "Plan roles" : "Plan roles ›"}</Text></Button>
-    </Box>
-    {!inline && <Box justifyContent="space-between" marginTop={gap ? 1 : 0}>{map}{tools}{size}</Box>}
-    {ui.utilities && await utilities($, e, manager, view)}
   </Box>;
 }

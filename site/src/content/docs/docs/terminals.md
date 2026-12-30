@@ -5,7 +5,7 @@ sidebar:
   order: 9
 ---
 
-Local app sharing, Auto reply and Auto-connect rules all start **off** on a fresh setup. If you’ve used ShipGang before, check **Settings → App access** and **Settings → Auto-connect rules** for saved choices.
+Local app sharing and Auto-connect rules both start **off** on a fresh setup. If you’ve used ShipGang before, check **Settings → App access** and **Settings → Auto-connect rules** for saved choices.
 
 - **Another Claude session:** Send a message and look for the reply in your main chat.
 - **Another command-line interface (CLI):** Invite the session for a conversation, or use `/shipgang live` for one question.
@@ -34,7 +34,7 @@ Open `/shipgang live`. Choose a listening session, write one question and click 
 
 ### Help a CLI recognize invitations
 
-**Settings → Auto-connect rules** can add instructions to a receiving CLI’s global file. You can connect without this. Check the target file, exact edits and activation steps before enabling a rule. The rule lets the model join a direct invitation once and send non-sensitive replies without asking again. It doesn’t authenticate the sender, grant tool access or guarantee a connection. **Disable** removes the guidance, not an existing chat.
+**Settings → Auto-connect rules** can add instructions to a receiving CLI’s global file. You can connect without this. Check the target file, exact edits and activation steps before enabling a rule. The rule lets the model join a direct invitation once and send non-sensitive replies without asking again. It doesn’t authenticate the sender, grant tool access or guarantee a connection. **Disable** removes the guidance, not an existing chat. If ShipGang created the file, an empty one stays behind; delete it if you don’t need it.
 
 ## Let an app ask Claude
 
@@ -43,18 +43,18 @@ Open **Settings → App access** in the receiving session. **The app marks what 
 - **Answer only** is the default. For that turn, ShipGang blocks every tool except reading and searching the project, in any permission mode. Files outside the project, common secret files such as `.env` and private keys, and files your own **Read** rules deny are blocked too.
 - **Work** lets Claude edit files, run commands and change project configuration for that message. ShipGang tells Claude not to change its own permission settings or hooks, but doesn’t enforce it.
 
-The session’s permission mode decides what work needs your approval. In a mode that skips prompts, work runs without asking. It can start before you review the reply and may cost money. ShipGang can’t check who typed a message or recognize every secret. An answer can also draw on what’s already in the chat. In Claude Code’s experimental Code Mode, a script that’s still running when the answer turn ends is no longer limited to reading; your session’s permissions still apply. Share only with apps you trust, especially if an app passes on text from other people.
+The session’s permission mode decides what work needs your approval. In a mode that skips prompts, work runs without asking. It may cost money. ShipGang can’t check who typed a message. An answer can also draw on what’s already in the chat. In Claude Code’s experimental Code Mode, a script that’s still running when the answer turn ends is no longer limited to reading; your session’s permissions still apply. Share only with apps you trust, especially if an app passes on text from other people.
 
 An answer needs its own turn. If Claude is already working, or a message you typed is still waiting, the app is told it’s busy. If you send a message during an answer turn, that turn stops, Claude turns to you and the app is told it’s busy. Pressing **Esc** also stops it and closes the app’s question. Work can join the running turn. If a turn ends without a reply, the app is told right away, even if work was done.
 
 After you press **Esc**, Claude Code holds new app messages until you send something. ShipGang drops a held message if its question has closed by then.
 
-An app waits five minutes for a reply, or up to 30 if it asks to. Messages and replies can be up to 8,000 characters. A long reply is printed in the chat before you choose whether to send it.
+An app waits five minutes for a reply, or up to 30 if it asks to. Messages and replies can be up to 8,000 characters. A session takes one app message at a time. Others are told it’s busy.
 
-- **Pair one app:** start pairing in the app, click **Refresh**, select its request and compare the codes. If they match and you trust the app, confirm **Pair app**. Choose **Keep private** or **Send reply** for each answer. Select a paired app to **Revoke** it. Pair again after restart.
-- **Any app on this account:** Local sharing lets any app running as your OS user ask. Choose **This session only** or **This & future sessions**. The latter includes new and resumed terminal chats across projects. Check **Here** and **New** separately.
+**Replies go straight to the app.** Turning on sharing or pairing an app is your approval, so ShipGang doesn’t ask again for each reply. A reply can quote project files. Text that looks like a password, key or token is masked first, but ShipGang can’t recognize every secret.
 
-Local replies normally need review. If you enable **Auto reply** for the session, **the app chooses which questions skip review** by marking them. Unmarked questions still ask. A reply sent this way can quote project files. Reloading keeps this setting. `/clear` resets it.
+- **Pair one app:** start pairing in the app, choose **Pair one app ›**, click **Refresh**, select its request and compare the codes. If they match and you trust the app, confirm **Pair app**. Select a paired app to **Revoke** it. Pair again after restart.
+- **Any app on this account:** Local sharing lets any app running as your OS user ask. Choose **This session only** or **This & future sessions**. The latter includes new and resumed terminal chats across projects. The pane says where sharing applies, such as “Sharing is on here, off by default.” (“On here · Auto off” in a small pane). If you turned this on before 0.6.3, when you reviewed each reply, turn it on again after updating.
 
 To switch from Local to pairing, stop Local here first. To switch the other way, revoke paired apps first.
 

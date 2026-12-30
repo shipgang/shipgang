@@ -453,13 +453,13 @@ test("a finished Claude turn stays reserved until agent_wait collects it", async
     assert.equal(detail.status, "done");
     assert.equal(detail.origin, "claude");
     assert.equal(detail.canSend, false);
-    assert.equal(detail.response, "Hello done");
+    assert.equal(detail.response, "Hello\ndone");
     assert.doesNotMatch(JSON.stringify(detail), /private Claude task|line2/);
   }
   await assert.rejects(s.sendDirect("not yet"), /agent_wait/);
   await assert.rejects(s.send("not yet"), /agent_wait/);
   assert.equal((await s.wait(0))!.text, "Hello\ndone");
-  assert.equal(s.overview(true).response, "Hello done");
+  assert.equal(s.overview(true).response, "Hello\ndone");
   assert.equal(s.overview().canSend, true);
   await s.sendDirect("a direct prompt");
   const snap = (await s.wait(3000))!;
@@ -467,7 +467,7 @@ test("a finished Claude turn stays reserved until agent_wait collects it", async
   assert.equal(snap.status, "done");
   assert.equal(snap.text, "");
   assert.deepEqual(snap.activity, []);
-  assert.equal(s.overview(true).response, "Hello done");
+  assert.equal(s.overview(true).response, "Hello\ndone");
   assert.equal(s.overview().response, undefined);
   const log = readFileSync(s.transcript.path, "utf8");
   assert.match(log, /▶ CLAUDE → FAKE .*\n  private Claude task/);
@@ -655,7 +655,7 @@ test("expanded response is bounded, redacted across chunks, and excludes thought
   assert.ok(row.response!.length <= 2048);
   assert.match(row.response!, /XAI_API_KEY=\[redacted\]/);
   assert.doesNotMatch(JSON.stringify(row), /secret123|private|suffix/);
-  assert.doesNotMatch(row.response!, /[\p{Cc}\p{Bidi_Control}]/u);
+  assert.doesNotMatch(row.response!, /(?!\n)[\p{Cc}\p{Bidi_Control}]/u);
   assert.equal(s.overview().response, undefined);
   await s.close();
 });

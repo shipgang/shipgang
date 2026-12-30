@@ -12,7 +12,7 @@ import { serve } from "../src/channel/server.ts";
 import { endpoint } from "../src/platform/ipc.ts";
 import { root, helper, answer, delay, setup, check } from "./channel-fixture.mjs";
 
-test("UI pairing covers only a live ticket's draft, and never overrides policy", async t => {
+test("sharing covers only a live ticket's reply, and never overrides policy", async t => {
   const f = await setup(t);
   const { $, client, grants, change, discover, question, hooks } = f;
   const app = await client("demo");
@@ -40,39 +40,20 @@ test("UI pairing covers only a live ticket's draft, and never overrides policy",
   $.tool.list = async () => [{ name: answer, registeredBy: { plugin: "other" } }];
   assert.equal((await check(f, answer, draft)).decision, "ask");
   $.tool.list = list;
-  for (const value of ["auto", "acceptEdits", "plan", "bypassPermissions", "dontAsk", undefined]) {
+  for (const value of ["auto", "bypassPermissions", "dontAsk", undefined]) {
     $.state.get = async () => ({ value });
     assert.equal((await check(f, answer, draft)).decision, "ask");
   }
-  $.state.get = async () => ({ value: "default" });
+  $.state.get = async () => ({ value: "acceptEdits" });
   $.clock.now = () => Date.now() + 1_801_000;
   assert.equal((await check(f, answer, draft)).decision, "ask");
   $.clock.now = Date.now;
   assert.equal((await check(f, answer, { ...draft, to: "other" })).decision, "ask");
   assert.equal((await check(f, answer, draft)).decision, "allow");
   assert.equal((await check(f, "Bash", draft)).decision, "ask");
-  let review;
-  $.ui.ask = async (_, dialog) => { review = dialog; return "changed wording"; };
-  assert.equal((await hooks[answer]($, draft)).result, "No reply released.");
-  assert.deepEqual(review, { header: "ShipGang", options: ["Keep private", "Send reply"] });
+  assert.equal((await hooks[answer]($, draft)).result, "Reply sent.");
   assert.equal((await check(f, answer, draft)).decision, "ask");
 });
-
-test("manual pairing keeps normal tool prompts and missing reply UI prevents sharing", async t => {
-  const f = await setup(t);
-  const { $, client, question, run, local } = f;
-  const app = await client("manual");
-  const list = $.tool.list;
-  $.tool.list = async () => (await list()).filter(tool => tool.name !== "AskUserQuestion");
-  assert.match(await run(app.pair), /AskUserQuestion/);
-  assert.deepEqual(await local.list(), []);
-  $.tool.list = list;
-  assert.match(await run(app.pair), /Paired/);
-  await app.send({ op: "session" });
-  const { ticket } = await question(app);
-  assert.equal((await check(f, answer, { ticket, answer: "Synthetic answer" })).decision, "ask");
-});
-
 
 const persistent = { kind: "local", alias: "desk", remember: true };
 const stopAll = { kind: "all-off" };
@@ -90,7 +71,8 @@ for (const failure of ["missing relay executable", "blocked sender slot"]) test(
   assert.equal(receipt.state, "refused");
   assert.match(receipt.warning, /could not be delivered/);
   const client = await a.local.connect(a.sessionId);
-  assert.deepEqual(await client.ask("Another question"), { error: "rate_limited" });
+  const { state, entered } = await client.ask("Another question");
+  assert.deepEqual({ state, entered }, { state: "refused", entered: false });
 });
 
 test("a live helper with a PID invisible in this namespace keeps its sockets and registration", async t => {
@@ -162,22 +144,6 @@ test("Local consent covers new sessions; Stop here survives reload, Paired stays
   await assert.rejects(client.ask("old client"));
 });
 
-test("Stop all in another terminal invalidates an open review, including manual Local", async t => {
-  const first = await setup(t), other = await setup(t, first);
-  assert.equal((await other.change(await other.grants(), { ...persistent, remember: false })).ok, true);
-  assert.equal((await first.change(await first.grants(), persistent)).ok, true);
-  const client = await first.local.connect(other.sessionId);
-  const { ticket, receipt } = await other.question({ send: ({ text }) => client.ask(text) }, true);
-  other.$.ui.ask = async () => {
-    assert.equal((await first.change(await first.grants(), stopAll)).ok, true);
-    return "Send reply";
-  };
-  assert.ok((await other.hooks[answer](other.$, { ticket, answer: "Private draft" })).deny);
-  const outcome = await receipt;
-  assert.equal(outcome.answer, undefined);
-  assert.equal(outcome.state, "unknown");
-});
-
 test("Stop all during preflight and stale UI snapshots cannot resurrect Local", async t => {
   const a = await setup(t), b = await setup(t, a), c = await setup(t, a);
   assert.equal((await a.change(await a.grants(), persistent)).ok, true);
@@ -219,10 +185,9 @@ test("Failed consent CAS closes the provisional channel and failed automatic che
     b.$.session.info = async () => info;
     await b.start();
   }
-  assert.equal((await b.$.tool.list()).length, 1);
+  assert.equal((await b.$.tool.list()).length, 0);
   b.$.session.info = async () => ({ isHosted: false });
-  const list = b.$.tool.list;
-  b.$.tool.list = async () => (await list()).filter(t => t.name !== "AskUserQuestion");
+  b.$.tool.list = async () => [{ name: answer, registeredBy: { plugin: "other" } }];
   await b.start();
   assert.equal(b.children.length, 0);
   assert.equal((await b.grants()).local, false);
@@ -248,8 +213,8 @@ test("duplicate aliases require an exact shared session ID", async t => {
   } finally { await second.close(); inbox.close(); }
 });
 
-test("local is opt-in, connects by name or UUID, and a second client cannot consume a reviewed reply", async t => {
-  const { $, hooks, prompts, question, sessionId, local, change, grants, run, client } = await setup(t);
+test("local is opt-in, connects by name or UUID, and a second client cannot read the reply", async t => {
+  const { $, hooks, question, sessionId, local, change, grants, run, client } = await setup(t);
   assert.deepEqual(await local.list(), []);
   const old = await grants();
   assert.equal((await change(old, { kind: "local", alias: "review" })).ok, true);
@@ -263,8 +228,8 @@ test("local is opt-in, connects by name or UUID, and a second client cannot cons
   assert.match(prompt, /mode="work"/);
   assert.match(prompt, /&lt;\/message>\n&lt;\/shipgang>/);
   assert.deepEqual(await other.cancel(ask.requestId), { error: "unavailable" });
-  assert.equal((await hooks[answer]($, { ticket, answer: "Ready" })).result, "Reply released.");
-  assert.match(prompts[0], /local app .unverified./);
+  assert.equal((await hooks[answer]($, { ticket, answer: "Ready" })).result, "Reply sent.");
+  assert.match(prompt, /app="local app .unverified."/);
   assert.equal((await first.wait(ask.requestId)).answer, "Ready");
   assert.deepEqual(await other.get(ask.requestId), { error: "unavailable" });
   assert.equal((await change(await grants(), { kind: "off" })).ok, true);
@@ -272,46 +237,7 @@ test("local is opt-in, connects by name or UUID, and a second client cannot cons
   await assert.rejects(first.get(ask.requestId));
 });
 
-test("auto reply skips the dialog only for marked questions, survives reload, and ends with Stop all or Stop here", async t => {
-  const { $, hooks, prompts, question, sessionId, local, change, grants, start, end } = await setup(t);
-  const on = { kind: "auto-reply", on: true };
-  assert.equal((await change(await grants(), on)).ok, false);
-  assert.equal((await change(await grants(), persistent)).ok, true);
-  const first = await local.connect(sessionId);
-  assert.equal(await first.release(), "manual");
-  assert.equal((await change(await grants(), on)).ok, true);
-  assert.equal(await first.release(), "auto");
-  const send = (client, release) => ({ send: ({ requestId, text, threadId }) => client.send({ requestId, text, threadId, release }) });
-  const marked = await question(send(first, "auto"));
-  assert.equal((await hooks[answer]($, { ticket: marked.ticket, answer: "Ready" })).result, "Reply released without review.");
-  const { answer: text, release } = await first.wait(marked.ask.requestId);
-  assert.deepEqual({ text, release }, { text: "Ready", release: "auto" });
-  assert.equal(prompts.length, 0);
-  assert.equal((await grants()).sent, 1);
-
-  await end();
-  await start();
-  assert.equal((await grants()).auto, true);
-  const next = await local.connect(sessionId);
-  const plain = await question(send(next));
-  assert.match(plain.prompt, /mode="answer"/);
-  assert.match(plain.prompt, /The user reviews it/);
-  await hooks[answer]($, { ticket: plain.ticket, answer: "Checked" });
-  assert.equal(prompts.length, 1);
-  assert.equal((await next.wait(plain.ask.requestId)).release, "manual");
-
-  assert.equal((await change(await grants(), stopAll)).ok, true);
-  assert.equal((await change(await grants(), persistent)).ok, true);
-  assert.equal((await grants()).auto, false);
-  assert.equal((await change(await grants(), on)).ok, true);
-  assert.equal((await change(await grants(), { kind: "off" })).ok, true);
-  assert.equal((await change(await grants(), persistent)).ok, true);
-  await end();
-  await start();
-  assert.equal((await grants()).auto, false);
-});
-
-test("live-chat CLI finds Claude Local and waits for a reviewed answer", async t => {
+test("live-chat CLI finds Claude Local and waits for the answer", async t => {
   const { $, home, sessionId, hooks, change, grants, question } = await setup(t);
   const live = join(root, "skills/live-chat/scripts/live.mjs");
   const env = { HOME: home };
@@ -326,11 +252,11 @@ test("live-chat CLI finds Claude Local and waits for a reviewed answer", async t
     for await (const chunk of child.stdout) output += chunk;
     return JSON.parse(output);
   } }, true);
-  assert.equal((await hooks[answer]($, { ticket, answer: "Ready" })).result, "Reply released.");
+  assert.equal((await hooks[answer]($, { ticket, answer: "Ready" })).result, "Reply sent.");
   assert.equal((await receipt).text, "Ready");
 });
 
-test("local simple ask waits for review, even after a crash and fresh opt-in", async t => {
+test("local simple ask waits for the reply, even after a crash and fresh opt-in", async t => {
   const { $, hooks, question, local, change, grants, children } = await setup(t);
   const share = { kind: "local", alias: "review" };
   assert.equal((await change(await grants(), share)).ok, true);
@@ -343,12 +269,12 @@ test("local simple ask waits for review, even after a crash and fresh opt-in", a
   await assert.rejects(old.ask("Stale client"));
   const current = await local.connect("@review");
   const { ticket, receipt } = await question({ send: ({ text }) => current.ask(text) }, true);
-  await hooks[answer]($, { ticket, answer: "Reviewed" });
-  assert.equal((await receipt).answer, "Reviewed");
+  await hooks[answer]($, { ticket, answer: "Checked" });
+  assert.equal((await receipt).answer, "Checked");
 });
 
 test("optional auth is enforced by the paired backend, not sent to Claude", async t => {
-  const { $, hooks, prompts, home, children, run, question } = await setup(t);
+  const { $, hooks, home, children, run, question } = await setup(t);
   const program = `
     import { createChannel } from "./dist/channel.mjs";
     import { createInterface } from "node:readline";
@@ -371,9 +297,8 @@ test("optional auth is enforced by the paired backend, not sent to Claude", asyn
     return JSON.parse((await rows.next()).value);
   } }, true);
   assert.doesNotMatch(prompt, /fixture-permit|Not permitted/);
-  await hooks[answer]($, { ticket, answer: "Reviewed" });
-  assert.equal(prompts.length, 1);
-  assert.equal((await receipt).answer, "Reviewed");
+  await hooks[answer]($, { ticket, answer: "Checked" });
+  assert.equal((await receipt).answer, "Checked");
 });
 
 test("paired sessions are not locally discoverable and cannot be widened", async t => {
@@ -430,8 +355,8 @@ test("app pane: review one exact live request, stale snapshots cannot grant or r
   assert.deepEqual((await grants()).apps, []);
 });
 
-for (const decision of ["send", "dismiss", "cancel", "revoke"]) test("paired local round trip: " + decision, async t => {
-  const { $, hooks, home, prompts, client, question, sessionId, run, end } = await setup(t);
+for (const decision of ["send", "cancel", "revoke"]) test("paired local round trip: " + decision, async t => {
+  const { $, hooks, home, client, question, sessionId, run, end } = await setup(t);
   const app = await client("demo"), other = await client("other");
   assert.equal((await app.send({ op: "session" })).error, "offline");
   assert.match(await run(app.pair), /Paired demo/);
@@ -455,24 +380,18 @@ for (const decision of ["send", "dismiss", "cancel", "revoke"]) test("paired loc
   const submit = { ticket, answer: "Synthetic reply" };
   assert.ok((await hooks[answer]($, { ...submit, agentId: "other" })).deny);
   assert.ok((await hooks[answer]($, { ...submit, ticket: randomUUID() })).deny);
-  if (decision === "dismiss") $.ui.ask = async () => { throw new Error("dismissed"); };
   if (decision === "cancel") await app.send({ op: "cancel", requestId });
-  if (decision === "revoke") $.ui.ask = async (_, labels) => { await run("unshare demo"); return labels.options[1]; };
+  if (decision === "revoke") await run("unshare demo");
   const reply = await hooks[answer]($, submit);
-  if (decision === "send") assert.equal(reply.result, "Reply released.");
-  if (decision === "cancel" || decision === "revoke") assert.ok(reply.deny);
-  assert.equal(prompts.length, decision === "send" ? 1 : 0);
-  if (decision === "send") {
-    assert.match(prompts[0], /Question preview: "Synthetic question"/);
-    assert.match(prompts[0], /Reply: "Synthetic reply"/);
-  }
+  if (decision === "send") assert.equal(reply.result, "Reply sent.");
+  else assert.ok(reply.deny);
   assert.ok((await hooks[answer]($, submit)).deny);
   const outcome = await app.send({ op: "wait", requestId });
   if (decision === "revoke") assert.equal(outcome.error, "offline");
   else {
     assert.equal(outcome.requestId, requestId);
     assert.equal(outcome.threadId, threadId);
-    assert.equal(outcome.state, decision === "cancel" ? "cancelled" : decision === "send" ? "answered" : "refused");
+    assert.equal(outcome.state, decision === "cancel" ? "cancelled" : "answered");
   }
   assert.equal(outcome.answer, decision === "send" ? submit.answer : undefined);
   await end();

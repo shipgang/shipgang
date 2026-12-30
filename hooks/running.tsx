@@ -111,10 +111,10 @@ export function runningRows($: EngineInterface, e: Pane, rows: RunningPeer[], cl
   </Box>;
 }
 
-export function pairButton($: EngineInterface, e: Pane) {
+export function pairButton($: EngineInterface, e: Pane, short = false) {
   if (pairingBlocked()) return null;
   const { Button } = $.ui.resolve(e);
-  return <Button plain dimColor key="pair-copy" onPress={() => pairByCopy($)}>Pair by copy</Button>;
+  return <Button plain key="pair-copy" onPress={() => pairByCopy($)}>{short ? "Pair ›" : "Pair by copy ›"}</Button>;
 }
 
 function delivery(link: Link, short: boolean) {

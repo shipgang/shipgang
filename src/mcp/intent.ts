@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PANEL_MODE_EXIT, PANEL_OWNER_EXIT } from "../../shared/helper-exit.ts";
+import { isErrno } from "../platform/errno.ts";
 
 type PaneAction = { session: string; revision: string; message: string; request?: string };
 type IntentAction = PaneAction | { payload: string };
@@ -50,7 +51,7 @@ export function issueIntent(action: IntentAction) {
       const stat = lstatSync(path);
       if (stat.isFile() && now - stat.ctimeMs > TTL_MS) unlinkSync(path);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      if (!isErrno(e, "ENOENT")) throw e;
     }
   }
   const nonce = randomUUID();

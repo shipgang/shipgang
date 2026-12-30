@@ -42,7 +42,8 @@ try {
   for (const [file, limit] of Object.entries(limits)) fixture(file, lines(limit));
   fixture("types/index.d.ts", "export type Row = string;");
   fixture("hooks/state.ts", 'import type { Row } from "../types"; export type State = Row[];');
-  fixture("hooks/register.tsx", 'import "claude-code"; import "./state.ts";');
+  fixture("hooks/register.tsx", 'import "claude-code"; import "./state.ts"; import "../contacts/hooks/lock.ts";');
+  fixture("contacts/hooks/lock.ts", 'import "claude-code"; export const TOOL = "x";');
   fixture("tests/host.test.ts", 'import "claude-code/testing"; import "../hooks/register.tsx";');
   fixture("src/config.ts", 'import "node:fs"; export const timeout = 15_000;');
   fixture("node_modules/@agentclientprotocol/sdk/index.js", "export {};");
@@ -88,6 +89,7 @@ try {
     "src/mcp/up.ts": ['import "../message.ts";', "mcp -> entry"],
     "src/watch.ts": ['import "./index.ts";', "entry -> entry"],
     "hooks/up.ts": ['import type { X } from "../src/session.ts";', "hooks -> domain"],
+    "contacts/hooks/up.ts": ['import "../../hooks/state.ts";', "contacts -> hooks"],
     "tests/up.test.ts": ['import "../src/config.ts";', "tests -> config"],
     "hooks/value.ts": ['import "../types";', "contract-runtime"],
     "types/runtime.ts": ['import "node:fs";', "contract-runtime"],

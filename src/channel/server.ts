@@ -73,7 +73,7 @@ export async function serve(dir: string, cli: string, input: unknown) {
         return { error: "expired" };
       }
       if (closed || revoked) return { error: "closed" };
-      const handle = store.grant(app, offer !== undefined);
+      const handle = store.grant(app);
       // Reserve the endpoint first, but never serve an unclaimed request.
       socket = await listen(dir, app, code, (data, signal) => apps.has(app) ? handle(data, signal) : { error: "unavailable" });
       if (request && !await claim(dir, request)) return { error: "expired" };
@@ -99,10 +99,6 @@ export async function serve(dir: string, cli: string, input: unknown) {
       enabled = true;
       return { ok: true };
     }
-    if (local && data.op === "auto" && typeof data.on === "boolean") {
-      store.auto(data.on);
-      return { ok: true };
-    }
     if (!local && data.op === "grant") return add(data.app, data.code, data.offer);
     if (data.op === "list") return { apps: [...apps.keys()] };
     if (data.op === "revoke" && typeof data.app === "string" && apps.has(data.app)) {
@@ -111,16 +107,15 @@ export async function serve(dir: string, cli: string, input: unknown) {
     }
     if (data.op === "identify" && typeof data.wake === "string") return store.identify(data.wake, data.busy);
     if (data.op === "enter" && typeof data.ticket === "string") return store.enter(data.ticket);
-    if (data.op === "busy" && typeof data.ticket === "string") return store.busy(data.ticket);
-    if (data.op === "review" && typeof data.ticket === "string") return store.review(data.ticket, data.text);
-    if (data.op === "answer" && typeof data.ticket === "string") return store.answer(data.ticket, data.text, data.auto === true);
+    if (data.op === "busy" && typeof data.ticket === "string") return store.busy(data.ticket, data.entered);
+    if (data.op === "answer" && typeof data.ticket === "string") return store.answer(data.ticket, data.text);
     return { error: "invalid" };
   }
   try {
     const socket = await listen(dir, OWNER, ownerCode(key), control);
     owner = socket;
     if (local) {
-      const handle = store.grant(LOCAL, true);
+      const handle = store.grant(LOCAL);
       shared = await listen(dir, LOCAL, fingerprint(LOCAL, instanceId), async (data, signal) => {
         if (!enabled || closed || revoked || !record(data)) return { error: "unavailable" };
         const { client, ...request } = data;

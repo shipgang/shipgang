@@ -55,9 +55,6 @@ function start(): void {
     reduced.addEventListener("change", run);
     if (replay) {
       new MutationObserver(run).observe(replay, { attributes: true, attributeFilter: ["class"] });
-      replay.addEventListener("shipgang:replay", event => {
-        worker.postMessage({ id, asks: (event as CustomEvent<{ asks: number }>).detail.asks });
-      });
     }
   });
 }

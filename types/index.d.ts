@@ -13,12 +13,12 @@ export type Manager = {
   history: { agent: string; alias?: string; instance: string; transcript: string; transcriptIncomplete?: string; by: string }[];
 };
 export type ManagerUI = {
-  page: "list" | "new" | "history"; tab: "chat" | "activity" | "settings" | "files";
+  page: "list" | "new"; tab: "chat" | "activity" | "settings" | "files";
   agent: string; alias: string; cwd: string; sandbox: string; rename: string;
   permission?: string; defaults?: boolean; formId?: string;
-  advanced?: boolean; cliOpen?: boolean; utilities?: boolean; acknowledged?: boolean; fullTask?: boolean;
+  advanced?: boolean; cliOpen?: boolean; acknowledged?: boolean; fullTask?: boolean;
   confirm: string; option: string; busy: string; notice: string; large: boolean;
-  selected?: string; prompt?: string; route?: "direct" | "via" | "draft";
+  selected?: string; prompt?: string; route?: "direct" | "via";
   picker?: string; filter?: string; offset?: number;
 };
 export type Target = { session: string; revision: string };
@@ -29,8 +29,7 @@ export type Management =
     | { op: "rename"; alias: string } | { op: "configure"; id: string; value: string }));
 export type Telemetry = {
   model?: string; effort?: string; mode?: string;
-  started?: number; ended?: number;
-  events?: { at: number; text: string }[];
+  created?: number; started?: number; ended?: number;
 };
 export type AgentRow = {
   requestKind?: "permission" | "question";
@@ -64,6 +63,7 @@ export type AgentRow = {
     singleQuestion?: true;
     text: string;
     choices?: ("allow" | "reject")[];
+    questions?: { question: string; multiSelect?: true; options?: { label: string; description?: string }[] }[];
   };
   canSend?: boolean;
   current: string;
@@ -78,13 +78,12 @@ export type LiveChat = {
   items: LiveTarget[]; filter: string; offset: number; invited?: string; notice?: string; scan?: string; chosen?: LiveTarget;
   job?: { to: LiveTarget; token: string; startedAt: number; state: "waiting" | "answered" | "unknown" | "offline"; text?: string };
 };
-export type Navigation = { fromSessions?: boolean; setupCli?: string; settings?: string; inspect?: string; live?: boolean; appsAlias?: string; apps?: string; board?: boolean; page: "agents" | "peers" | "team" | "map" | "settings"; peer: string; filter: string };
+export type Navigation = { fromSettings?: boolean; fromSessions?: boolean; setupCli?: string; settings?: string; inspect?: string; live?: boolean; appsAlias?: string; apps?: string; board?: boolean; page: "agents" | "peers" | "team" | "settings"; peer: string; filter: string };
 export type StopReceipt = { at?: number; state: "stopping" | "unsent" | "refused" | "unknown" | "requested" | "reset" | "retry"; token: string };
 export type Delivery = { handoffFrom?: string; draftHash?: string; target: string; state: "sending" | "queued" | "error" | "unknown"; message: string };
 export type Share = { sessionId: string; socketPath: string; address?: string };
 export type VendorId = "grok" | "agy" | "codex" | "muse" | "pi" | "opencode";
 export type CliCheck = { agent: VendorId; status: "found" | "missing" | "npx-only" | "no-npx" | "node-version" | "custom" | "attached" | "unknown" };
-export type MainStats = { compactWindow?: number; model: string; percent?: number; tokens?: number; window?: number; usd?: number };
 export type TeamRole = "Builder" | "Reviewer" | "Researcher" | "Analyst";
 export type Specialist = "claude" | "grok" | "codex";
 export type PlanSlot = {
@@ -101,7 +100,7 @@ export type Planner = {
   open: boolean; goal: string; checks?: CliCheck[]; revision?: string; editor?: string;
   slots?: PlanSlot[]; selected?: string; customName?: string; profile?: TeamRole;
   pop?: "add" | "rename" | "vendor" | "model" | "output" | "goal" | "reset" | "guide" | "flow";
-  template?: string; sources?: boolean; templates?: boolean;
+  template?: string; templates?: boolean;
   request?: { id: string; expires: number }; proposal?: TeamSuggestion;
   suggested?: GraphDocument;
   server?: string; busy?: string; offer?: MemberOffer; notice?: string;
@@ -113,17 +112,13 @@ export type Planner = {
 export type GraphFact = { id: string; role: string; state: string };
 export type GraphLink = { from: string; to: string; kind: string; state: string };
 export type GraphDocument = { version: 1; nodes: GraphFact[]; links: GraphLink[] };
-export type MapUI = {
-  selected?: string; confirm?: string; detail?: boolean; list?: boolean; grouped?: boolean; page?: number; alerts?: boolean;
-  receipts?: Record<string, string>; menu?: boolean;
-};
-export type MapNode = { parentKey?: string; detached?: true; key: string; worktree?: string; stop?: { id: string; start: number; stamp: string }; branch: string; name: string; state: string; detail: string; reported?: boolean };
+export type MapNode = { task?: number; key: string; worktree?: string; name: string; state: string; detail: string; reported?: boolean };
 export type SessionMap = {
-  pins?: string[]; native?: MapNode[]; more?: number; background?: boolean; workers?: MapNode[]; board?: string; workerIssue?: string;
+  native?: MapNode[]; more?: number; background?: boolean; workers?: MapNode[]; board?: string; workerIssue?: string;
 };
 export type ReadIssue = "unsupported" | "invalid" | "timeout" | "waiting" | "unavailable";
 export type Diagnostics = { page: number; token: string; server?: string; checks?: CliCheck[]; status?: "checking" | "failed"; node?: string };
-export type View = { roster?: SessionMap; issue?: ReadIssue; graph?: SessionMap; main?: MainStats; manager?: Manager; rows: AgentRow[]; notice?: string; shown: boolean };
+export type View = { roster?: SessionMap; issue?: ReadIssue; graph?: SessionMap; manager?: Manager; rows: AgentRow[]; notice?: string; starting?: true; shown: boolean };
 
 export type TeamActor = "user" | "claude";
 export type TeamState = "waiting" | "ready" | "blocked" | "in_review" | "done" | "needs_changes" | "running" | "failed" | "cancelled" | "unknown";
@@ -217,13 +212,13 @@ export type TeamMutation = TeamRef & { requestId: string; action: TeamAction };
 export type TeamBinding = { board: string; selection: string };
 export type TeamReceipt = TeamRef & { op: "reconcile"; requestId: string; action: Extract<TeamAction, { op: "message" | "plan" | "run_message" }> };
 export type TeamLookup = Pick<TeamReceipt, "board" | "epoch" | "requestId"> & { kind: "plan" | "message" | "run_message" };
-export type TeamControl = { op: "reattach"; board: string; cwd: string; approval?: string } | TeamBatchAction | TeamDispatch | TeamWorkerControl | TeamReceipt | (TeamBinding & { op: "detach" }) | { op: "create" | "open"; board: string; cwd: string } | (TeamRef & { op: "confirm" | "leave"; upgrade?: true }) | ({ op: "apply" } & TeamMutation);
+export type TeamControl = { op: "reattach"; board: string; cwd: string; approval?: string } | TeamBatchAction | TeamDispatch | TeamWorkerControl | TeamReceipt | (TeamBinding & { op: "detach" }) | { op: "create" | "open"; board: string; cwd: string } | (TeamRef & { op: "confirm" | "leave" }) | ({ op: "apply" } & TeamMutation);
 export type TeamEvent = {
   promptId?: string; instance?: string; undelivered?: boolean; delivered?: boolean;
   seq: number; at: number; actor: TeamActor | "team"; kind: string; id?: number; generation?: number; attempt?: number;
   revision: number; body?: string; replyTo?: number; read?: boolean; superseded?: boolean;
 };
-export type TeamSummary = TeamRef & { reviews?: number; batches?: true; batch?: TeamBatch; attention?: number; presence?: number; workerCount?: number; upgradeRequired?: true; remaining?: number; mode: "owner" | "reader" | "pending"; cwd: string; unread: number; latest: number };
+export type TeamSummary = TeamRef & { reviews?: number; batches?: true; batch?: TeamBatch; attention?: number; presence?: number; workerCount?: number; remaining?: number; mode: "owner" | "reader" | "pending"; cwd: string; unread: number; latest: number };
 export type TeamSnapshot = {
   preview?: TeamBatchOffer; batchIssue?: string;
   claims?: TeamClaim[]; proposal?: { reason?: string; evidence?: string };
@@ -249,10 +244,11 @@ declare module "claude-code" {
     "mcp__shipgang__team_proposal": { ticket: string; members: unknown; links: unknown };
   }
   interface PluginState {
+    // shipgang-contacts owns it; its lock and ShipGang's may hold the same turn.
+    "shipgang-contacts": { reading: boolean };
     "shipgang": {
       view: Shaped<View>;
       manager: Shaped<ManagerUI>;
-      inbox: Shaped<{ selected?: string; metrics?: boolean; quick?: boolean }>;
       diagnostics: Shaped<Diagnostics | null>;
       team: Shaped<TeamPaneState>;
       receipts: Shaped<Record<string, Delivery>>;
@@ -263,7 +259,6 @@ declare module "claude-code" {
       localChoice: { sessionId: string; alias: string };
       nav: Shaped<Navigation>;
       planner: Shaped<Planner>;
-      mapUI: Shaped<MapUI>;
       teamAlert: Shaped<{ enabled: boolean; unread: number; attention?: number }>;
       peers: Shaped<PeerList>;
       liveChat: Shaped<LiveChat>;
@@ -278,7 +273,7 @@ export type TeamUIForm = {
   instance?: string; offer?: string; promptId?: string; requestId?: string; reason?: string; step?: number; review?: string;
   kind: "claim" | "revoke_claim" | "run_message" | "run" | "answer" | "resolve" | "stop" | "plan" | "edit" | "block" | "submit" | "accept" | "reject" | "reopen" | "message" | "leave";
   revision: number; taskRevision?: number; replyTo?: number;
-  title?: string; brief?: string; criteria?: string; depends?: string; owner?: string; priority?: string; text?: string;
+  title?: string; brief?: string; criteria?: string; depends?: string; text?: string;
 };
 export type TeamUIPage = { query: TeamQuery; offsets: number[] };
 export type TeamPaneState = Omit<TeamUI, "snapshot"> & { snapshot?: { current?: TeamSummary; key: string } };

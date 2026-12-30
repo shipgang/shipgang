@@ -20,7 +20,7 @@ The second task becomes ready when all prerequisites are accepted. Submitting ev
 
 1. In the session that opened the board for writing, choose **Workers** and pick an agent. Check the workspace and [access](/docs/access/). Leave **Team tools** off for a plain run.
 2. Choose **Start worker**. Startup may use your account and network, but it doesn’t send the task. Wait for **Idle**.
-3. Open a ready task with a brief and click **Assign** beside that worker. The **Owner** field alone is just a label.
+3. Open a ready task with a brief and click **Assign** beside that worker.
 4. Choose **Review run…** or **Review plain run…**. Read the exact prompt. The worker can use earlier tasks from that session. **Run once** starts one potentially paid turn with a 30-minute deadline.
 5. Return to the task for questions, permissions and evidence. Inspect the actual changes before accepting.
 
@@ -36,8 +36,7 @@ The second task becomes ready when all prerequisites are accepted. Submitting ev
 
 Stop active runs, close workers in **Workers**, then choose **Leave board…**. Tasks and mail stay on disk until you [delete the board](/docs/files/#delete-a-board).
 
-Only one server can write. If the owner has exited, reopen the board and review the takeover prompt. [Back up offline](/docs/files/#back-up-a-board) before upgrading an older board.
-
+Only one server can write. If the owner has exited, reopen the board and review the takeover prompt.
 For an unknown run, check the worker, transcript and side effects before using **Resolve unknown run…**. Closing a worker alone doesn’t prove all work stopped.
 
 ### The project folder changed

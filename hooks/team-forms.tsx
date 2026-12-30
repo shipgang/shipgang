@@ -1,5 +1,5 @@
 import type { EngineInterface, RenderElement, RenderInput } from "claude-code";
-import { ink, panel, primaryAction, spacious } from "./appearance";
+import { ink, primaryAction, spacious } from "./appearance";
 import type { TeamAction, TeamSummary, TeamTask, TeamUI, TeamUIForm } from "../types";
 import { hiddenCharacters } from "../shared/characters";
 import { apply, board, change, field, getTeam, reattach } from "./team-state";
@@ -11,7 +11,6 @@ type Pane = RenderInput<"Pane">;
 type Kind = Exclude<TeamUIForm["kind"], "run" | "answer" | "resolve" | "stop">;
 const SHORT_ROWS = 10;
 const MAX_TITLE = 120;
-const MAX_OWNER = 64;
 export const MAX_TEXT = 4096;
 export const MAX_REASON = 512;
 const MAX_EDGES = 1000;
@@ -45,8 +44,7 @@ export async function start($: EngineInterface, ui: TeamUI, kind: Kind, taskRevi
   if (!current) return;
   await change($, ui, { form: { kind, revision: current.revision, taskRevision, replyTo,
     ...(kind === "accept" && { review: batchStamp(current) }),
-    ...(t && { title: t.title, brief: t.brief, criteria: t.criteria, depends: t.depends.join(", "),
-      owner: t.owner, priority: String(t.priority) }) } });
+    ...(t && { title: t.title, brief: t.brief, criteria: t.criteria, depends: t.depends.join(", ") }) } });
   if ((kind === "plan" || kind === "edit") && (await getTeam($)).form?.kind === kind) await focusField($, "team-title");
 }
 
@@ -64,24 +62,20 @@ export function chooser($: EngineInterface, e: Pane, ui: TeamUI, refresh: Render
     </Box>
   </Box>;
   const input = (slug: string) => change($, ui, { slug });
-  const framed = spacious(e);
+  // The name and its two buttons come first, so even a 24-column pane shows how to open a board.
   return <Box flexDirection="column">
-    <Box flexDirection="column" {...(framed ? panel : {})} borderColor={ink.accent} marginBottom={framed ? 1 : 0}>
-      <Box justifyContent="space-between" gap={1}>
-        <Text bold color={ink.accent}>No board open</Text>{refresh}
-      </Box>
-      <Text dimColor>Use this workspace for manual tasks and messages. No automatic runs.</Text>
-      <Text>{quotedPath(ui.cwd)}</Text>
+    <Box justifyContent="space-between" gap={1} marginBottom={spacious(e) ? 1 : 0}>
+      <Text bold color={ink.accent}>No board open</Text>{refresh}
     </Box>
-    <Box flexDirection="column" paddingX={framed ? 2 : 0}>
-      <Input key="team-slug" label="Board" placeholder="project-name" value={ui.slug} submitLabel="edit" onInput={input} onSubmit={input} />
-      {SLUG.test(ui.slug) && ui.cwd.startsWith("/") ? <Box gap={1} flexWrap="wrap">
-        {ui.notice?.startsWith("WORKSPACE: board or workspace changed") &&
-          <Button key="team-attach-review" onPress={() => reattach($, ui)}>Review new folder…</Button>}
-        <Button key="team-open" onPress={() => board($, ui, "open")}>Open board</Button>
-        <Button key="team-create" onPress={() => board($, ui, "create")}>Create board</Button>
-      </Box> : <Text dimColor>Start with a lowercase letter · a-z, 0-9 or hyphens · up to 48 characters</Text>}
-    </Box>
+    <Input key="team-slug" label="Board" placeholder="project-name" value={ui.slug} submitLabel="edit" onInput={input} onSubmit={input} />
+    {SLUG.test(ui.slug) && ui.cwd.startsWith("/") ? <Box gap={1} flexWrap="wrap">
+      {ui.notice?.startsWith("WORKSPACE: board or workspace changed") &&
+        <Button key="team-attach-review" onPress={() => reattach($, ui)}>Review new folder…</Button>}
+      <Button key="team-open" onPress={() => board($, ui, "open")}>Open board</Button>
+      <Button key="team-create" onPress={() => board($, ui, "create")}>Create board</Button>
+    </Box> : ui.slug && <Text color="warning">Start with a lowercase letter · a-z, 0-9 or hyphens · up to 48 characters</Text>}
+    <Text dimColor>Manual tasks and messages. No automatic runs.</Text>
+    <Text wrap="truncate-start">{quotedPath(ui.cwd)}</Text>
   </Box>;
 }
 
@@ -106,18 +100,14 @@ function draftAction(draft: TeamUIForm, task?: TeamTask): TeamAction | string {
       }
     }
     if (depends.size > MAX_EDGES) return "Too many prerequisites";
-    const { criteria = "", brief = "", owner = "" } = draft;
-    if (owner.length > MAX_OWNER || hiddenCharacters(owner) || /\p{Cc}/u.test(owner)) return "Owner: up to 64 visible characters";
-    const value = draft.priority || "0";
-    if (!/^(?:[0-9]|10)$/.test(value)) return "Priority: integer from 0 to 10";
-    const priority = Number(value);
+    const { criteria = "", brief = "" } = draft;
     if (kind === "edit") {
       if (!task || task.revision !== draft.taskRevision) return "Task changed · cancel to review";
       if (depends.has(task.id)) return "A task cannot depend on itself";
-      return { op: kind, id: task.id, patch: { title, criteria, brief, owner, priority, depends: [...depends] } };
+      return { op: kind, id: task.id, patch: { title, criteria, brief, depends: [...depends] } };
     }
     return { op: kind, tasks: [{ title, ...(criteria && { criteria }), ...(brief && { brief }),
-      ...(owner && { owner }), ...(priority > 0 && { priority }), depends: [...depends] }] };
+      depends: [...depends] }] };
   }
   if (!task || task.revision !== draft.taskRevision) return "Task changed · cancel to review the latest version";
   const id = task.id;
@@ -154,7 +144,7 @@ export function form($: EngineInterface, e: Pane, ui: TeamUI, task?: TeamTask) {
   if (kind === "run" || kind === "answer" || kind === "resolve" || kind === "stop") return;
   const workers = kind === "leave" && !!c.workerCount;
   const rows = e.props.scroll.bodyRows < SHORT_ROWS ? 1 : 3;
-  const input = (key: "title" | "brief" | "criteria" | "depends" | "text" | "owner" | "priority", label: string, placeholder: string, lines = 1) => {
+  const input = (key: "title" | "brief" | "criteria" | "depends" | "text", label: string, placeholder: string, lines = 1) => {
     const edit = (value: string) => field($, ui, { [key]: value });
     return <Input key={"team-" + key} label={label} placeholder={placeholder} value={draft[key] ?? ""}
       rows={lines} submitLabel="edit" onInput={edit} onSubmit={edit} />;
@@ -171,14 +161,12 @@ export function form($: EngineInterface, e: Pane, ui: TeamUI, task?: TeamTask) {
       : kind === "plan" || kind === "edit" ? <Box flexDirection="column">
         {input("title", "Title", "What needs doing?")}
         {input("depends", "Wait for", "IDs, e.g. 2, 3")}
-        {input("owner", "Owner", "Optional label, not an agent binding")}
-        {input("priority", "Priority", "0–10")}
         {input("brief", "Brief", "Scope and context", rows)}
         {input("criteria", "Criteria", "How to check the result", rows)}
         {kind === "edit" && typeof action !== "string" && action.op === "edit" && <Box flexDirection="column">
           <Text bold>After saving</Text>
-          <Text>{action.patch.title} · {action.patch.owner || "Unassigned"} · priority {action.patch.priority}</Text>
-          <Text>Depends on: {taskNumbers(action.patch.depends ?? [])}</Text>
+          <Text>{action.patch.title}</Text>
+          {!!action.patch.depends?.length && <Text>Depends on: {taskNumbers(action.patch.depends)}</Text>}
           <Text dimColor>Changing inputs recalculates readiness. No worker starts.</Text>
         </Box>}
       </Box> : kind === "message" ? <Box flexDirection="column">

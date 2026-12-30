@@ -1,7 +1,7 @@
 import { atom, read, update, type EngineInterface, type Timer } from "claude-code";
 import type { TeamAction, TeamBatchAction, TeamControl, TeamDispatch, TeamPaneState, TeamQuery, TeamSnapshot, TeamSummary, TeamUI, TeamUIForm, TeamUIPage } from "../types";
 import { readWithDeadline } from "./deadline";
-import { control, lookupReceipt, recovery, startable, UNKNOWN, view } from "./team-wire";
+import { control, lookupReceipt, recovery, SLUG, startable, UNKNOWN, view } from "./team-wire";
 import { clean } from "./model";
 import { invalidateReviews, resumeAlerts, teamAlert as statusAlert, trackBoard, verifiedReviews } from "./team-alert";
 import { claimExpiry } from "./team-expiry";
@@ -104,7 +104,10 @@ async function load($: EngineInterface, patch?: Partial<TeamPaneState>, manual =
     await update($, team, state => {
       if (generation !== request) return state;
       const reset = replaced && state.snapshot ? { ...initial, ...lostReceipt(state), back: undefined, form: undefined, notice: "Board changed" } : {};
-      return { ...state, ...reset, attachment: undefined, batchReview: undefined, snapshot: { current: c, key }, cwd, loading: false, error: "", recovery: undefined, deadline };
+      // A folder already named like a board is offered once per folder, so a cleared name stays cleared.
+      const folder = cwd.split("/").filter(Boolean).at(-1) ?? "";
+      const slug = !c && !state.slug && state.cwd !== cwd && SLUG.test(folder) ? folder : state.slug;
+      return { ...state, ...reset, slug, attachment: undefined, batchReview: undefined, snapshot: { current: c, key }, cwd, loading: false, error: "", recovery: undefined, deadline };
     });
     if (generation === request) await trackBoard($, () => refreshTeam($), snapshot.current);
   } catch (error) {
@@ -158,7 +161,7 @@ export function board($: EngineInterface, ui: TeamUI, op: "open" | "create" | "c
   if (op === "open" || op === "create") {
     if (!c) return send($, ui, { op, board: ui.slug, cwd: ui.cwd });
   } else if (c && (op === "leave" || c.mode === "pending")) {
-    return send($, ui, { op, ...reference(c), ...(op === "confirm" && c.upgradeRequired && { upgrade: true as const }) });
+    return send($, ui, { op, ...reference(c) });
   }
 }
 
@@ -263,7 +266,7 @@ async function send($: EngineInterface, ui: TeamUI, action: TeamControl) {
     const reset = action.op !== "apply" || action.action.op === "plan";
     const notice = detach && latest.pendingReceipt ? "Detached · outcome unknown. Check the board before retrying."
       : action.op !== "apply" ? "" : action.action.op === "message" ? "Stored for Claude · not a prompt"
-      : action.action.op === "run_message" ? "Stored · check Inbox for worker acknowledgment" : action.action.op === "plan" ? "Task created · see Feed for its ID" : "";
+      : action.action.op === "run_message" ? "Stored · check Inbox for worker acknowledgment" : action.action.op === "plan" ? "Task created · it is the last task in Tasks" : "";
     await load($, { ...(reset && { ...initial, snapshot: undefined, back: undefined }), ...(detach && lostReceipt(latest)),
       busy: false, pendingReceipt: undefined, form: undefined, notice });
   } finally { writing = false; }

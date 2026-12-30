@@ -6,16 +6,17 @@ import { openLive } from "./live-chat";
 import { backFromPeer, bodyRows, cardRows, matchingRunning, runningDetail, runningRows, pairButton, sessionTag, terminalCard } from "./running";
 import { livePage } from "./live-peers";
 import { openSettings, settingsPage } from "./auto-settings";
-import { appsPage, openApps } from "./apps";
+import { appsPage } from "./apps";
 import { deliver, draft } from "./outbox";
 import { permissionLines } from "./composer";
+import { refresh as refreshSessions } from "./activity";
 import { focusField } from "./form-focus";
 
 const FILTER_MAX = 96;
 const SHORT_PANEL = 9;
 const MIN_HEADER = 40;
-const INLINE_TOOLS = 64;
-const SETUP_HEADER = "Settings › Auto-connect Pair by copy".length;
+const TOOLS_WIDTH = "Pair by copy ›  Ask once  Setup".length;
+const MIN_ROWS = 5;
 const MIN_COLUMNS = 24;
 type Pane = RenderInput<"Pane">;
 
@@ -90,15 +91,14 @@ async function compose($: EngineInterface, e: Pane, target: string) {
 }
 
 // Keep a record key rather than a page number when a refresh changes the order.
-let browser: { query: string; first?: string; editing?: boolean } = { query: "" };
+let browser: { query: string; first?: string } = { query: "" };
 
 export async function searchPeers($: EngineInterface, terminal: boolean) {
-  browser = { query: searchKey(undefined, ""), editing: true };
-  $.ui.invalidate("ui.render");
-  await Promise.all([focusField($, "filter"), loadPeers($, terminal)]);
+  browser = { query: searchKey(undefined, "") };
+  await loadPeers($, terminal);
 }
 
-export async function peersPage($: EngineInterface, e: Pane, terminal: boolean) {
+export async function peersPage($: EngineInterface, e: Pane, terminal: boolean, waiting: number) {
   const { Box, Button, Text, Input } = $.ui.resolve(e);
   const { peer, filter, apps, appsAlias, live, inspect, settings, setupCli } = await location($);
   if (terminal && settings) return settingsPage($, e, settings);
@@ -108,12 +108,15 @@ export async function peersPage($: EngineInterface, e: Pane, terminal: boolean) 
   if (peer) return compose($, e, peer);
   const { items, loading, notice, running, scanIssue } = await members($);
   const { width, inset } = paneGrid(e);
-  const rows = bodyRows(e);
-  if (width < MIN_COLUMNS || rows < 4) return <Text>Need 24 × 5</Text>;
+  const rows = e.props.scroll.bodyRows;
+  const back = <Button plain key="agents" onPress={async () => {
+    await navigate($, { page: "agents", peer: "" });
+    await refreshSessions($);
+  }}>‹ Sessions{waiting > 0 && width >= MIN_HEADER && <Text color="warning"> · {waiting}{waiting === 1 ? " ask" : " asks"}</Text>}</Button>;
+  if (width < MIN_COLUMNS || rows < MIN_ROWS) return <Box>{back}<Text> Need 24 × 5</Text></Box>;
   const roomy = rows >= SHORT_PANEL;
-  const toolbar = width >= INLINE_TOOLS;
   const narrow = width < MIN_HEADER;
-  const tight = rows === 4;
+  const tight = rows === MIN_ROWS;
   const claudeOnly = setupCli === "claude";
   const standalone = !!setupCli && !claudeOnly;
   const terminals = terminal && !claudeOnly ? matchingRunning(running, filter).filter(r => !setupCli || r.cli === setupCli) : [];
@@ -122,13 +125,14 @@ export async function peersPage($: EngineInterface, e: Pane, terminal: boolean) 
   const issue = [!standalone && notice, terminal && !claudeOnly && scanIssue].filter(Boolean).join(" · ");
   const keys = [...terminals.map(runningKey), ...matches.map(m => address(m))];
   const query = searchKey(setupCli, filter);
-  if (browser.query !== query) browser = { query, editing: !!filter };
-  const edit = (editing: boolean) => { browser.editing = editing; $.ui.invalidate("ui.render"); };
+  if (browser.query !== query) browser = { query };
   const update = (text: string) => navigate($, { filter: text.slice(0, FILTER_MAX) });
-  const search = !setupCli && (!!filter || !!keys.length || browser.editing) && (!tight || browser.editing || toolbar || !terminal);
+  const search = !setupCli && (!!filter || !!keys.length);
   const stride = cardRows(e);
-  const controls = setupCli ? 1 : 1 + Number(terminal && !toolbar) + Number(!!search && (!tight || !terminal || toolbar));
-  const space = rows - controls - Number(!!issue && !tight) - Number(roomy);
+  const tools = terminal && !setupCli;
+  const toolsRows = !tools ? 0 : roomy ? 4 : 1;
+  const controls = 1 + toolsRows + Number(search) + Number(!!setupCli && roomy);
+  const space = rows - controls - Number(!!issue && !tight);
   const pages = keys.length * stride + Number(!!issue && tight) > space;
   const limit = Math.max(1, Math.floor((space - Number(pages)) / stride));
   const start = Math.max(0, keys.indexOf(browser.first ?? ""));
@@ -138,40 +142,22 @@ export async function peersPage($: EngineInterface, e: Pane, terminal: boolean) 
   const hint = claudeOnly ? "Native Claude messages · not helper chat" : tags.has("Check") || tags.has("Joining")
     ? "Check the existing request · don’t resend" : tags.has("Chat") ? "Open Chat to continue a connection."
     : tags.has("Manual") ? "Manual: select a session to pair by copy." : "Select a session to review the invitation.";
-  const refresh = <Button plain key="refresh" onPress={() => loadPeers($, terminal)}>Refresh</Button>;
-  const input = <Input key="filter" value={filter} placeholder={narrow ? "CLI, name or ID" : "Filter by CLI, name or ID"} submitLabel={tight && !toolbar ? "" : "filter"}
+  const refresh = <Button plain key="refresh" onPress={() => loadPeers($, terminal)}><Text {...primaryAction}> Refresh </Text></Button>;
+  const input = <Input key="filter" value={filter} placeholder={narrow ? "CLI, name or ID" : "Filter by CLI, name or ID"} submitLabel={narrow ? "" : "filter"}
     onInput={update} onSubmit={update} />;
-  const setup = <Button plain key="peer-settings" onPress={() => openSettings($)}>
-    <Text color={ink.focus}>{width < SETUP_HEADER || tight || toolbar ? "Setup" : "Settings › Auto-connect"}</Text>
-  </Button>;
   const localStart = Math.max(0, start - terminals.length);
   return <Box flexDirection="column">
-    {setupCli ? <Box justifyContent="space-between" paddingX={inset}>
-      <Button plain key="setup-all" onPress={() => navigate($, { setupCli: undefined })}>‹ All</Button>
-      <Text bold color={ink.accent}>{claudeOnly ? "Claude" : setupCli}</Text>{refresh}
-    </Box> : terminal && <Box justifyContent="space-between" paddingX={inset}>
-      {!narrow && <Text bold>Terminals</Text>}
-      {toolbar && pairButton($, e)}
-      {toolbar && setup}
-      <Button plain key="live-open" onPress={() => openLive($)}><Text color={ink.focus}>Ask once ›</Text></Button>
-      <Button plain key="apps" onPress={() => openApps($)}><Text color={ink.focus}>Apps</Text></Button>
+    <Box justifyContent="space-between" paddingX={inset}>
+      {setupCli ? <Button plain key="setup-all" onPress={() => navigate($, { setupCli: undefined })}>‹ All</Button> : back}
+      {!narrow && (!waiting || setupCli) && <Text bold>{setupCli || (terminal ? "Find terminal" : "Claude sessions")}</Text>}
       {refresh}
-    </Box>}
-    {!terminal && !setupCli && <Box justifyContent="space-between"><Text bold>Claude sessions</Text>{refresh}</Box>}
-    {!setupCli && terminal && !toolbar && !(tight && search) && <Box justifyContent="space-between" paddingX={inset}>
-      {tight && (!!keys.length || !!filter) && <Button plain key="peer-search" onPress={() => { edit(true); return focusField($, "filter"); }}>Find</Button>}
-      {setup}
-      {pairButton($, e)}
-    </Box>}
-    {search && (tight && terminal ? <Box justifyContent="space-between">
-      <Box width={width - (toolbar ? 3 : " Setup ×".length)}>{input}</Box>
-      {!toolbar && setup}
-      <Button plain key="peer-search-close" onPress={() => { edit(false); return update(""); }}>×</Button>
-    </Box> : input)}
-    {roomy && terminal && <Box paddingX={inset}><Text dimColor wrap="truncate-end">{setupCli ? hint : "Terminal · chat    Claude · native message"}</Text></Box>}
+    </Box>
+    {search && input}
+    {roomy && setupCli && <Box paddingX={inset}><Text dimColor wrap="truncate-end">{hint}</Text></Box>}
     {!!issue && (!tight || !keys.length || !pages || keys.length === 1) && <Text color="warning" wrap="truncate-end">{tight ? "Partial · check terminal" : issue}</Text>}
     {!keys.length && <Box flexDirection="column" paddingX={inset}>
-      {loading ? <Text dimColor>Finding sessions…</Text> : !issue && <Text>{needle ? "No matches" : claudeOnly ? "No other Claude sessions" : "No sessions found."}</Text>}
+      {loading ? <Text dimColor>Finding sessions…</Text> : !issue && <Text>{needle ? "No matches" : claudeOnly ? "No other Claude sessions" : narrow ? "No other terminals" : "No other terminals found."}</Text>}
+      {!loading && !setupCli && terminal && !needle && !issue && space >= 2 && <Text dimColor>{width >= "Open a CLI in another terminal, then Refresh.".length ? "Open a CLI in another terminal, then Refresh." : "Open a CLI, then Refresh"}</Text>}
       {!loading && standalone && <Box flexDirection="column"><Text dimColor>Open CLI, then Refresh</Text>{pairButton($, e)}</Box>}
     </Box>}
     {runningRows($, e, terminals.slice(start, end))}
@@ -186,6 +172,12 @@ export async function peersPage($: EngineInterface, e: Pane, terminal: boolean) 
       {start > 0 && <Button plain key="peers-prev" onPress={() => page(start - limit)}>‹ Prev</Button>}
       <Text color={issue ? "warning" : ink.quiet}>{issue && tight ? "Partial" : start + 1 + "–" + end + "/" + keys.length}</Text>
       {end < keys.length && <Button plain key="peers-next" onPress={() => page(end)}>Next ›</Button>}
+    </Box>}
+    {tools && <Box flexDirection={roomy ? "column" : "row"} justifyContent="space-between" paddingX={inset}>
+      {roomy && <Text dimColor>Other ways to connect</Text>}
+      {pairButton($, e, !roomy && width < TOOLS_WIDTH)}
+      <Button plain key="live-open" onPress={() => openLive($)}>{roomy ? "Ask once ›" : "Ask once"}</Button>
+      <Button plain key="peer-settings" onPress={() => openSettings($)}>{roomy ? "Auto-connect rules ›" : "Setup"}</Button>
     </Box>}
   </Box>;
 }

@@ -99,7 +99,9 @@ test("stale writers, duplicate request IDs, invalid batches and readers cannot p
   const takeover = await open();
   assert.throws(() => takeover.confirm(before), /STALE/);
   takeover.confirm(takeover.status("user"));
-  assert.throws(() => takeover.apply(action, "claude"), /STALE/);
+  assert.deepEqual(takeover.apply(action, "claude"), { revision: 1, replay: true });
+  assert.throws(() => takeover.apply({ ...action, action: stale.action }, "claude"), /CONFLICT/);
+  assert.throws(() => takeover.apply(stale, "claude"), /STALE/);
 });
 
 test("events wake after commit only, cursor reads and timeout do not consume private messages", async t => {
@@ -381,25 +383,18 @@ test("only explicit contiguous feed checkpoints survive takeover, independently 
     action: { op: "checkpoint", after: cursor, seq: 4 } }, "claude"), /GAP/);
 });
 
-test("failed migration rolls back new tables, epoch and feed without erasing legacy evidence", async t => {
-  const { board, root, apply, open } = await setup(t);
-  apply({ op: "plan", tasks: [{ title: "evidence" }] });
-  apply({ op: "submit", id: 1, evidence: "unchanged" });
+test("a board in another format is refused and left untouched", async t => {
+  const { board, root, open } = await setup(t);
   await board.close();
-  const storage = await openStorage(root, "trial", false);
-  storage.db.exec("DROP TABLE worker_receipts; DROP TABLE worker_proposals; DROP TABLE worker_mail; DROP TABLE claims; DROP TABLE attempts; DROP TABLE subscriptions; DROP TABLE consumers; CREATE TABLE subscriptions(x); PRAGMA user_version=1");
-  await storage.close();
-  const pending = await open();
-  const before = pending.status("user");
-  assert.throws(() => pending.confirm(before, true), /already exists/);
-  assert.deepEqual(pending.status("user"), before);
-  assert.equal(pending.view({ tab: "board" }, "user").tasks[0].evidence, "unchanged");
-  await pending.close();
-  const reopened = await openStorage(root, "trial", false);
-  try {
-    assert.equal(reopened.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='consumers'").get(), undefined);
-    assert.equal(reopened.db.prepare("PRAGMA user_version").get()?.user_version, 1);
-  } finally { await reopened.close(); }
+  const file = join(root, "teams", "trial", "board.sqlite");
+  for (const version of [3, 5]) {
+    const storage = await openStorage(root, "trial", false);
+    storage.db.exec("PRAGMA user_version=" + version);
+    await storage.close();
+    const bytes = readFileSync(file);
+    await assert.rejects(open(), /SCHEMA: unsupported board version/);
+    assert.deepEqual(readFileSync(file), bytes);
+  }
 });
 
 test("replacing a workspace fails closed without changing the committed board", async t => {

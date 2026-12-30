@@ -6,7 +6,7 @@ import { MAX_MESSAGE } from "../../shared/limits.ts";
 import type { AgentRow, PanelProtocol } from "../../types/index.d.ts";
 import { handlerFor } from "../adapters.ts";
 import { errText } from "../session.ts";
-import { redact } from "../transcript.ts";
+import { lines, redact } from "../transcript.ts";
 import { consumeIntent } from "./intent.ts";
 import { text } from "./results.ts";
 
@@ -24,8 +24,7 @@ const rowSchema = z.object({
   commands: z.array(z.string()).optional(), canSend: z.boolean().optional(),
   telemetry: z.object({
     model: z.string().optional(), effort: z.string().optional(), mode: z.string().optional(),
-    started: z.number().optional(), ended: z.number().optional(),
-    events: z.array(z.object({ at: z.number(), text: z.string() })).optional(),
+    created: z.number().optional(), started: z.number().optional(), ended: z.number().optional(),
   }).optional(),
   alias: z.string().optional(), owner: z.enum(["user", "claude"]).optional(), uncollected: z.boolean().optional(),
   handoff: z.boolean().optional(), delegatedFrom: z.string().optional(), configNotice: z.string().optional(),
@@ -37,6 +36,8 @@ const rowSchema = z.object({
   pending: z.object({
     id: z.string(), kind: z.enum(["permission", "question"]), text: z.string(),
     choices: z.array(z.enum(["allow", "reject"])).optional(),
+    questions: z.array(z.object({ question: z.string(), multiSelect: z.literal(true).optional(),
+      options: z.array(z.object({ label: z.string(), description: z.string().optional() })).optional() })).optional(),
   }).optional(),
 } satisfies Record<keyof AgentRow, z.ZodType>) satisfies z.ZodType<AgentRow>;
 
@@ -64,9 +65,8 @@ export function registerPanel(server: McpServer, fleet: Fleet, enablePanel: bool
       row.instance = meta.instance;
       row.alias = meta.alias;
       row.owner = meta.owner;
-      if (tab === "list" || selected) row.telemetry = {
-        ...s.summary(), ...(s.agent === "grok" && s.spec.sessionMeta && { mode: s.spec.sessionMeta.yoloMode === true ? "always-approve" : s.spec.sessionMeta.autoMode === true ? "auto" : undefined }), started: s.turn?.started, ended: s.turn?.ended,
-        ...(tab === "list" && { events: [...s.transcript.preview.events] }),
+      if (tab === "list" || tab === "history" || selected) row.telemetry = {
+        ...s.summary(), ...(s.agent === "grok" && s.spec.sessionMeta && { mode: s.spec.sessionMeta.yoloMode === true ? "always-approve" : s.spec.sessionMeta.autoMode === true ? "auto" : undefined }), created: meta.created, started: s.turn?.started, ended: s.turn?.ended,
       };
       row.handoff = !!meta.reservation;
       row.uncollected = !!s.turn?.undrained;
@@ -74,8 +74,9 @@ export function registerPanel(server: McpServer, fleet: Fleet, enablePanel: bool
         row.configNotice = s.configNotice;
         row.delegatedFrom = meta.delivered?.from;
         if (tab === "settings") row.settings = s.settings();
-        if (tab === "files") row.files = [...s.transcript.preview.files];
-        if (tab === "chat") row.chat = s.transcript.preview.chat.map(turn => ({ ...turn }));
+        // Details shows files beside the settings.
+        if (tab === "files" || tab === "settings") row.files = [...s.transcript.preview.files];
+        if (tab === "chat") row.chat = s.transcript.preview.chat.map(turn => ({ ...turn, response: lines(turn.response) }));
       }
       return row;
     });

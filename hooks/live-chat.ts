@@ -15,7 +15,6 @@ const chat = atom({ plugin: "shipgang", key: "liveChat" } as const, empty, { sha
 const DISCOVERY_MS = 18_000;
 const active = new Set<string>();
 const uncertain = new Set<string>();
-export const listenerPending = () => active.size > 0 || uncertain.size > 0;
 const REQUEST_MS = 155_000;
 const FILTER_MAX = 96;
 const MAX_TEXT = 4000;
@@ -86,6 +85,8 @@ export async function chooseLive($: EngineInterface, to?: LiveTarget) {
 }
 
 export async function showManaged($: EngineInterface, row: AgentRow) {
+  const ui = await getManager($);
+  if (ui.busy || ui.page === "new") { $.ui.toast("Finish the open agent form first"); return; }
   const view = await refreshSnapshot($, false, true);
   if (!row.instance || !view?.manager || !view.rows.some(r => r.id === row.id && r.instance === row.instance && r.agent === row.agent && r.origin !== "team" && r.status !== "closed")
     || (await getManager($)).busy || !(await location($)).live) {

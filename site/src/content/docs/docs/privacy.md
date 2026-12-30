@@ -7,7 +7,7 @@ sidebar:
 
 - **On your machine:** ShipGang coordinates agents locally and keeps [transcripts on disk](/docs/files/). We found no automatic upload of your project or transcripts to a ShipGang service in the plugin code.
 - **At your providers:** Claude, the other agent’s provider or both may see prompts, answers, file contents and command output. What they retain depends on the service and your account.
-- **Sharing starts off:** Local app sharing, Auto reply and Auto-connect rules each require setup. Once you enable sharing, a local app can trigger a Claude request before you approve the reply.
+- **Sharing starts off:** Local app sharing and Auto-connect rules each require setup. Once you enable sharing, a local app can start a Claude request and gets the reply without asking you again.
 
 ## Does ShipGang upload anything on its own?
 
@@ -36,7 +36,7 @@ We can’t verify exactly what each version forwards to a provider. Check the pr
 
 A [terminal invitation](/docs/terminals/) includes a connection ticket. A manual request also includes a helper path. A recipient may pass that text and later messages to its model. Don’t post invitations or clipboard contents.
 
-An app question can start Claude through a local relay. The message goes into the chat labelled as coming from an app. Only a paired app is named. With Local, the label says “local app (unverified)”. Claude can read and search the project to answer, except files that commonly hold secrets. If the app asks for work, Claude can also change the project within the session’s permissions. Keeping the answer private doesn’t undo that turn or its changes. Work that has started can continue after the app stops waiting. Paired replies require review. With **Local** and **Auto reply** enabled, any app on your OS account can mark a question for release without review.
+An app question can start Claude through a local relay. The message goes into the chat labelled as coming from an app. Only a paired app is named. With Local, the label says “local app (unverified)”. Claude can read and search the project to answer, except files that commonly hold secrets. If the app asks for work, Claude can also change the project within the session’s permissions. Work that has started can continue after the app stops waiting. The reply goes straight to the app and can quote project files. ShipGang masks text that looks like a secret, but can’t recognize every one.
 
 If you enable Auto-connect, a receiving CLI can join a direct invitation and return plain text without another prompt from you. That’s separate from Local app sharing.
 

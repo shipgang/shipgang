@@ -3,6 +3,7 @@ import { lstat, opendir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isOffer, matchCode, MAX_OFFERS, OFFER_MS, type PairOffer } from "../../shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
+import { isErrno } from "../platform/errno.ts";
 
 const PERMISSIONS = 0o7777;
 const SCAN_LIMIT = 512;
@@ -31,7 +32,7 @@ async function available(path: string, offer: PairOffer) {
   if (left > 0 && left <= OFFER_MS) {
     try { process.kill(offer.pid, 0); return true; }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") return false;
+      if (!isErrno(error, "ESRCH")) return false;
     }
   }
   await unlink(path).catch(() => undefined);

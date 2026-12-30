@@ -1,6 +1,7 @@
 ---
 name: relay-message
 description: List opted-in local Claude Code sessions or explicitly relay one user-requested message from another CLI.
+user-invocable: false
 ---
 
 Registration and `--experimental` are advisory, not authentication. Other processes with the same OS account can register endpoints. Experimental; use only for a user-requested handoff explicitly opting into the relay. In a Claude terminal, the recipient types

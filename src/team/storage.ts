@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { LockBusy, lockDirectory } from "../platform/lock.ts";
 import { trustedParent } from "../messaging/home.ts";
+import { isErrno } from "../platform/errno.ts";
 
 export type Storage = {
   db: DatabaseSync;
@@ -63,7 +64,7 @@ function directories(root: string, dir: string, create: boolean) {
     if (create) {
       try { mkdirSync(path, { mode: DIRECTORY, recursive: path !== dir }); }
       catch (error) {
-        if (path !== dir || !(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+        if (path !== dir || !isErrno(error, "EEXIST")) throw error;
       }
     }
     return check(lstatSync(path, { bigint: true }), DIRECTORY, undefined, path === root);
@@ -94,7 +95,7 @@ function newFile(path: string) {
 }
 
 // Long SQLite backoffs repeatedly miss the narrow shared-lock window between durable commits.
-export function readSnapshot<T>(run: () => T): T {
+function readSnapshot<T>(run: () => T): T {
   const until = performance.now() + SNAPSHOT_BUDGET_MS;
   for (;;) {
     try { return run(); }

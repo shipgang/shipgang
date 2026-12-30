@@ -58,41 +58,32 @@ test("IDs are scoped by grant, payload and live instance; one read, no late rece
   const waiting = status("wait");
   const ticket = read();
   assert.deepEqual(store.answer(randomUUID(), "no"), { error: "unavailable" });
-  assert.deepEqual(store.review(ticket, "yes"), { ok: true, question: ask.text, auto: false });
-  assert.deepEqual(store.answer(ticket, "different"), { error: "invalid" });
-  assert.deepEqual(store.answer(ticket, "yes"), { ok: true });
+  assert.deepEqual(store.answer(ticket, "invalid\u202e"), { error: "invalid" });
+  assert.deepEqual(store.answer(ticket, "yes"), { ok: true, masked: false });
   assert.deepEqual(store.answer(ticket, "again"), { error: "unavailable" });
   await deliver("queued");
-  assert.deepEqual(await waiting, { requestId: ask.requestId, threadId: ask.threadId, state: "answered", answer: "yes", release: "manual" });
+  assert.deepEqual(await waiting, { requestId: ask.requestId, threadId: ask.threadId, state: "answered", entered: false, answer: "yes", release: "auto" });
   assert.deepEqual(await status("cancel"), await waiting);
   assert.deepEqual(await one(ask, signal), await waiting);
   assert.equal(wakes.length, 1);
 });
 
-test("auto release needs the owner setting and a marked Local question, up to the moment of sending", async () => {
-  const { store, one, ask, wakes, signal, advance, deliver } = setup();
-  const local = store.grant(LOCAL_APP);
-  async function reply(on: boolean, release?: string, stop = false, text = "yes") {
-    store.auto(on);
-    const input = { ...ask, requestId: randomUUID(), ...(release && { release }) };
-    await local(input, signal);
-    await deliver("queued");
-    const claimed = store.identify(wakes.at(-1)!);
-    assert.ok("ticket" in claimed && claimed.ticket);
-    const review = store.review(claimed.ticket, text);
-    if (stop) store.auto(false);
-    store.answer(claimed.ticket, text, "auto" in review && review.auto);
-    advance(10_000);
-    const { state, release: mode } = await local({ ...input, op: "get" }, signal) as { state: string; release?: string };
-    return [state, mode];
-  }
-  assert.deepEqual(await reply(true, "auto"), ["answered", "auto"]);
-  assert.deepEqual(await reply(true), ["answered", "manual"]);
-  assert.deepEqual(await reply(true, "yes"), ["answered", "manual"]);
-  assert.deepEqual(await reply(false, "auto"), ["answered", "manual"]);
-  assert.deepEqual(await reply(true, "auto", true), ["refused", undefined]);
-  assert.deepEqual(await reply(true, "auto", false, "sk-ant-" + "a".repeat(40)), ["refused", undefined]);
-  assert.deepEqual(await one({ ...ask, release: "auto" }, signal), { error: "invalid" });
+test("text that looks like a secret is readable in a question and masked in the reply", async () => {
+  const { one, signal, ask, store, wakes, status } = setup();
+  const secret = "sk-ant-" + "a".repeat(40);
+  await one({ ...ask, text: "Is " + secret + " still used?" }, signal);
+  const claimed = store.identify(wakes[0]);
+  assert.ok("ticket" in claimed && claimed.ticket);
+  assert.equal(claimed.text, "Is " + secret + " still used?");
+  assert.deepEqual(store.answer(claimed.ticket, "Yes, " + secret + " is.\nRotate it."), { ok: true, masked: true });
+  assert.equal((await status() as { answer: string }).answer, "Yes, [redacted] is.\nRotate it.");
+});
+
+test("masking never makes a reply longer than the limit", async () => {
+  const { one, signal, ask, store, read, status } = setup();
+  await one(ask, signal);
+  store.answer(read(), "x".repeat(7985) + " API_KEY=secret");
+  assert.equal((await status() as { answer: string }).answer.length, 8000);
 });
 
 test("only an exact work mode lets a question change the project, and a client never sends answer mode", async () => {
@@ -125,7 +116,7 @@ test("an app can wait up to 30 minutes, and the default never goes to an older s
   assert.ok(!("waitMs" in outgoing({ ...ask, waitMs: QUESTION_MS })));
 });
 
-for (const reason of ["cancel", "revoke", "timeout", "sensitive"]) test(reason + " closes a question even during review", async () => {
+for (const reason of ["cancel", "revoke", "timeout"]) test(reason + " closes a question Claude is answering", async () => {
   const { one, signal, ask, status, store, read, advance, deliver } = setup();
   await one(ask, signal);
   await deliver("queued");
@@ -134,22 +125,18 @@ for (const reason of ["cancel", "revoke", "timeout", "sensitive"]) test(reason +
   if (reason === "timeout") advance(QUESTION_MS);
   if (reason === "cancel") await status("cancel");
   if (reason === "revoke") store.revoke("first");
-  if (reason === "sensitive") assert.deepEqual(store.review(ticket, "Bearer synthetic-placeholder"), { error: "invalid" });
   assert.deepEqual(store.answer(ticket, "late"), { error: "unavailable" });
-  assert.equal((await wait as { state: string }).state, reason === "timeout" ? "timeout" : reason === "sensitive" ? "refused" : "cancelled");
+  assert.equal((await wait as { state: string }).state, reason === "timeout" ? "timeout" : "cancelled");
   if (reason === "revoke") assert.deepEqual(await status(), { error: "unavailable" });
 });
 
 for (const state of ["busy", "refused", "unknown"] as const) test("no redelivery after " + state, async () => {
-  const { one, signal, ask, wakes, status, advance, deliver } = setup();
+  const { one, signal, ask, wakes, status, deliver } = setup();
   await one(ask, signal);
   await deliver(state);
   assert.equal((await one(ask, signal) as { state: string }).state, state);
   assert.equal(wakes.length, 1);
   await status("cancel");
-  const next = { ...ask, requestId: randomUUID() };
-  assert.deepEqual(await one(next, signal), { error: "rate_limited" });
-  advance(60_000);
-  await one(next, signal);
+  await one({ ...ask, requestId: randomUUID() }, signal);
   assert.equal(wakes.length, 2);
 });

@@ -2,6 +2,7 @@ import { expect, mock, test } from "claude-code/testing";
 import type { On } from "claude-code";
 import type { AgentRow } from "../types";
 import { paneAt } from "./dock-rows";
+import { buttonKeys } from "../hooks/form-focus";
 
 const pane = paneAt(46, 26);
 const band = {
@@ -65,7 +66,7 @@ test("inline hides metadata, stale data clears on error and recovers", async ($,
   state.rows = [];
   await clock.advance(2000);
   expect(await ui.find({ key: "row:" + asking.id })).toBeUndefined();
-  expect(await ui.find({ key: "all" })).toBeDefined();
+  expect(await ui.find({ key: "all" })).toBeUndefined();
   state.open = false;
   await clock.advance(8000);
   expect(state.calls).toBe(6);
@@ -191,14 +192,15 @@ test("a pane turn completing during an outage produces exactly one toast on reco
 });
 
 test("pending agents are visible from short detail and peer views", async ($, on) => {
-  setup(on);
+  const { state } = setup(on);
+  state.rows = [busy, { ...asking, requestKind: "question" }];
   on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
   await $.command.run(command);
   const ui = await $.ui.mount({ ...pane, props: { ...pane.props, placement: "inline", scroll: { offset: 0, bodyRows: 5 } } });
   await ui.press({ key: "row:" + asking.id });
-  expect(await ui.find({ type: "Text", text: /1 waiting/ })).toBeDefined();
-  await ui.press({ key: "peers" });
-  expect(await ui.find({ type: "Text", text: /1 waiting/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /1 ask/ })).toBeDefined();
+  await $.command.run({ ...command, args: "peers" });
+  expect(await ui.find({ type: "Text", text: /1 ask/ })).toBeDefined();
   await ui.unmount();
 });
 
@@ -304,7 +306,7 @@ test("the composer accepts exactly the server limit and refuses excess before is
   await ui.unmount();
 });
 
-test("agent drafts survive reordering, slash completion and Enter keep the draft until Send is clicked", async ($, on) => {
+test("agent drafts survive reordering and slash completion; Enter sends only a typed message", async ($, on) => {
   mock.clock(on);
   allowIntent(on);
   const manual = { ...busy, status: "done", stop: "end_turn", canSend: true, current: "", commands: ["compact"],
@@ -332,17 +334,29 @@ test("agent drafts survive reordering, slash completion and Enter keep the draft
   await ui.press({ key: "row:" + busy.id });
   expect(await ui.find({ key: "cmd:compact" })).toBeDefined();
   expect(sent).toHaveLength(0);
-  await ui.input({ key, text: "/compact", kind: "submit" });
+  await ui.input({ key, text: " ", kind: "submit" });
   expect(sent).toHaveLength(0);
-  await ui.press({ key: "send:" + key });
+  await ui.input({ key, text: "/compact", kind: "submit" });
   expect(sent).toEqual([{ intent, session: busy.id, message: "/compact", revision: "first:1" }]);
   expect(await ui.find({ key: "cmd:compact" })).toBeUndefined();
   await ui.unmount();
   const short = await $.ui.mount({ ...pane, props: { ...pane.props, placement: "inline", scroll: { offset: 0, bodyRows: 5 } } });
   expect(await short.find({ key })).toBeDefined();
   await short.press({ key: "row:" + busy.id });
-  expect(await short.find({ key: "all" })).toBeDefined();
+  expect(await short.find({ key: "row:" + busy.id })).toBeDefined();
   await short.unmount();
+});
+
+test("Enter passes only to a drawn button, never to a field", async ($, on) => {
+  const { state } = setup(on);
+  state.rows = [{ ...busy, status: "done", stop: "end_turn", canSend: true, current: "" }];
+  await $.command.run(command);
+  const ui = await $.ui.mount(pane);
+  await ui.press({ key: "row:" + busy.id });
+  const drawn = buttonKeys(await ui.drawn());
+  expect(drawn.has("row:" + busy.id)).toBe(true);
+  expect(drawn.has("acp:test:prompt")).toBe(false);
+  await ui.unmount();
 });
 
 test("a long permission requires review before Allow once becomes available", async ($, on) => {
@@ -389,6 +403,30 @@ test("only offered permission decisions are rendered and bound to the pending re
   await ui.unmount();
 });
 
+test("a pane opened while the host still connects the server says Starting, and reports a fault only once the host does", async ($, on) => {
+  const { state, clock } = setup(on);
+  let server = "pending";
+  on("state.get", { plugin: "engine", key: "servers" }, () => ({ value: { version: 1, value: [{ name: "plugin:shipgang:shipgang", scope: "plugin", state: server }] } }));
+  state.offline = true;
+  await $.command.run(command);
+  const ui = await $.ui.mount(pane);
+  expect(await ui.find({ type: "Text", text: "Starting…" })).toBeDefined();
+  expect(await ui.find({ key: "diagnostics" })).toBeUndefined();
+  await clock.advance(2000);
+  await clock.advance(2000);
+  expect(await ui.find({ type: "Text", text: "Starting…" })).toBeDefined();
+  state.offline = false;
+  server = "connected";
+  await clock.advance(2000);
+  expect(await ui.find({ key: "row:" + asking.id })).toBeDefined();
+  state.offline = true;
+  server = "failed";
+  await clock.advance(2000);
+  expect(await ui.find({ type: "Text", text: /ShipGang unavailable/ })).toBeDefined();
+  expect(await ui.find({ key: "diagnostics" })).toBeDefined();
+  await ui.unmount();
+});
+
 test("Diagnostics distinguishes outage and incompatible protocol, never reuses stale controls", async ($, on) => {
   const { state, clock } = setup(on);
   await $.command.run(command);
@@ -418,8 +456,7 @@ test("Diagnostics names a Node.js older than ShipGang needs and how to fix it", 
   helper.node = "22.17.0";
   await $.command.run(command);
   const ui = await $.ui.mount(pane);
-  await ui.press({ key: "agent-tools" });
-  await ui.press({ key: "diagnostics" });
+  for (const key of ["settings", "settings-health"]) await ui.press({ key });
   const shown = (await ui.findAll({ type: "Text" })).map(t => t.text).join(" ").replace(/\s+/g, " ");
   expect(shown).toContain("ShipGang needs Node.js 22.18 or newer; found 22.17.0. Install a newer Node.js, put it first on PATH");
   await ui.unmount();

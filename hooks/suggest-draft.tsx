@@ -4,7 +4,7 @@ import { MAX_MESSAGE } from "../shared/limits";
 import { clipLabel, ink, paneGrid, primaryAction } from "./appearance";
 import { permissionLines } from "./composer";
 import { readWithDeadline, singleRead } from "./deadline";
-import { onMap } from "./inbox";
+import { locateSession } from "./dashboard";
 import { allLinks, draftTemplate, flowTitle, jobTitle, proposalRows, stages } from "./plan-flow";
 import { planGuide, roleAction, runGuide } from "./plan-guide";
 import { boardPage } from "./team-goal";
@@ -12,7 +12,6 @@ import { focusField } from "./form-focus";
 import { editLineup, insertRole } from "./lineup";
 import { MAP_MS } from "./map-data";
 import { DRAFT_ONLY_ROWS } from "./map-layout";
-import { mapChange } from "./map-state";
 import { clean, quotedPath } from "./model";
 import { elevated, permissionMode } from "./native";
 import { MAX_GOAL, MAX_NAME, MAX_SLOTS, validBrief, validName } from "./plan-state";
@@ -135,12 +134,12 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
   const full = members.length >= MAX_SLOTS;
   const add = full ? <Text dimColor>{MAX_SLOTS} max</Text> : <Button plain key="add-role" onPress={() => menu("add", undefined, "custom-name")}><Text color={ink.focus}>{small ? "+Add" : "+ Add role"}</Text></Button>;
   const goal = !started && <Button plain key="edit-goal" onPress={() => menu("goal", undefined, "map-goal")}><Text color={ink.focus}>{small ? "Goal" : "Edit goal"}</Text></Button>;
-  const tabs = scroll.bodyRows <= DRAFT_ONLY_ROWS && <Button plain key="plan-tabs" onPress={() => mapChange($, { menu: true })}>Tabs</Button>;
+  const tiny = scroll.bodyRows <= DRAFT_ONLY_ROWS;
   const guide = <Button plain key="run-guide" onPress={() => menu("guide")}><Text color={ink.focus}>{small || compactHeader ? "Guide" : "How to run ›"}</Text></Button>;
-  const header = small ? <Box justifyContent="space-between">{seat ? guide : back}{tabs || goal}{add}</Box>
+  const header = small ? <Box justifyContent="space-between">{seat ? guide : back}{tiny ? board : goal}{add}</Box>
     : compactHeader ? <Box justifyContent="space-between"><Text bold>{template.title} · {heading}</Text>{guide}</Box>
     : <Box justifyContent="space-between"><Text bold>{heading}</Text>{seat ? guide : back}</Box>;
-  const preview = <Box gap={1} justifyContent="space-between"><Box flexShrink={1}><Text wrap="truncate-end">Goal: {clean(p.goal)}</Text></Box>{(!small || tabs) && goal}</Box>;
+  const preview = <Box gap={1} justifyContent="space-between"><Box flexShrink={1}><Text wrap="truncate-end">Goal: {clean(p.goal)}</Text></Box>{(!small || tiny) && goal}</Box>;
   const notice = p.checkingClis ? "Checking CLIs…" : p.notice || (!validGoal ? "Invalid goal · 4000 max" : p.checks && p.server !== view.manager?.server
     ? "ShipGang changed · recheck CLIs" : !p.checks ? "CLI check unavailable · recheck CLIs" : "");
   if (!seat) return <Box flexDirection="column" paddingX={inset}>
@@ -155,7 +154,7 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
   const receipt = last?.instance && view.rows.find(r => r.instance === last.instance);
   const report = last?.report ? "Report · " + last.report : receipt && (receipt.reportFailed ? "Report failed" : typeof receipt.report === "string" && receipt.report ? "Report · " + quotedPath(receipt.report) : "");
   const key = last?.nativeKey ?? (last?.instance && "acp:" + last.instance);
-  const locate = locked && key && <Button plain key="locate-role" onPress={() => onMap($, key)}>Show on Map ›</Button>;
+  const locate = locked && key && <Button plain key="locate-role" onPress={() => locateSession($, key)}>Open session ›</Button>;
   const builder = role === "Builder";
   const assigned = (m: Seat) => {
     if (!m.skipped || m.agent) return m.agent;
@@ -268,8 +267,8 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
     <Text color={warning || notes ? "warning" : ink.quiet}>{clipLabel(clean(message), width - 2)} ›</Text></Button>;
   if (p.draftInfo) return <Box flexDirection="column" paddingX={inset}>
     <Box justifyContent="space-between"><Button plain key="draft-back" onPress={() => revise($, { draftInfo: false })}>‹ Plan</Button>{small && guide}{check}</Box>
-    <Box justifyContent="space-between">{tabs && board}{retry}</Box>
-    {small && <Box justifyContent="space-between">{tabs && goal}{agent && model}{output}</Box>}
+    <Box justifyContent="space-between">{retry}</Box>
+    {small && <Box justifyContent="space-between">{tiny && goal}{agent && model}{output}</Box>}
     <Text bold>{title} · {role}</Text>
     <Text color={warning ? "warning" : ink.quiet}>{access}</Text>
     {notes && <Text color="warning">{notes}</Text>}
@@ -293,7 +292,7 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
       {row(seat, index)}
       {!vendors && info(message)}
       <Box justifyContent="space-between">{next}{edit}{include || review}</Box>
-      {(!route || rows > DRAFT_ONLY_ROWS - 1) && <Box justifyContent="space-between">{tabs && goal}{agent && model}{output}{!tabs && native && check}</Box>}
+      {(!route || rows > DRAFT_ONLY_ROWS - 1) && <Box justifyContent="space-between">{tiny && goal}{agent && model}{output}{!tiny && native && check}</Box>}
     </Box>;
   }
 
@@ -317,7 +316,7 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
   if (describe) extra -= visible.length;
   const spaced = !!grouped && extra >= template.stages.length + GAP_BUDGET;
   if (spaced) extra -= template.stages.length;
-  const hint = locked ? "Check Map. Start other roles yourself."
+  const hint = locked ? "Check Sessions. Start other roles yourself."
     : !agent ? builder ? "Builder needs Claude background agents." : "Check CLIs or pick another agent."
     : seat.skipped ? "Enable first. Only Run starts the role."
     : !review ? "" : role === "Reviewer" && started ? "Paste prior results here if needed."

@@ -55,10 +55,9 @@ async function setup($: Engine, on: On, interactive = true) {
     return output(await state.reply(input), state.truncated);
   });
   await $.session.start({ ...start, isInteractive: interactive });
-  await $.command.run({ command: "shipgang", args: "", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
+  await $.command.run({ command: "shipgang", args: "peers", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   const ui = await $.ui.mount(pane);
   const press = (key: string) => ui.press({ key });
-  await press("peers");
   return { ui, press, state, clock };
 }
 
@@ -82,7 +81,7 @@ test("Peers → Settings shows rules on demand; only the reviewed CLI and token 
   const { ui, press, state, clock } = await setup($, on);
   await ui.redraw(split);
   expect(state.requests).toHaveLength(0);
-  expect((await ui.find({ key: "peer-settings" }))?.text).toContain("Settings › Auto-connect");
+  expect((await ui.find({ key: "peer-settings" }))?.text).toContain("Auto-connect rules");
   await press("peer-settings");
   expect((await ui.find({ key: "auto:agy" }))?.text).toMatch(/Antigravity +Off +Enable/);
   expect((await ui.find({ key: "auto:codex" }))?.text).toMatch(/codex +On +Next/);
@@ -235,8 +234,8 @@ test("A cancelled, resized, expired, reloaded or abandoned review does not autho
   await press("auto-refresh");
   await press("auto:agy");
   await review(ui);
-  await press("agents");
-  await press("peers");
+  await press("auto-back");
+  await press("auto-peers");
   expect(await ui.find({ key: "peer-settings" })).toBeDefined();
   expect(await ui.find({ key: "auto-confirm" })).toBeUndefined();
   expect(state.requests.filter(r => r.op === "apply")).toHaveLength(0);
@@ -256,9 +255,8 @@ test("A late preview cannot replace another visit or authorize another CLI", asy
   const first = press("auto:agy");
   await clock.settle();
   expect(await text(ui)).toContain("Preparing preview");
-  await press("agents");
-  await press("peers");
-  await press("peer-settings");
+  await press("auto-back");
+  await clock.settle();
   await press("auto:codex");
   await press("auto-disable");
   finish();

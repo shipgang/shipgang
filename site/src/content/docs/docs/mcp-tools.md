@@ -38,7 +38,7 @@ For `agent_new`, set `cwd` to an existing project’s absolute path. ShipGang re
 
 ## Run one turn
 
-A **turn** starts when an agent receives a task. For `session`, use the full session ID. A unique prefix or suffix of at least six characters also works for ordinary sessions.
+A **turn** starts when an agent receives a task. For `session`, use the full session ID. For ordinary sessions, a prefix or suffix of at least six characters must be unique across both live and closed sessions. If the server reaches its session history limit, only full IDs work.
 
 In a **handoff**, you ask Claude to brief an existing agent from the pane. Claude gets a reference starting with `shipgang:` for that session. Claude must use the exact reference for one send and keep it unchanged for waits and replies. If delivery is uncertain, don’t retry or substitute another ID.
 
@@ -70,5 +70,5 @@ Keep `label` non-sensitive. It’s a display title, not part of the prompt. `wai
 | `team_wait` | `board`, `epoch`, `cursor`, `timeout_ms` | Later events, updated cursor and unread count | Follow events on the server that owns the board, without starting a model turn. |
 
 - **Read:** Choose `board`, `inbox`, `feed`, `rules`, `workers` or `claims` for `tab`. If `more` is true, use `next` as the next page’s `offset`.
-- **Change:** Use a fresh unique ID (UUID) as `requestId` for each change. Reuse it only for an exact repeat. Claude can’t use this tool to run a worker or approve its own result.
+- **Change:** Use a fresh unique ID (UUID) as `requestId` for each change. Reuse it only for an exact repeat. Even after takeover, an exact repeat returns the original revision without applying the change again. Claude can’t use this tool to run a worker or approve its own result.
 - **Wait:** Start at cursor `0` or pass the cursor from the previous wait. Set `timeout_ms` from 0 to 30,000 milliseconds.
