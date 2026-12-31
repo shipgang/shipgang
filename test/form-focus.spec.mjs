@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 // The mounted plugin test surface has no ui.focus implementation.
-const bundle = await build({ entryPoints: [join(import.meta.dirname, "../hooks/form-focus.ts")], bundle: true, format: "esm", write: false,
+const bundle = await build({ entryPoints: [join(import.meta.dirname, "../plugin/hooks/form-focus.ts")], bundle: true, format: "esm", write: false,
   plugins: [{ name: "pane", setup(builder) {
     builder.onResolve({ filter: /^\.\/(activity|model)$/ }, ({ path }) => ({ path, namespace: "mock" }));
     builder.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents:

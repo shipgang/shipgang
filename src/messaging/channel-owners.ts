@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { CODE, UUID } from "../../shared/channel.ts";
+import { CODE, UUID } from "../../plugin/shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { isErrno } from "../platform/errno.ts";
 

@@ -33,18 +33,18 @@ function check(script, expected = {}) {
 
 const lines = n => "// excluded\n/* block\n   comment */\n\n" + "tick();\n".repeat(n);
 const limits = {
-  "src/a.ts": 300, "hooks/pane.tsx": 400,
-  "test/helper.ts": 800, "tests/pane.test.ts": 800, "src/a.spec.ts": 800,
+  "src/a.ts": 300, "plugin/hooks/pane.tsx": 400,
+  "test/helper.ts": 800, "plugin/tests/pane.test.ts": 800, "src/a.spec.ts": 800,
 };
 
 try {
   copyFileSync(new URL("../.oxlintrc.json", import.meta.url), join(root, ".oxlintrc.json"));
   for (const [file, limit] of Object.entries(limits)) fixture(file, lines(limit));
-  fixture("types/index.d.ts", "export type Row = string;");
-  fixture("hooks/state.ts", 'import type { Row } from "../types"; export type State = Row[];');
-  fixture("hooks/register.tsx", 'import "claude-code"; import "./state.ts"; import "../contacts/hooks/lock.ts";');
-  fixture("contacts/hooks/lock.ts", 'import "claude-code"; export const TOOL = "x";');
-  fixture("tests/host.test.ts", 'import "claude-code/testing"; import "../hooks/register.tsx";');
+  fixture("plugin/types/index.d.ts", "export type Row = string;");
+  fixture("plugin/hooks/state.ts", 'import type { Row } from "../types"; export type State = Row[];');
+  fixture("plugin/hooks/register.tsx", 'import "claude-code"; import "./state.ts"; import "../contacts/hooks/lock.ts";');
+  fixture("plugin/contacts/hooks/lock.ts", 'import "claude-code"; export const TOOL = "x";');
+  fixture("plugin/tests/host.test.ts", 'import "claude-code/testing"; import "../hooks/register.tsx";');
   fixture("src/config.ts", 'import "node:fs"; export const timeout = 15_000;');
   fixture("node_modules/@agentclientprotocol/sdk/index.js", "export {};");
   fixture("node_modules/@modelcontextprotocol/sdk/server/mcp.js", "export {};");
@@ -57,7 +57,7 @@ try {
   fixture("src/message.ts", 'import "./messaging/native.ts";');
   fixture("test/example.spec.ts", 'import "../src/session.ts"; setTimeout(work, 5000);');
   fixture("src/timer.test.ts", "setTimeout(work, 5000);");
-  fixture("skills/relay-message/scripts/message.mjs", 'import "./not-source.js";');
+  fixture("plugin/skills/relay-message/scripts/message.mjs", 'import "./not-source.js";');
   check(oxlint);
   check(imports);
 
@@ -65,18 +65,18 @@ try {
   fixture("src/dupe.ts", 'import { readFile } from "node:fs"; import { writeFile } from "node:fs"; readFile(writeFile);');
   fixture("src/timer.ts", "setTimeout(work, 15_000);");
   fixture("src/cap.ts", "data.slice(0, 500);");
-  fixture("hooks/clock.ts", "run({ timeout: 5000 });");
+  fixture("plugin/hooks/clock.ts", "run({ timeout: 5000 });");
   check(oxlint, {
     ...Object.fromEntries(Object.keys(limits).map(file => [file, "max-lines"])),
     "src/dupe.ts": "no-duplicate-imports",
     "src/timer.ts": "no-magic-numbers",
     "src/cap.ts": "no-magic-numbers",
-    "hooks/clock.ts": "no-magic-numbers",
+    "plugin/hooks/clock.ts": "no-magic-numbers",
   });
 
   const violations = {
-    "shared/io.ts": ['import "node:fs";', "portable-only"],
-    "shared/up.ts": ['import "../hooks/state.ts";', "shared -> hooks"],
+    "plugin/shared/io.ts": ['import "node:fs";', "portable-only"],
+    "plugin/shared/up.ts": ['import "../hooks/state.ts";', "shared -> hooks"],
     "src/config.ts": ['import "./a.ts";', "config -> domain"],
     "src/transcript.ts": ['import "@modelcontextprotocol/sdk/server/mcp.js";', "no-transport"],
     "src/turns/up.ts": ['export * from "../mcp/server.ts";', "domain -> mcp"],
@@ -84,17 +84,17 @@ try {
     "src/team/agent.ts": ['import "../acp/link.ts";', "team -> domain"],
     "src/team/server.ts": ['import "../mcp/server.ts";', "team -> mcp"],
     "src/messaging/up.ts": ['await import("../acp/link.ts");', "messaging -> domain"],
-    "src/messaging/ui.ts": ['import "../../hooks/state.ts";', "messaging -> hooks"],
+    "src/messaging/ui.ts": ['import "../../plugin/hooks/state.ts";', "messaging -> hooks"],
     "src/messaging/sdk.ts": ['import "@agentclientprotocol/sdk";', "no-acp"],
     "src/mcp/up.ts": ['import "../message.ts";', "mcp -> entry"],
     "src/watch.ts": ['import "./index.ts";', "entry -> entry"],
-    "hooks/up.ts": ['import type { X } from "../src/session.ts";', "hooks -> domain"],
-    "contacts/hooks/up.ts": ['import "../../hooks/state.ts";', "contacts -> hooks"],
-    "tests/up.test.ts": ['import "../src/config.ts";', "tests -> config"],
-    "hooks/value.ts": ['import "../types";', "contract-runtime"],
-    "types/runtime.ts": ['import "node:fs";', "contract-runtime"],
+    "plugin/hooks/up.ts": ['import type { X } from "../../src/session.ts";', "hooks -> domain"],
+    "plugin/contacts/hooks/up.ts": ['import "../../hooks/state.ts";', "contacts -> hooks"],
+    "plugin/tests/up.test.ts": ['import "../../src/config.ts";', "tests -> config"],
+    "plugin/hooks/value.ts": ['import "../types";', "contract-runtime"],
+    "plugin/types/runtime.ts": ['import "node:fs";', "contract-runtime"],
     "src/missing.ts": ['import "./missing-file.ts";', "unresolved"],
-    "tests/missing.test.ts": ['import "claude-code/typo";', "unresolved"],
+    "plugin/tests/missing.test.ts": ['import "claude-code/typo";', "unresolved"],
     "src/loop.ts": ['import "./cycle.ts";', "cycle:"],
     "src/cycle.ts": ['await import("./loop.ts");', "cycle:"],
     "src/first.ts": ['import type { B } from "./second.ts"; export type A = B[];', "cycle:"],

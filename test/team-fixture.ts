@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { teamPrompt } from "../shared/team-prompt.ts";
-import type { TeamSnapshot, TeamWorker } from "../types/index.d.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
+import type { TeamSnapshot, TeamWorker } from "../plugin/types/index.d.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
@@ -43,7 +43,7 @@ export function setup(t: TestContext, skew = false) {
     const client = new Client({ name: "claude-code", version: MIN_CLAUDE_CODE! });
     clients.push(client);
     const transport = new StdioClientTransport({
-      command: process.execPath, args: [...(skew ? ["--import", join(root, "test/elapsed-clock.mjs")] : []), join(root, "dist/server.mjs"), "--panel"], cwd: home,
+      command: process.execPath, args: [...(skew ? ["--import", join(root, "test/elapsed-clock.mjs")] : []), join(root, "plugin/dist/server.mjs"), "--panel"], cwd: home,
       env: { HOME: home, SHIPGANG_HOME: home, SHIPGANG_CONFIG: config, ...(path && { PATH: path }) }, stderr: "ignore",
     });
     await client.connect(transport);
@@ -56,7 +56,7 @@ export function setup(t: TestContext, skew = false) {
     };
     const sign = (action: object, prefix = "team-v1:") => {
       const payload = JSON.stringify(action);
-      const issued = spawnSync(process.execPath, [join(root, "dist/intent.mjs")], {
+      const issued = spawnSync(process.execPath, [join(root, "plugin/dist/intent.mjs")], {
         env: { HOME: home }, input: JSON.stringify({ payload: prefix + payload }), encoding: "utf8", timeout: 3000,
       });
       assert.equal(issued.status, 0, issued.stderr);

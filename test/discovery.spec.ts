@@ -23,7 +23,7 @@ test("inventory is passive, limited to built-ins, uses child PATH rules and matc
   mkdirSync(join(home, "muse"));
   symlinkSync(join(home, "npx"), join(home, "codex"));
   stub("opencode");
-  const server = join(import.meta.dirname, "../dist/server.mjs");
+  const server = join(import.meta.dirname, "../plugin/dist/server.mjs");
   const env = { HOME: home, SHIPGANG_CONFIG: join(home, "agents.json"), PATH: ["", ".", "relative", local, home, home].join(":") };
   const check = () => JSON.parse(execFileSync(process.execPath, [server, "--check-agents"], { env, encoding: "utf8", timeout: 5000 }));
   const first = check();

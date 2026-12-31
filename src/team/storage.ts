@@ -54,7 +54,7 @@ function check(s: BigIntStats, mode: number, expected?: BigIntStats, home = fals
 }
 
 function exists() {
-  return Object.assign(new Error("EXISTS: board name in use. Try Open board or choose a new name. Nothing overwritten."), { code: "EEXIST" });
+  return Object.assign(new Error("EXISTS: board name in use. Try Start board or choose a new name. Nothing overwritten."), { code: "EEXIST" });
 }
 
 function directories(root: string, dir: string, create: boolean) {
@@ -146,6 +146,10 @@ async function acquire(dir: string, create: boolean) {
     if (!(error instanceof LockBusy)) throw error;
     if (create) throw exists();
   }
+}
+
+export function boardExists(root: string, board: string) {
+  return lstatSync(join(root, "teams", board), { throwIfNoEntry: false }) !== undefined;
 }
 
 export async function openStorage(root: string, board: string, create: boolean): Promise<Storage> {

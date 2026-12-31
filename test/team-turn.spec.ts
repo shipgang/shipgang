@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Sink } from "../src/acp/link.ts";
-import type { TeamResult } from "../types/index.d.ts";
+import type { TeamResult } from "../plugin/types/index.d.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "sg-team-turn-"));
 process.env.SHIPGANG_HOME = cwd;

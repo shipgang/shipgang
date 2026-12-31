@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { CODE, UUID } from "../../shared/channel.ts";
+import { CODE, UUID } from "../../plugin/shared/channel.ts";
 import { record } from "./questions.ts";
 import { LiveError, validText } from "./rendezvous.ts";
 

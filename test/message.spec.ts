@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { lockDirectory } from "../src/platform/lock.ts";
 
-const cli = fileURLToPath(new URL("../skills/relay-message/scripts/message.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../plugin/skills/relay-message/scripts/message.mjs", import.meta.url));
 
 test("shipped helper lists addresses only and revokes the exact instance", async t => {
   const home = mkdtempSync(join(tmpdir(), "msg-"));

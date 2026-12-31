@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { TeamActor, TeamBinding, TeamControl, TeamMutation, TeamQuery } from "../../types/index.d.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
+import type { TeamActor, TeamBinding, TeamControl, TeamMutation, TeamQuery } from "../../plugin/types/index.d.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
 import { SHIPGANG_HOME } from "../config.ts";
 import { redact } from "../redaction.ts";
 import { Board, emptySnapshot } from "../team/board.ts";
+import { boardExists } from "../team/storage.ts";
 import { reattach } from "../team/workspace.ts";
 import { TOPICS } from "../team/subscriptions.ts";
 import { consumeIntent } from "./intent.ts";
@@ -78,7 +79,7 @@ const control = z.discriminatedUnion("op", [
       z.strictObject({ op: z.literal("plan"), tasks: z.array(taskFields(bounded, bounded)).length(1) })]) }),
   z.strictObject({ op: z.literal("reattach"), board, cwd: required(MAX_TEXT), approval: z.string().regex(/^[a-f0-9]{64}$/).optional() }),
   z.strictObject({ op: z.literal("detach"), board, selection: z.string().uuid() }),
-  z.strictObject({ op: z.enum(["create", "open"]), board, cwd: required(MAX_TEXT) }),
+  z.strictObject({ op: z.enum(["create", "start"]), board, cwd: required(MAX_TEXT) }),
   z.strictObject({ op: z.literal("confirm"), ...ref }),
   z.strictObject({ op: z.literal("leave"), ...ref }),
   z.strictObject({ op: z.literal("apply"), ...model, action: z.discriminatedUnion("op", [
@@ -112,7 +113,8 @@ class Selection {
       const workers = this.pool.snapshot(page.current, pane, task);
       if (pane && args.tab === "board" && !args.id && args.queue?.length) this.pool.batches.preview(this.need(), page, args.queue);
       if (args.tab === "workers") page.pool = workers;
-      else if (pane && task) page.pool = { rows: workers.rows };
+      // A task page offers "Run with <agent>", which may start a worker.
+      else if (pane && task) page.pool = { rows: workers.rows, ...(workers.launch && { launch: workers.launch, catalog: workers.catalog }) };
       else if (pane && args.tab === "inbox" && workers.rows.length) {
         page.pool = { rows: workers.rows };
       }
@@ -177,11 +179,13 @@ class Selection {
           return attachment ? { attachment } : { attached: true };
         } finally { this.attaching = false; }
       }
-      case "create": case "open": {
+      case "create": case "start": {
         if (this.stopping || this.opening || this.current) throw new Error("BUSY: leave the current board before selecting another");
         validateProject(a.cwd);
-        const workers = a.op === "create" ? new TeamWorkers(this.fleet) : undefined;
-        this.opening = Board.open(SHIPGANG_HOME, a.board, a.cwd, a.op === "create");
+        // Start creates only a board with no folder yet, so a board whose database went missing still stops at INCOMPLETE.
+        const create = a.op === "create" || a.op === "start" && !boardExists(SHIPGANG_HOME, a.board);
+        const workers = create ? new TeamWorkers(this.fleet) : undefined;
+        this.opening = Board.open(SHIPGANG_HOME, a.board, a.cwd, create);
         try {
           const live = await this.opening;
           if (this.stopping) throw new Error("SHUTDOWN: ShipGang is closing");

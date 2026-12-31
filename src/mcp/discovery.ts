@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { delimiter, dirname } from "node:path";
 import { launchPath } from "../acp/path.ts";
 import { builtin, type AgentSpec } from "../config.ts";
-import { vendors } from "../../shared/vendors.ts";
-import type { CliCheck } from "../../types/index.d.ts";
+import { vendors } from "../../plugin/shared/vendors.ts";
+import type { CliCheck } from "../../plugin/types/index.d.ts";
 import { isErrno } from "../platform/errno.ts";
 
 const MAX_DIRS = 128;

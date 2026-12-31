@@ -1,7 +1,7 @@
 import "./node-version.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CHANNEL_DIR, MAX_QUESTION, MAX_REPLY, QUESTION_MS, UUID } from "../../shared/channel.ts";
+import { CHANNEL_DIR, MAX_QUESTION, MAX_REPLY, QUESTION_MS, UUID } from "../../plugin/shared/channel.ts";
 import { scanTargets } from "./bootstrap.ts";
 import { host, control, participant } from "./linked-cli.ts";
 import { record } from "./questions.ts";

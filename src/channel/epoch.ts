@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, watch } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { UUID } from "../../shared/channel.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
 import { lockDirectory } from "../platform/lock.ts";
 import { isErrno } from "../platform/errno.ts";

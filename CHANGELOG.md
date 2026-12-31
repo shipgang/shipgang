@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.6.6] - 2026-12-31
+
+### Added
+
+- **Run with grok**, or any other agent, on a ready task page uses an idle worker of that agent or starts one with its saved access, assigns the task and opens the run review. **Run once** still sends it. The review marks elevated access.
+
+### Changed
+
+- **Start board** replaces **Open board** and **Create board**: it opens the board with that name or creates it. **Create board** appears only after an interrupted setup.
+- A session asked by an app searches its project as one asked by another machine does: by several words, best matches first, with the project's files when nothing matches. It used to look for the whole phrase. Both searches now leave out what the project's Git ignores and look through up to 20,000 files.
+- Installs and updates are smaller and quicker: Claude Code copies only the plugin, about 3.4 MB instead of 110 MB, and no longer installs the build tools with every version.
+
+### Fixed
+
+- Return presses the button the pane highlights after a page changes. It did nothing on some pages until you moved the focus.
+- When ShipGang refuses to start an agent, the pane shows the reason instead of a general message.
+
 ## [0.6.5] - 2026-12-31
 
 ShipGang now needs Claude Code 2.1.354 or newer, and it is one plugin: messages between your machines are part of it. If you have the old `shipgang-contacts` plugin, uninstall it in your shell: `claude plugin list` shows its full name, `shipgang-contacts@<marketplace>`, for `claude plugin uninstall`. It no longer loads and stays listed as failed until you do. Connect your machines again: choose **Host here** in the **Machines** tab on one, and paste the line it gives on the others. Their files now live in `~/.shipgang-machines`, and nothing is taken over from the old folder.

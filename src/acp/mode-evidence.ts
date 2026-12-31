@@ -1,5 +1,5 @@
 import type { ResumeSessionResponse } from "@agentclientprotocol/sdk";
-import type { ConfigChoice } from "../../types/index.d.ts";
+import type { ConfigChoice } from "../../plugin/types/index.d.ts";
 import { StartupIssue } from "./startup.ts";
 
 const MAX_EARLY = 16;

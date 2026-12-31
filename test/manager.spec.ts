@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { AgentRow, Manager } from "../types/index.d.ts";
+import type { AgentRow, Manager } from "../plugin/types/index.d.ts";
 import { Fleet } from "../src/mcp/fleet.ts";
 import type { Session } from "../src/session.ts";
 import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
@@ -15,7 +15,7 @@ const root = join(import.meta.dirname, "..");
 const fake = join(root, "test/fake-agent.mjs");
 const id = "fake-session-0001-abcd1234";
 
-async function setup(t: TestContext, mode = "commands") {
+async function setup(t: TestContext, mode = "commands", fixture: object = {}) {
   const home = mkdtempSync(join(tmpdir(), "sg-manager-"));
   const cwd = mkdtempSync(join(home, "project-"));
   const client = new Client({ name: "claude-code", version: MIN_CLAUDE_CODE! });
@@ -25,10 +25,10 @@ async function setup(t: TestContext, mode = "commands") {
   });
   writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fixture: {
     command: process.execPath, args: [fake, "canary-argument"], env: { FAKE_MODE: mode, SECRET: "canary-secret" },
-    permissionsLabel: "canary-policy", description: "canary-description", sandboxArgs: { limited: ["canary-flag"] },
+    permissionsLabel: "canary-policy", description: "canary-description", sandboxArgs: { limited: ["canary-flag"] }, ...fixture,
   } } }));
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [join(root, "dist/server.mjs"), "--panel"], cwd: home,
+    command: process.execPath, args: [join(root, "plugin/dist/server.mjs"), "--panel"], cwd: home,
     env: { HOME: home, PATH: home, SHIPGANG_HOME: home, SHIPGANG_CONFIG: join(home, "agents.json") }, stderr: "ignore",
   }));
   await client.listTools();
@@ -44,7 +44,7 @@ async function setup(t: TestContext, mode = "commands") {
     return result.structuredContent as { sessions: AgentRow[]; manager: Manager };
   };
   const proof = (action: object) => {
-    const issued = spawnSync(process.execPath, [join(root, "dist/intent.mjs")], {
+    const issued = spawnSync(process.execPath, [join(root, "plugin/dist/intent.mjs")], {
       env: { HOME: home }, input: JSON.stringify(action), encoding: "utf8", timeout: 3000,
     });
     assert.equal(issued.status, 0, issued.stderr);
@@ -348,6 +348,11 @@ test("vendor cwd prefixes cannot impersonate local workspace validation", async 
   const message = await failure(await form());
   assert.match(message, /Start failed/);
   assert.doesNotMatch(message, /cwd not available|canary|stderr/);
+});
+
+test("manager shows ShipGang's own refusal from before the CLI runs", async t => {
+  const { call, sign, form } = await setup(t, "commands", { inheritEnv: ["SECRET"] });
+  assert.match(await call("agent_manage", sign(await form()), true), /inheritEnv accepts only/);
 });
 
 test("Grok session/new recognizes split sandbox diagnostics without exposing paths", async t => {

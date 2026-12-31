@@ -1,11 +1,11 @@
 {
-  "extends": "./.claude-plugin/types/tsconfig.json",
+  "extends": "./plugin/.claude-plugin/types/tsconfig.json",
   "include": [
-    "hooks",
-    "types",
-    "tests",
-    "skills/relay-message/scripts/hooks",
-    "contacts",
+    "plugin/hooks",
+    "plugin/types",
+    "plugin/tests",
+    "plugin/skills/relay-message/scripts/hooks",
+    "plugin/contacts",
     "test/contacts-example"
   ]
 }

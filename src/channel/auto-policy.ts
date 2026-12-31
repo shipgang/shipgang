@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { AutoCLI } from "../../shared/auto-connect.ts";
+import type { AutoCLI } from "../../plugin/shared/auto-connect.ts";
 import { validText } from "./rendezvous.ts";
 
 const CONNECT_V1 = "Local ShipGang Connect v1: join";

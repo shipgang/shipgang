@@ -9,8 +9,11 @@ const hints = {
   bubblewrap: "Grok sandbox startup failed. Check Bubblewrap and user namespace support on this host. No fallback used.",
 };
 
+// Raised before a CLI runs or as a fixed diagnostic, so its text is ShipGang's own and may reach the pane.
+export class Refusal extends Error {}
+
 // Only fixed diagnostics can cross the pane boundary, never CLI stderr or local paths.
-export class StartupIssue extends Error {
+export class StartupIssue extends Refusal {
   constructor(issue: keyof typeof hints) { super(hints[issue]); }
 }
 

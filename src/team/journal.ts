@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { installClaims } from "./claims.ts";
 import { installMail } from "./worker-mail.ts";
 import { installRules } from "./subscriptions.ts";
-import type { TeamActor, TeamEvent, TeamLookup, TeamTask } from "../../types/index.d.ts";
+import type { TeamActor, TeamEvent, TeamLookup, TeamTask } from "../../plugin/types/index.d.ts";
 
 export const PAGE_SIZE = 20;
 export const MAX_EVENTS = 100_000;

@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const PANE_ONLY = new Set(["agent_panel", "agent_manage", "team_control", "team_view", "team_status"]);
 
 test("the minimum comes from the plugin's engines range", () => {
-  const { engines } = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
+  const { engines } = JSON.parse(readFileSync(join(root, "plugin/.claude-plugin/plugin.json"), "utf8"));
   assert.equal(">=" + MIN_CLAUDE_CODE, engines["claude-code"]);
   const [major, minor, patch] = MIN_CLAUDE_CODE!.split(".").map(Number);
   assert.equal(paneAllowed({ name: "claude-code", version: MIN_CLAUDE_CODE }), true);
@@ -30,7 +30,7 @@ test("the minimum comes from the plugin's engines range", () => {
 async function connect(info: { name: string; version: string }) {
   const client = new Client(info);
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [join(root, "dist/server.mjs"), "--panel"], env: { PATH: process.env.PATH ?? "" }, stderr: "ignore",
+    command: process.execPath, args: [join(root, "plugin/dist/server.mjs"), "--panel"], env: { PATH: process.env.PATH ?? "" }, stderr: "ignore",
   }));
   return { client, names: (await client.listTools()).tools.map(tool => tool.name) };
 }
@@ -50,7 +50,7 @@ test("an older Claude Code or another client can neither list nor call pane tool
 
 test("a client that lists tools before initialized sees pane tools only once a supported host is confirmed", async t => {
   for (const [version, allowed] of [[MIN_CLAUDE_CODE!, true], ["2.1.322", false]] as const) {
-    const server = spawn(process.execPath, [join(root, "dist/server.mjs"), "--panel"], { env: { PATH: process.env.PATH ?? "" }, stdio: ["pipe", "pipe", "ignore"] });
+    const server = spawn(process.execPath, [join(root, "plugin/dist/server.mjs"), "--panel"], { env: { PATH: process.env.PATH ?? "" }, stdio: ["pipe", "pipe", "ignore"] });
     t.after(() => server.kill());
     const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
     const send = (message: object) => server.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");

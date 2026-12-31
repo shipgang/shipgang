@@ -1,10 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { build } from "esbuild";
 
@@ -20,10 +20,10 @@ async function load(entry, again = "") {
   return import("data:text/javascript;base64," + Buffer.from(source.outputFiles[0].text + again).toString("base64"));
 }
 // One bundle, so the hooks and what a spec calls directly share what the module learned about curl.
-const MACHINES = `export * from "./contacts/hooks/main";
-export { command, renameMachine } from "./contacts/hooks/relay";
-export { setShared } from "./contacts/hooks/share";
-export { hostHere, hosting, stopHosting } from "./contacts/hooks/relay-host";
+const MACHINES = `export * from "./plugin/contacts/hooks/main";
+export { command, renameMachine } from "./plugin/contacts/hooks/relay";
+export { setShared } from "./plugin/contacts/hooks/share";
+export { hostHere, hosting, stopHosting } from "./plugin/contacts/hooks/relay-host";
 `;
 /** As the plugin's hooks module does: a terminal of its own for each session, kept for the words and the page. */
 const whole = part => ({ ...part, register: on => {
@@ -35,7 +35,7 @@ let loads = 0;
 /** Contacts in a process of its own: what it learned about curl in this one is not there. */
 export const freshContacts = async () => whole(await load(MACHINES, "\n// " + ++loads));
 export const [contacts, connector, shipgang] = await Promise.all([
-  load(MACHINES).then(whole), load("test/contacts-example/connector/hooks/main.ts"), load("hooks/answer-lock.ts"),
+  load(MACHINES).then(whole), load("test/contacts-example/connector/hooks/main.ts"), load("plugin/hooks/answer-lock.ts"),
 ]);
 
 /** The example relay, with made-up people; a token is the person's id. */
@@ -59,7 +59,7 @@ export async function lanRelay(t, env = {}) {
   // Asks are answered at once unless a spec gives a hold: a held one would keep the fake clock from moving.
   env = { CONTACTS_RELAY_HOLD_MS: "0", ...env };
   const state = join(mkdtempSync(join(tmpdir(), "contacts-lan-")), "relay.json");
-  const script = join(root, "contacts/relay/relay.mjs");
+  const script = join(root, "plugin/contacts/relay/relay.mjs");
   let child, out = "";
   const start = async port => {
     child = spawn(process.execPath, [script, "--listen", "127.0.0.1", "--port", String(port), "--state", state],
@@ -230,6 +230,22 @@ function hostedRelay(session, argv) {
   };
 }
 const HOSTED = "/home/me/.shipgang-machines/";
+/** The search reads real files in a process of its own: the session's files under its folder, written out once. */
+const projects = new Map();
+process.on("exit", () => { for (const dir of projects.values()) rmSync(dir, { recursive: true, force: true }); });
+function find(session, stdin) {
+  let dir = projects.get(session);
+  if (!dir) {
+    projects.set(session, dir = mkdtempSync(join(tmpdir(), "contacts-find-")));
+    for (const [path, text] of session.texts) {
+      if (!path.startsWith(session.cwd + "/")) continue;
+      mkdirSync(dirname(join(dir, path.slice(session.cwd.length + 1))), { recursive: true });
+      writeFileSync(join(dir, path.slice(session.cwd.length + 1)), text);
+    }
+  }
+  const run = spawnSync(process.execPath, [join(root, "plugin/dist/channel.mjs"), "find"], { input: JSON.stringify({ ...JSON.parse(stdin), root: dir }), encoding: "utf8" });
+  return { exitCode: run.status, stdout: run.stdout, stderr: run.stderr, isStdoutTruncated: false };
+}
 /** The file of a machine that hosts, where its relay reads and writes it. */
 const realOf = (machine, path) => machine.real && path.startsWith(HOSTED) ? join(machine.real, path.slice(HOSTED.length)) : undefined;
 
@@ -304,7 +320,7 @@ export class Session {
       } },
       process: {
         run: async (argv, init) => argv[0] === "curl" ? (await curl(session, argv, init?.stdin)).done
-          : this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" },
+          : argv.at(-1) === "find" ? find(session, init.stdin) : this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" },
         spawn: ({ argv, input }) => {
           if (argv[0] === "node") return session.dead ? { next: () => new Promise(() => {}), return: async () => ({ done: true, value: undefined }) } : hostedRelay(session, argv);
           const call = curl(session, argv, input);
@@ -360,7 +376,7 @@ export class Session {
           : machine.disk.get(path)?.text ?? this.texts.get(path) ?? Promise.reject(new Error("ENOENT")),
       },
       env: { get: async name => name === "HOME" ? this.env.HOME ?? "/home/me" : this.env[name] },
-      plugin: { root },
+      plugin: { root: join(root, "plugin") },
     };
     let plugin = 0;
     const on = (event, ...args) => {

@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { autoCLIs, type AutoCLI, type InstructionTarget } from "../../shared/auto-connect.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
+import { autoCLIs, type AutoCLI, type InstructionTarget } from "../../plugin/shared/auto-connect.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
 import { isErrno } from "../platform/errno.ts";
 
 const OTHER_WRITE = 0o022;

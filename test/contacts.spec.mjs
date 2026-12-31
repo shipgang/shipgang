@@ -261,13 +261,13 @@ test("the reading turn can search the project, never its secrets, and only while
   await m.advance(POLL);
   assert.equal(a.shown(id), 1);
   const found = (await a.use(SEARCH, { query: "TOTAL" })).result;
-  assert.match(found, /^src\/cart\.ts:2:export const total = 1;$/m);
+  assert.match(found, /^src\/cart\.ts:2: export const total = 1;$/m);
   assert.doesNotMatch(found, /\.env|node_modules|not-a-real-secret/);
-  assert.match(found, /notes\.md:1:the total uses \[REDACTED\]/);
+  assert.match(found, /notes\.md:1: the total uses \[REDACTED\]/);
   // Words, not one text: a line with both comes first, then the ones with either, as found.
   const words = (await a.use(SEARCH, { query: "cart total" })).result.split("\n");
-  assert.equal(words[0], "src/pay.ts:2:export const cartTotal = 2;");
-  for (const line of ["notes.md:1:the total uses [REDACTED]", "src/cart.ts", "src/cart.ts:2:export const total = 1;", "src/pay.ts:1:// the cart is paid here"]) assert.ok(words.includes(line), line);
+  assert.equal(words[0], "src/pay.ts:2: export const cartTotal = 2;");
+  for (const line of ["notes.md:1: the total uses [REDACTED]", "src/cart.ts", "src/cart.ts:2: export const total = 1;", "src/pay.ts:1: // the cart is paid here"]) assert.ok(words.includes(line), line);
   assert.ok(!words.some(line => /\.env|node_modules|not-a-real-secret/.test(line)));
   const none = (await a.use(SEARCH, { query: "zebra quokka" })).result;
   assert.deepEqual(none.split("\n").sort(), ["No match. The project's files:", "notes.md", "src/cart.ts", "src/pay.ts"].sort(), "something to Read, secrets left out");
@@ -275,15 +275,16 @@ test("the reading turn can search the project, never its secrets, and only while
 
 test("hits in files the person's rules refuse do not hide a file that may be read", async t => {
   const r = await relay(t), m = new Machine();
-  const files = [...Array.from({ length: 61 }, (_, i) => ["/work/a/private/n" + i + ".txt", "the total"]), ["/work/a/src/cart.ts", "export const total = 1;"]];
+  const files = [...Array.from({ length: 5 }, (_, i) => ["/work/a/private/n" + i + ".txt", "the total\n".repeat(100)]), ["/work/a/src/cart.ts", "export const total = 1;"]];
   const a = await terminal(m, r, "a", { files }).start();
   a.$.tool.check = async ({ input }) => ({ decision: input.file_path.includes("/private/") ? "ask" : "allow" });
   const id = await sent(r);
   await m.advance(POLL);
   assert.equal(a.shown(id), 1);
   const found = (await a.use(SEARCH, { query: "total" })).result;
-  assert.match(found, /^src\/cart\.ts:1:export const total = 1;$/m);
+  assert.match(found, /^src\/cart\.ts:1: export const total = 1;$/m);
   assert.doesNotMatch(found, /private/);
+  assert.equal((await a.use(SEARCH, { query: "the" })).result, "No match. The project's files:\nsrc/cart.ts\n(Not everything was searched or shown. Use other words.)", "hits only where refused");
 });
 
 test("the answer goes to the machine that asked, though another machine of the same person polls first", async t => {

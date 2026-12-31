@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { teamPrompt } from "../shared/team-prompt.ts";
-import type { TeamSnapshot } from "../types/index.d.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
+import type { TeamSnapshot } from "../plugin/types/index.d.ts";
 import { prepared, promptHash } from "./team-fixture.ts";
 
 async function queueSetup(t: TestContext, agent = "commands", skew = false) {
@@ -141,7 +141,7 @@ test("batch: worker blocker ends grant; restart retains the debit but not author
   await a.control({ op: "close_worker", instance: a.instance, ...await a.ref() });
   const ref = await a.ref();
   await a.control({ op: "leave", ...ref });
-  await a.control({ op: "open", board: ref.board, cwd: a.cwd });
+  await a.control({ op: "start", board: ref.board, cwd: a.cwd });
   await a.control({ op: "confirm", ...ref });
   assert.equal(await a.state(), undefined);
   assert.equal((await a.page()).run?.batch?.ordinal, 1);

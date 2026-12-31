@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { NewSessionResponse, ResumeSessionResponse } from "@agentclientprotocol/sdk";
 import { TRANSCRIPT_DIR, type AgentSpec } from "./config.ts";
 import { Transcript, display, redact, RECENT_TOOLS, type Origin, type TurnOrigin } from "./transcript.ts";
-import type { AgentRow, ConfigChoice, TeamResult } from "../types/index.d.ts";
+import type { AgentRow, ConfigChoice, TeamResult } from "../plugin/types/index.d.ts";
 import { Link, errText, withTimeout, TimeoutError } from "./acp/link.ts";
 import type { SpecialistReport } from "./report-acp.ts";
 import { Turn } from "./turns/turn.ts";

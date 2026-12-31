@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { permissionLabel, permissions } from "../../shared/access.ts";
-import type { LaunchAccess } from "../../types/index.d.ts";
+import { permissionLabel, permissions } from "../../plugin/shared/access.ts";
+import type { LaunchAccess } from "../../plugin/types/index.d.ts";
 import { SHIPGANG_HOME, builtin, resolveSandbox, type AgentSpec } from "../config.ts";
 import { lockDirectory } from "../platform/lock.ts";
 

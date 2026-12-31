@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from "claude-code";
-import type { ContactIn, ContactState } from "../../../../types/index";
+import type { ContactIn, ContactState } from "../../../../plugin/types/index";
 
 // Settings come from the environment, so a trial needs no file: the relay, who signs in, which project it serves.
 const POLL_MS = 4000;

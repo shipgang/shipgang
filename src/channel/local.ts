@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { LOCAL_APP, NAME, QUESTION_MS, UUID } from "../../shared/channel.ts";
+import { LOCAL_APP, NAME, QUESTION_MS, UUID } from "../../plugin/shared/channel.ts";
 import { listEndpoints } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { outgoing, record, type Ask, type Limits, type Mode } from "./questions.ts";

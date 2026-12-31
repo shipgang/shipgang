@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { ActiveRun } from "../src/mcp/team-run.ts";
 import type { Board } from "../src/team/board.ts";
 import type { Session } from "../src/session.ts";
-import type { TeamRun, TeamResult } from "../types/index.d.ts";
+import type { TeamRun, TeamResult } from "../plugin/types/index.d.ts";
 
 function harness() {
   const run: TeamRun = { agent: "test", instance: randomUUID(), promptId: randomUUID(), id: 1,

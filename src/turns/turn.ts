@@ -1,5 +1,5 @@
 import { RequestError, type PromptResponse } from "@agentclientprotocol/sdk";
-import type { TeamResult } from "../../types/index.d.ts";
+import type { TeamResult } from "../../plugin/types/index.d.ts";
 import { errText, type Link } from "../acp/link.ts";
 import { display, lines, redact, RedactedStream, singleLine, teamText, type Origin, type Transcript, type TurnOrigin } from "../transcript.ts";
 

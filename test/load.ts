@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { AgentRow } from "../types/index.d.ts";
+import type { AgentRow } from "../plugin/types/index.d.ts";
 import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -27,7 +27,7 @@ test("12 simultaneous ACP sessions: 144 pane sends, 144 concurrent replays, no o
     command: process.execPath, args: [join(root, "test/fake-agent.mjs")], env: { FAKE_MODE: "commands", FAKE_UNIQUE_ID: "1" },
   } } }));
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [join(root, "dist/server.mjs"), "--panel"], cwd: home,
+    command: process.execPath, args: [join(root, "plugin/dist/server.mjs"), "--panel"], cwd: home,
     env: { HOME: home, SHIPGANG_HOME: home, SHIPGANG_CONFIG: config }, stderr: "ignore",
   }));
   await client.listTools();
@@ -46,7 +46,7 @@ test("12 simultaneous ACP sessions: 144 pane sends, 144 concurrent replays, no o
         const { revision } = await inspect(session);
         const message = "worker " + i + " round " + n;
         const action = { session, revision, message };
-        const ticket = spawnSync(process.execPath, [join(root, "dist/intent.mjs")], {
+        const ticket = spawnSync(process.execPath, [join(root, "plugin/dist/intent.mjs")], {
           env: { HOME: home }, input: JSON.stringify(action), encoding: "utf8", timeout: 3000,
         });
         assert.equal(ticket.status, 0, ticket.stderr);

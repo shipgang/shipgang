@@ -1,5 +1,5 @@
 // Bundles each CLI into self-contained files for the Claude plugin, which is installed by copying
-// the repo (no npm install) and so can't resolve node_modules. Usage: node scripts/build.mjs [outdir]
+// plugin/ (no npm install) and so can't resolve node_modules. Usage: node scripts/build.mjs [outdir]
 import { build } from "esbuild";
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -56,7 +56,7 @@ export async function bundleLive(outfile) {
 }
 
 if (process.argv[1] && process.argv[1] !== "-" && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
-  await bundle(process.argv[2] ?? join(root, "dist"));
-  await bundleLive(process.argv[2] ? join(process.argv[2], "live.mjs") : join(root, "skills/live-chat/scripts/live.mjs"));
-  await bundleMessage(process.argv[2] ? join(process.argv[2], "message.mjs") : join(root, "skills/relay-message/scripts/message.mjs"));
+  await bundle(process.argv[2] ?? join(root, "plugin/dist"));
+  await bundleLive(process.argv[2] ? join(process.argv[2], "live.mjs") : join(root, "plugin/skills/live-chat/scripts/live.mjs"));
+  await bundleMessage(process.argv[2] ? join(process.argv[2], "message.mjs") : join(root, "plugin/skills/relay-message/scripts/message.mjs"));
 }

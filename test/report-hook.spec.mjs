@@ -8,7 +8,7 @@ import { build } from "esbuild";
 
 const root = join(import.meta.dirname, "..");
 // Resolve the hook's host-style extensionless imports without a live Claude session.
-const source = await build({ entryPoints: [join(root, "hooks/reports.ts")], bundle: true, format: "esm", write: false,
+const source = await build({ entryPoints: [join(root, "plugin/hooks/reports.ts")], bundle: true, format: "esm", write: false,
   plugins: [{ name: "fake-engine", setup(builder) {
     builder.onResolve({ filter: /^claude-code$/ }, () => ({ path: "claude-code", namespace: "mock" }));
     builder.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents:
@@ -29,7 +29,7 @@ function fixture(t) {
     plan: { attempts: { reviewer: { launch: receipt.launch, agent: "claude", result: "started" } } },
     agent: { list: t.mock.fn(async () => [inspector]) },
     clock: { after(_, expire) { timers.add(expire); return { cancel() { timers.delete(expire); } }; } },
-    plugin: { root },
+    plugin: { root: join(root, "plugin") },
     process: { run: async (args, init) => { calls.push({ args, init }); return { stdout: instance, exitCode: 0 }; } },
     ui: { toast(message) { notices.push(message); } },
   };
@@ -60,7 +60,7 @@ for (const fast of [false, true]) test("native report opt-in saves exactly once,
   await trackNative($, inspector.id, receipt);
   await complete({ answer: "later turn" });
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].args, ["node", join(root, "dist/report.mjs")]);
+  assert.deepEqual(calls[0].args, ["node", join(root, "plugin/dist/report.mjs")]);
   assert.equal(calls[0].init.stdin, "# Findings");
   assert.equal(notices.length, 1);
   assert.ok(notices[0].endsWith("reports/" + instance + ".md"));
@@ -265,7 +265,7 @@ test("the installed native helper needs no node_modules, takes no file name, and
   const dist = join(folder, "dist");
   mkdirSync(dist);
   const helper = join(dist, "report.mjs");
-  copyFileSync(join(root, "dist/report.mjs"), helper);
+  copyFileSync(join(root, "plugin/dist/report.mjs"), helper);
   const run = home => spawnSync(process.execPath, [helper, "../../other"], {
     cwd: folder, env: { HOME: folder, SHIPGANG_HOME: home }, encoding: "utf8", timeout: 5000,
     input: "# Result\nTOKEN=secret\n../../other.md",

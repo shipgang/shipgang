@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { TeamActor, WorkerCall, TeamDispatch, TeamResult, TeamRun, TeamLookup, TeamMutation, TeamReceipt, TeamQuery, TeamRef, TeamSnapshot, TeamSummary, TeamTask } from "../../types/index.d.ts";
+import type { TeamActor, WorkerCall, TeamDispatch, TeamResult, TeamRun, TeamLookup, TeamMutation, TeamReceipt, TeamQuery, TeamRef, TeamSnapshot, TeamSummary, TeamTask } from "../../plugin/types/index.d.ts";
 import { batchInputs, snapshot } from "./snapshot.ts";
 import { applyClaim, ClaimConflict, staleClaims } from "./claims.ts";
 import { endMail, sendToWorker } from "./worker-mail.ts";

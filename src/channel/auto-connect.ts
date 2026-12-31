@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { autoCLIs, type AutoRequest, type AutoResult } from "../../shared/auto-connect.ts";
+import { autoCLIs, type AutoRequest, type AutoResult } from "../../plugin/shared/auto-connect.ts";
 import { autoPolicy, safeHelper } from "./auto-policy.ts";
 import { instructionTargets } from "./instruction-targets.ts";
 import { managedInstructions } from "./managed-instructions.ts";

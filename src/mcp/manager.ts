@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { hiddenCharacters } from "../../shared/characters.ts";
-import { NOT_STARTED } from "../../shared/launch.ts";
-import type { Management, Manager } from "../../types/index.d.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
+import { NOT_STARTED } from "../../plugin/shared/launch.ts";
+import type { Management, Manager } from "../../plugin/types/index.d.ts";
 import { launchPolicy, resolveSandbox } from "../config.ts";
 import { display, redact } from "../transcript.ts";
 import { reportDigest } from "../report-acp.ts";
-import { WorkspaceIssue, type Fleet } from "./fleet.ts";
-import { StartupIssue } from "../acp/startup.ts";
+import type { Fleet } from "./fleet.ts";
+import { Refusal } from "../acp/startup.ts";
 import { access } from "./defaults.ts";
 import { inventory } from "./discovery.ts";
 import { consumeIntent } from "./intent.ts";
@@ -103,7 +103,7 @@ export function registerManager(server: McpServer, fleet: Fleet) {
         return { session: s.id, ...fleet.binding(s) };
       } catch (e) {
         if (action.op === "defaults") throw new Error("Cannot save access defaults. Refresh and check your ShipGang home.");
-        if (e instanceof WorkspaceIssue || e instanceof StartupIssue) throw refuse(e.message);
+        if (e instanceof Refusal) throw refuse(redact(e.message));
         if (action.specialist) throw refuse("Specialist start failed. Check CLI, login and restricted mode. No fallback.");
         throw new Error("Start failed. Check vendor login, launch profile and workspace.");
       } finally { starting = false; }

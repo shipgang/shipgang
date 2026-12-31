@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CODE, isOffer, LOCAL_APP as LOCAL, MAX_APPS, NAME, UUID } from "../../shared/channel.ts";
+import { CODE, isOffer, LOCAL_APP as LOCAL, MAX_APPS, NAME, UUID } from "../../plugin/shared/channel.ts";
 import { registerEndpoint, unregisterEndpoint, resolveEndpoint } from "../messaging/registry.ts";
 import { currentEpoch, watchEpoch } from "./epoch.ts";
 import { relay } from "../messaging/relay.ts";

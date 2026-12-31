@@ -10,9 +10,9 @@ import { build } from "esbuild";
 import { localSessions } from "../src/channel/local.ts";
 
 export const root = join(import.meta.dirname, "..");
-const cli = join(root, "dist/channel.mjs");
-export const helper = join(root, "skills/relay-message/scripts/message.mjs");
-const bundle = await build({ entryPoints: [join(root, "hooks/channel.ts")], bundle: true, format: "esm", write: false });
+const cli = join(root, "plugin/dist/channel.mjs");
+export const helper = join(root, "plugin/skills/relay-message/scripts/message.mjs");
+const bundle = await build({ entryPoints: [join(root, "plugin/hooks/channel.ts")], bundle: true, format: "esm", write: false });
 const source = "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64");
 export const answer = "mcp__shipgang__submit_answer";
 export const search = "mcp__shipgang__search_project";
@@ -47,8 +47,8 @@ export async function setup(t, parent) {
   const $ = {
     denied: new Set(),
     store, state: { get: async ref => ({ value: state.get(ref.key) }), set: async (ref, value) => { state.set(ref.key, value); return { isSet: true }; } },
-    plugin: { root }, env: { get: async () => path }, fs: { stat: async name => ({ realPath: realpathSync(resolve(home, "project", name)) }) },
-    session: { id: async () => sessionId, cwd: async () => join(home, "project"), info: async () => ({ isHosted: false }) },
+    plugin: { root: join(root, "plugin") }, env: { get: async () => path }, fs: { stat: async name => ({ realPath: realpathSync(resolve(home, "project", name)) }) },
+    session: { id: async () => sessionId, cwd: async () => join(home, "project"), info: async () => ({ isHosted: false }), redact: async text => text },
     clock: { now: Date.now, after: delay },
     tool: {
       register: async spec => {

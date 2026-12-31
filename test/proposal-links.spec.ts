@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lintLinks } from "../shared/proposal-links.ts";
+import { lintLinks } from "../plugin/shared/proposal-links.ts";
 
 const ids = ["main", "n1", "n2"];
 const root = { from: "main", to: "n1", kind: "coordinate", state: "proposed" };

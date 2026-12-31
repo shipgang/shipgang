@@ -4,7 +4,7 @@ import { chmodSync, realpathSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { basename, join } from "node:path";
 import { forget, markOwner } from "../messaging/channel-owners.ts";
-import { CHANNEL_DIR, CODE, MAX_QUESTION_MS, UUID } from "../../shared/channel.ts";
+import { CHANNEL_DIR, CODE, MAX_QUESTION_MS, UUID } from "../../plugin/shared/channel.ts";
 import { endpoint, frames } from "../platform/ipc.ts";
 
 export class Unconfirmed extends Error {}

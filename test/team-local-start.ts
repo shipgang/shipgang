@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { TeamPool } from "../types/index.d.ts";
+import type { TeamPool } from "../plugin/types/index.d.ts";
 import { setup } from "./team-fixture.ts";
 
 const [flag, agent, ...extra] = process.argv.slice(2);

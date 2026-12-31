@@ -63,7 +63,7 @@ for (const failure of ["missing relay executable", "blocked sender slot"]) test(
   assert.equal((await a.change(await a.grants(), persistent)).ok, true);
   if (failure === "blocked sender slot") writeFileSync(join(a.home, ".shipgang-v1", "sender-0"), "blocked");
   else renameSync(join(a.home, "claude"), join(a.home, "disabled"));
-  const result = spawnSync(process.execPath, [join(root, "skills/live-chat/scripts/live.mjs"), "claude", a.sessionId], {
+  const result = spawnSync(process.execPath, [join(root, "plugin/skills/live-chat/scripts/live.mjs"), "claude", a.sessionId], {
     env: { HOME: a.home, PATH: a.home }, input: "Is it ready?", encoding: "utf8", timeout: 4000,
   });
   assert.equal(result.status, 0, result.error?.message);
@@ -239,7 +239,7 @@ test("local is opt-in, connects by name or UUID, and a second client cannot read
 
 test("live-chat CLI finds Claude Local and waits for the answer", async t => {
   const { $, home, sessionId, hooks, change, grants, question } = await setup(t);
-  const live = join(root, "skills/live-chat/scripts/live.mjs");
+  const live = join(root, "plugin/skills/live-chat/scripts/live.mjs");
   const env = { HOME: home };
   const list = () => JSON.parse(spawnSync(process.execPath, [live, "claude-list"], { env, encoding: "utf8" }).stdout);
   assert.deepEqual(list(), { local: [] });
@@ -276,7 +276,7 @@ test("local simple ask waits for the reply, even after a crash and fresh opt-in"
 test("optional auth is enforced by the paired backend, not sent to Claude", async t => {
   const { $, hooks, home, children, run, question } = await setup(t);
   const program = `
-    import { createChannel } from "./dist/channel.mjs";
+    import { createChannel } from "./plugin/dist/channel.mjs";
     import { createInterface } from "node:readline";
     const channel = createChannel("private", "review");
     console.log(channel.pair);

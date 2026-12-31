@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { register } from "../skills/relay-message/scripts/hooks/relay.ts";
+import { register } from "../plugin/skills/relay-message/scripts/hooks/relay.ts";
 
 const target = { address: "fixture#123", sessionId: "session-id", socketPath: "/fixture.sock" };
 const request = { ...target, receipt: "nonce", text: "synthetic" };

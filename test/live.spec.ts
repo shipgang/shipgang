@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { ask, listeners, receive, respond } from "../src/channel/rendezvous.ts";
 
-const cli = join(import.meta.dirname, "../skills/live-chat/scripts/live.mjs");
+const cli = join(import.meta.dirname, "../plugin/skills/live-chat/scripts/live.mjs");
 function setup(t: TestContext) {
   const home = mkdtempSync(join(realpathSync("/tmp"), "live-"));
   const dir = join(home, ".shipgang-live");

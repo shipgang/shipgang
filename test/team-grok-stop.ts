@@ -9,8 +9,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { teamPrompt } from "../shared/team-prompt.ts";
-import type { TeamSnapshot } from "../types/index.d.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
+import type { TeamSnapshot } from "../plugin/types/index.d.ts";
 import { promptHash, setup } from "./team-fixture.ts";
 
 const model = "gpt-5.4-nano";

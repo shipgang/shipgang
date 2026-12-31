@@ -3,10 +3,12 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { access, Defaults } from "./defaults.ts";
-import type { LaunchAccess, Manager } from "../../types/index.d.ts";
+import type { LaunchAccess, Manager } from "../../plugin/types/index.d.ts";
 import { resolveSandbox, specialistProfile, type AgentSpec } from "../config.ts";
 import { reportDigest, SpecialistReport } from "../report-acp.ts";
 import { Session, SessionIdentityError } from "../session.ts";
+import { errText } from "../acp/link.ts";
+import { Refusal } from "../acp/startup.ts";
 import { display, redact, type Origin } from "../transcript.ts";
 
 const MIN_SESSION_KEY = 6;
@@ -23,7 +25,7 @@ type RecordState = {
   delivered?: { from: string; handle: string; promptId: string };
 };
 
-export class WorkspaceIssue extends Error {}
+export class WorkspaceIssue extends Refusal {}
 
 export function validateProject(cwd: string) {
   if (!cwd.startsWith("/")) throw new WorkspaceIssue("cwd must be an absolute path");
@@ -58,13 +60,18 @@ export class Fleet {
   constructor(agents: Record<string, AgentSpec>, configIssues: string[] = []) { this.agents = agents; this.configIssues = configIssues; }
 
   private prepare({ agent, cwd, sandbox, permission, specialist }: Launch) {
-    const spec = Object.hasOwn(this.agents, agent) && this.agents[agent];
-    if (!spec) throw new Error('unknown agent "' + agent + '"; configured: ' + (Object.keys(this.agents).join(", ") || "none") + this.configIssues.map(i => "\n" + i).join(""));
-    validateProject(cwd);
-    if (this.stopping) throw new Error("ShipGang shutting down");
-    if (specialist && (sandbox !== undefined || permission !== undefined)) throw new Error("Specialist access cannot be overridden");
-    const profile = specialist ? specialistProfile(agent, spec) : access(agent, spec, this.defaults.snapshot, { permission, sandbox }).spec;
-    return new Session(agent, profile, cwd, resolveSandbox(agent, profile, sandbox));
+    try {
+      const spec = Object.hasOwn(this.agents, agent) && this.agents[agent];
+      if (!spec) throw new Error('unknown agent "' + agent + '"; configured: ' + (Object.keys(this.agents).join(", ") || "none") + this.configIssues.map(i => "\n" + i).join(""));
+      validateProject(cwd);
+      if (this.stopping) throw new Error("ShipGang shutting down");
+      if (specialist && (sandbox !== undefined || permission !== undefined)) throw new Error("Specialist access cannot be overridden");
+      const profile = specialist ? specialistProfile(agent, spec) : access(agent, spec, this.defaults.snapshot, { permission, sandbox }).spec;
+      return new Session(agent, profile, cwd, resolveSandbox(agent, profile, sandbox));
+    } catch (e) {
+      // No CLI has run yet, so nothing here can carry its output.
+      throw e instanceof Refusal ? e : new Refusal(errText(e));
+    }
   }
 
   private async start(s: Session, manager?: Pick<RecordState, "instance" | "owner" | "alias">, servers?: Parameters<Session["start"]>[0]) {

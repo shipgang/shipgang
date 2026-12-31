@@ -4,7 +4,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import type { ClaimAction, TeamActor, TeamRun, TeamTask } from "../types/index.d.ts";
+import type { ClaimAction, TeamActor, TeamRun, TeamTask } from "../plugin/types/index.d.ts";
 import { applyClaim, ClaimConflict, listClaims, staleClaims } from "../src/team/claims.ts";
 import { initialize, Journal, metadata, PAGE_SIZE, readEvents, saveTasks } from "../src/team/journal.ts";
 import { dispatch } from "../src/team/attempts.ts";

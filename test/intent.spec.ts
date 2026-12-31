@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { consumeIntent, issueIntent } from "../src/mcp/intent.ts";
-import { PANEL_MODE_EXIT } from "../shared/helper-exit.ts";
+import { PANEL_MODE_EXIT } from "../plugin/shared/helper-exit.ts";
 
 const action = { session: "test", revision: "version:1", request: "request-1", message: "reject" };
 

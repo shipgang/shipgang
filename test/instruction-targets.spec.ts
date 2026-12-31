@@ -3,7 +3,7 @@ import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { autoCLIs, type AutoCLI, type InstructionTarget } from "../shared/auto-connect.ts";
+import { autoCLIs, type AutoCLI, type InstructionTarget } from "../plugin/shared/auto-connect.ts";
 import { instructionTargets } from "../src/channel/instruction-targets.ts";
 
 const defaults: Record<AutoCLI, string> = {

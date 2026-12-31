@@ -1,4 +1,4 @@
-import type { TeamActor, TeamGraphAction, TeamPlan, TeamState, TeamTask } from "../../types/index.d.ts";
+import type { TeamActor, TeamGraphAction, TeamPlan, TeamState, TeamTask } from "../../plugin/types/index.d.ts";
 
 const MAX_TASKS = 1_000;
 const MAX_EDGES = 5_000;

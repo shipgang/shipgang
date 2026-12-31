@@ -4,8 +4,8 @@ import { lstat, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { UUID } from "../../shared/channel.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
 import { redact } from "../redaction.ts";
 import { isErrno } from "../platform/errno.ts";
 

@@ -1,0 +1,58 @@
+---
+title: "Board and workers"
+description: "Create dependent tasks, run a dedicated worker, and review evidence before unlocking the next task."
+sidebar:
+  order: 7
+---
+
+import Terminal from "../../../components/Terminal.astro";
+
+Use **Board** when a result needs your sign-off before another task can begin. ShipGang stores the board locally. You can try it without starting an agent.
+
+## Try a dependency
+
+1. In `/shipgang`, open **Board**. Check the workspace and click **Start board**. It opens the board with that name or creates it. The name starts as the folder’s when it fits (lowercase letters, digits and hyphens); change it to use another board.
+2. Choose **+ Task**. Give it a title like “Reproduce the timeout”, a **Brief** and **Criteria** such as “Include the failing test and exact error”. Click **Create task**.
+3. Create “Fix the timeout”. In **Wait for**, enter the first task’s number, for example `1`. Open the second task and choose **Watch ready once** for an Inbox notice.
+4. If you did the work elsewhere, open the first task and choose **Add evidence → Submit evidence**. Compare the result with the criteria. Choose **Reject** to request changes or **Accept → Accept result** to sign off.
+
+The second task becomes ready when all prerequisites are accepted. Submitting evidence or closing a worker doesn’t count. Outside an authorized batch, acceptance doesn’t start work.
+
+## Give a task to a worker
+
+1. In the session that opened the board for writing, open a ready task with a brief and click **Run with grok**, or another agent. ShipGang uses an idle worker of that agent, or starts one with its saved [access](/docs/access/). Startup may use your account and network, but it doesn’t send the task.
+
+<Terminal frame="board" view="pane" caption="Sample data. Choose Run with grok to prepare the run. The worker gets the task only after you choose Run once." />
+
+2. The run review opens when the worker is idle. Check the model, sandbox and access; **▲ Elevated access** marks one that can act without asking. Read the exact prompt. The worker can use earlier tasks from that session. **Run once** starts one potentially paid turn with a 30-minute deadline.
+3. Return to the task for questions, permissions and evidence. Inspect the actual changes before accepting.
+
+To choose access or **Team tools** for one worker, start it in **Workers** first, wait for **Idle**, then click **Assign** beside it on the task and choose **Review run…**.
+
+**Team tools** can add worker mail, file claims and proposals. Pi supports plain runs only. File claims don’t prevent two workers from overwriting each other. [Separate their edits](/docs/limits/#boundaries-you-still-control) or run them one at a time.
+
+## Authorize a short queue
+
+**Batch…** lets you pick one to three tasks in order. Choose **Review batch…** and check every prompt. Granting the batch starts the first task immediately. The whole batch has 30 minutes from preview, not 30 minutes per task.
+
+**Accepting a result can start the next paid turn.** Use **Pause batch** first to hold future turns. **Stop batch** also requests cancellation of the current one. Neither reverses changes.
+
+## Leave or recover
+
+Stop active runs, close workers in **Workers**, then choose **Leave board…**. Tasks and mail stay on disk until you [delete the board](/docs/files/#delete-a-board).
+
+Only one server can write. If the owner has exited, reopen the board and review the takeover prompt.
+For an unknown run, check the worker, transcript and side effects before using **Resolve unknown run…**. Closing a worker alone doesn’t prove all work stopped.
+
+### The project folder changed
+
+Moving the project, cloning it again or remounting a drive can change the folder a board points to, even if the path looks the same.
+
+1. Leave the board in other sessions. Open Claude Code in the project you want to use.
+2. In **Board**, enter the existing name and choose **Start board**. If the workspace changed, choose **Review new folder…**.
+3. Compare **Previous** and **Current**. Choose **Cancel** if you’re unsure. **Back up & attach** saves and checks a [private copy](/docs/files/#back-up-a-board) before changing the board. If the backup fails, the board stays unchanged.
+4. Choose **Start board** again and review the takeover prompt. Tasks and mail stay with the board. Check file claims again before editing.
+
+### Board creation stopped partway through
+
+If you see `INCOMPLETE` after an interrupted first setup, choose **Create board**, which appears beside **Start board**, with the same name. If the board held work before, stop and check your backup instead.

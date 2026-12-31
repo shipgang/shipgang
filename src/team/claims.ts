@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ClaimAction, TeamActor, TeamClaim, TeamRun, TeamTask } from "../../types/index.d.ts";
+import type { ClaimAction, TeamActor, TeamClaim, TeamRun, TeamTask } from "../../plugin/types/index.d.ts";
 import { claimPaths, overlaps } from "./claim-paths.ts";
 
 // Journal owns schema installation, so only depend on its write port.

@@ -1,9 +1,9 @@
 // Opt-in, outside npm test: Codex ACP and the Codex CLI against a scripted local Responses server, offline in a
-// container; only inference is scripted. Stage app/ (this checkout with dist/ and node_modules/) and
+// container; only inference is scripted. Stage app/ (this checkout with plugin/dist/ and node_modules/) and
 // adapter/node_modules (@agentclientprotocol/codex-acp 2.13.0 and @openai/codex 0.172.0, linux-arm64), then run from the
 // staging directory:
-//   tar -cf - app/package.json app/.claude-plugin/plugin.json app/shared app/src/mcp/host-gate.ts \
-//     app/test/team-fixture.ts app/test/team-codex.ts app/dist app/node_modules adapter/node_modules |
+//   tar -cf - app/package.json app/plugin/.claude-plugin/plugin.json app/plugin/shared app/src/mcp/host-gate.ts \
+//     app/test/team-fixture.ts app/test/team-codex.ts app/plugin/dist app/node_modules adapter/node_modules |
 //     docker run --pull=never --rm --init -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
 //       --user=1000:1000 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1100m,mode=1777 -e HOME=/tmp/empty -e npm_config_offline=true \
 //       node:22.18.0-bookworm-slim sh -ec 'cd /tmp; mkdir empty; tar -xf -; cd app; node test/team-codex.ts --offline-container'
@@ -16,7 +16,7 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { teamPrompt } from "../shared/team-prompt.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
 import { promptHash, setup } from "./team-fixture.ts";
 
 const adapter = "/tmp/adapter/node_modules";
@@ -167,7 +167,7 @@ for (const mode of ["review", "Stop", "owner disconnect"]) test("Codex ACP with 
       else {
         await a.client.close();
         a = await connect();
-        await a.control({ op: "open", board: "test", cwd });
+        await a.control({ op: "start", board: "test", cwd });
         await a.control({ op: "confirm", ...await a.ref() });
       }
     }

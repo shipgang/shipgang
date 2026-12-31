@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { UUID } from "../../shared/channel.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
 import { CONNECT } from "./auto-policy.ts";
 import { bootstrap, verifyJoin } from "./bootstrap.ts";
 import { conversation, exchange } from "./conversation.ts";

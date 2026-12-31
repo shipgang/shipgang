@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { LOCAL_APP, MAX_QUESTION_MS, QUESTION_MS } from "../shared/channel.ts";
+import { LOCAL_APP, MAX_QUESTION_MS, QUESTION_MS } from "../plugin/shared/channel.ts";
 import { outgoing, questions, type Delivery } from "../src/channel/questions.ts";
 
 function setup() {

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TeamAction, TeamActor, TeamMutation } from "../types/index.d.ts";
+import type { TeamAction, TeamActor, TeamMutation } from "../plugin/types/index.d.ts";
 import { openStorage } from "../src/team/storage.ts";
 import { Board } from "../src/team/board.ts";
 
@@ -209,7 +209,7 @@ test("after SIGKILL, recover a committed board without sending incomplete boards
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, root, cwd], { cwd: join(import.meta.dirname, "..") });
   assert.equal(child.signal, "SIGKILL", child.stderr.toString());
   const journal = join(root, "teams", "trial", "board.sqlite-journal");
-  await assert.rejects(open(true), /Try Open board/);
+  await assert.rejects(open(true), /Try Start board/);
   assert.ok(existsSync(journal));
   assert.equal((await open()).view({ tab: "board" }, "user").tasks[0].title, "committed");
   assert.ok(!existsSync(journal));
@@ -218,7 +218,7 @@ test("after SIGKILL, recover a committed board without sending incomplete boards
   const partial = (create: boolean) => Board.open(root, "partial", cwd, create);
   const keep = /Keep the folder and choose another board name/;
   const before = [readFileSync(file), readFileSync(file + "-journal")];
-  await assert.rejects(partial(true), /Try Open board/);
+  await assert.rejects(partial(true), /Try Start board/);
   await assert.rejects(partial(false), keep);
   assert.deepEqual([readFileSync(file), readFileSync(file + "-journal")], before);
   writeFileSync(file, "");

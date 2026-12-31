@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { UUID } from "../../shared/channel.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
 
 const OTHER = 0o077;
 

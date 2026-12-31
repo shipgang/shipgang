@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CODE, UUID } from "../../shared/channel.ts";
+import { CODE, UUID } from "../../plugin/shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { record } from "./questions.ts";

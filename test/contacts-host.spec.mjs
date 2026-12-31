@@ -77,7 +77,7 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   // Later run by hand or as a service, with the choice still "on": Stop hosting could not end it.
   await stop(b, m);
   writeFileSync(join(m.real, "host"), "on\n");
-  const byHand = spawn(process.execPath, [fileURLToPath(new URL("../contacts/relay/relay.mjs", import.meta.url)), "--listen", "127.0.0.1", "--port", String(m.hostPort), "--state", join(m.real, "relay.json")], { stdio: "ignore" });
+  const byHand = spawn(process.execPath, [fileURLToPath(new URL("../plugin/contacts/relay/relay.mjs", import.meta.url)), "--listen", "127.0.0.1", "--port", String(m.hostPort), "--state", join(m.real, "relay.json")], { stdio: "ignore" });
   t.after(() => byHand.kill("SIGKILL"));
   await until(() => listens(m.hostPort), "the relay run by hand");
   assert.deepEqual(await b.hosting(), { state: "off", stopped: false, previous: true }, "a joined relay, not one to stop");
@@ -130,7 +130,7 @@ test("Host here pressed in two sessions at once makes one relay with one key; a 
   // A session killed outright tells nobody: the relay sees its parent go.
   const lone = await new Machine().hosts(t);
   writeFileSync(join(lone.real, "host"), "on\n");
-  const argv = [fileURLToPath(new URL("../contacts/relay/relay.mjs", import.meta.url)), "--hosted", "--listen", "127.0.0.1", "--port", String(lone.hostPort), "--state", join(lone.real, "relay.json")];
+  const argv = [fileURLToPath(new URL("../plugin/contacts/relay/relay.mjs", import.meta.url)), "--hosted", "--listen", "127.0.0.1", "--port", String(lone.hostPort), "--state", join(lone.real, "relay.json")];
   const session = spawn(process.execPath, ["-e", `console.log(require("node:child_process").spawn(process.execPath, ${JSON.stringify(argv)}, { stdio: "ignore" }).pid); setInterval(() => {}, 1000);`],
     { stdio: ["ignore", "pipe", "ignore"] });
   const pid = Number(await new Promise(resolve => session.stdout.once("data", resolve)));

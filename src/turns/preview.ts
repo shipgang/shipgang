@@ -1,5 +1,5 @@
 import { display, singleLine } from "../redaction.ts";
-import type { AgentRow } from "../../types/index.d.ts";
+import type { AgentRow } from "../../plugin/types/index.d.ts";
 
 const MAX_TURNS = 6;
 const MAX_PATHS = 16;

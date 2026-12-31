@@ -6,9 +6,9 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadAgents, specialistProfile } from "../src/config.ts";
 import { access } from "../src/mcp/defaults.ts";
-import type { Manager, TeamPool, TeamSnapshot } from "../types/index.d.ts";
+import type { Manager, TeamPool, TeamSnapshot } from "../plugin/types/index.d.ts";
 import { promptHash, setup } from "./team-fixture.ts";
-import { teamPrompt } from "../shared/team-prompt.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
 
 const agent = "grok";
 const elevated = { permission: "always-approve", sandbox: "off" };

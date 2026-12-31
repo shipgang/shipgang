@@ -1,5 +1,5 @@
 import type { ResumeSessionResponse, SessionConfigOption } from "@agentclientprotocol/sdk";
-import type { ConfigChoice } from "../../types/index.d.ts";
+import type { ConfigChoice } from "../../plugin/types/index.d.ts";
 import { display, redact } from "../redaction.ts";
 import { ModeEvidence, modeOffer, verifiedMode } from "./mode-evidence.ts";
 import { errText, ModePinError, TimeoutError, type Link } from "./link.ts";

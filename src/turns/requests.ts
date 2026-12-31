@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AgentRow } from "../../types/index.d.ts";
+import type { AgentRow } from "../../plugin/types/index.d.ts";
 import { permissionReview } from "./permission.ts";
 import { askedQuestions, handlerFor, teamQuestion, type Pending } from "../adapters.ts";
 import { display, singleLine, type TurnOrigin } from "../transcript.ts";

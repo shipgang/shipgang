@@ -2,7 +2,7 @@ node_modules/
 *.log
 .DS_Store
 .e2e/
-.claude-plugin/types/
+**/.claude-plugin/types/
 
 # Website package build output and local tool state
 /site/dist/
@@ -16,3 +16,4 @@ node_modules/
 /.claude/
 __pycache__/
 *.py[cod]
+/plugin/tsconfig.json

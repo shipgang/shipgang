@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { teamPrompt } from "../../shared/team-prompt.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
-import type { TeamBatchItem, TeamBatchOffer, TeamDispatch, TeamPool, TeamRun, TeamSummary, TeamTask, TeamWorker, TeamWorkerControl } from "../../types/index.d.ts";
+import { teamPrompt } from "../../plugin/shared/team-prompt.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
+import type { TeamBatchItem, TeamBatchOffer, TeamDispatch, TeamPool, TeamRun, TeamSummary, TeamTask, TeamWorker, TeamWorkerControl } from "../../plugin/types/index.d.ts";
 import type { Board } from "../team/board.ts";
 import { redact } from "../redaction.ts";
 import { openChannel, type WorkerChannel } from "./worker-channel.ts";
@@ -124,7 +124,7 @@ export class TeamWorkers {
     if (signature !== this.previous) { this.previous = signature; this.version++; }
     current.presence = this.version;
     current.workerCount = rows.length;
-    if (pane && !task) this.refreshLaunch();
+    if (pane) this.refreshLaunch();
     return pane && !this.stopping && !this.opening && rows.length < MAX_WORKERS ? { rows, launch: this.launch, catalog: this.catalog } : { rows };
   }
 

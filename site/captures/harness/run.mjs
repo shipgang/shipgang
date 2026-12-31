@@ -2,7 +2,7 @@
 // Reproduces the site's terminal frames: real Claude Code with the ShipGang plugin from this checkout,
 // a local stand-in for the model API and scripted ACP agents. Sample data only: an empty HOME, an invented
 // project, no account. On the host it builds the capture image and reruns itself inside it with no network.
-// Usage: node site/captures/harness/run.mjs [--story] [--explore]   (needs Docker; without --story it makes the
+// Usage: node site/captures/harness/run.mjs [--story | --board] [--explore]   (needs Docker; by default it makes the
 // checkout frames and then the demo story's; --explore stops with the pane open and leaves the box running)
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ const out = resolve(here, "../../src/captures");
 const IMAGE = "shipgang-capture:2.1.354";
 const explore = process.argv.includes("--explore");
 const inStory = process.argv.includes("--story");
+const boardOnly = process.argv.includes("--board");
 
 if (!process.env.SHIPGANG_CAPTURE_BOX) {
   const run = (args, opts = {}) => execFileSync("docker", args, { stdio: "inherit", ...opts });
@@ -31,7 +32,7 @@ if (!process.env.SHIPGANG_CAPTURE_BOX) {
   ];
   run(explore ? ["run", "-d", "--name", "shipgang-capture", ...args.slice(1)] : ["run", ...args]);
   // The story is a second conversation, so it gets a fresh box and an empty Sessions list.
-  if (!explore && !inStory) run(["run", ...args, "--story"]);
+  if (!explore && !inStory && !boardOnly) run(["run", ...args, "--story"]);
   process.exit(0);
 }
 
@@ -113,7 +114,7 @@ function setup() {
     "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1",
   ];
   const q = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
-  script("launch", "cd " + q(PROJECT) + "\nexec /usr/bin/env -i " + env.map(q).join(" ") + " " + q(claude) + " --plugin-dir " + q(repo) + "\n");
+  script("launch", "cd " + q(PROJECT) + "\nexec /usr/bin/env -i " + env.map(q).join(" ") + " " + q(claude) + " --plugin-dir " + q(join(repo, "plugin")) + "\n");
   return join(bin, "launch");
 }
 
@@ -242,9 +243,10 @@ const model = spawn(node, [join(here, "model.mjs"), String(PORT), ...(inStory ? 
 try {
   tmux("new-session", "-d", "-s", "cap", "-x", String(COLS), "-y", String(ROWS), launch);
   await waitFor(has("❯ ", "manual mode"), "the prompt");
-  if (inStory) await storyFrames();
+  if (boardOnly) { await openPane(); await boardFrame(); }
+  else if (inStory) await storyFrames();
   else await checkoutFrames();
-  writeFileSync(join(out, "frames.json"), JSON.stringify({ ...(inStory ? JSON.parse(readFileSync(join(out, "frames.json"), "utf8")) : {}), ...captured }, null, 2) + "\n");
+  writeFileSync(join(out, "frames.json"), JSON.stringify({ ...(inStory || boardOnly ? JSON.parse(readFileSync(join(out, "frames.json"), "utf8")) : {}), ...captured }, null, 2) + "\n");
   writeFileSync(join(out, "colors.css"), terminalColors(out));
 } finally {
   try { execFileSync("tmux", ["-L", SOCKET, "kill-server"], { stdio: "ignore" }); } catch {}
@@ -252,10 +254,7 @@ try {
 }
 
 
-// One full-screen frame per state of the story, in the order it happens.
-async function storyFrames() {
-  const steps = (c) => c.steps.filter((s) => s[0] === "tool").map((s) => "→ " + s[1]);
-  const shot = (name) => save(name, "cap", { chatFrom: "❯ /shipgang" });
+async function openPane() {
   await type("/shipgang");
   // Enter runs the entry the menu marks. A menu opened before the plugin's command exists keeps its mark on the
   // live-chat skill when the command arrives above it, so the name is typed again for a fresh menu.
@@ -268,6 +267,34 @@ async function storyFrames() {
   }
   await keys("Enter");
   await waitFor(has("No agents yet"), "the empty Sessions list");
+}
+
+async function boardFrame() {
+  await click("Board");
+  await waitFor(has("Start board"), "the Board tab");
+  await click("Start board");
+  await waitFor(has("+ Task"), "the open board");
+  await click("+ Task");
+  await waitFor(has("What needs doing?"), "the task form");
+  await click("What needs doing?");
+  await type("Reproduce the timeout");
+  await click("Scope and context");
+  await type("Trigger a timeout in the payment client.");
+  await click("How to check the result");
+  await type("Include the failing test and exact error.");
+  await click("Create task", { line: "Cancel" });
+  await waitFor(has("Reproduce the timeout", "Ready", "+ Task"), "the ready task");
+  await click("Reproduce the timeout");
+  await waitFor(has("Run with grok", "Criteria", "exact error"), "the worker choices");
+  await unhover();
+  save("board", "cap", { chatFrom: "❯ /shipgang" });
+}
+
+// One full-screen frame per state of the story, in the order it happens.
+async function storyFrames() {
+  const steps = (c) => c.steps.filter((s) => s[0] === "tool").map((s) => "→ " + s[1]);
+  const shot = (name) => save(name, "cap", { chatFrom: "❯ /shipgang" });
+  await openPane();
   if (explore) await ready();
   shot("story-empty");
   // A backslash before Return starts a new line in the prompt.
@@ -365,10 +392,7 @@ async function frames() {
   tmux("resize-window", "-t", "cap", "-x", String(COLS), "-y", String(ROWS));
   await waitFor((s) => s.split("\n")[0].includes("│") && s.includes("Find terminal"), "the docked pane again");
 
-  await click("Board");
-  await waitFor(has("No board open"), "the Board tab");
-  await unhover();
-  save("board");
+  await boardFrame();
   await click("Sessions");
 
   await click("Retry payment client");
@@ -438,12 +462,12 @@ async function frames() {
   await click("‹ Sessions");
 
   tmux("new-session", "-d", "-s", "watch", "-x", "80", "-y", "32",
-    "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "dist/watch.mjs") + "' -agy-");
+    "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "plugin/dist/watch.mjs") + "' -agy-");
   await waitFor(has("end_turn", "+ ## 1.4.1"), "the watch view", 15_000, "watch");
   save("watch", "watch");
 
   tmux("new-session", "-d", "-s", "watch-narrow", "-x", "48", "-y", "40",
-    "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "dist/watch.mjs") + "' -agy-");
+    "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "plugin/dist/watch.mjs") + "' -agy-");
   await waitFor(has("end_turn", "1.4.1"), "the narrow watch view", 15_000, "watch-narrow");
   save("watch-narrow", "watch-narrow");
   await machinesFrame();
@@ -465,7 +489,7 @@ async function machinesFrame() {
   }
   writeFileSync(join(store, "unshared/notes"), "");
 
-  const invitation = execFileSync(node, [join(repo, "contacts/relay/relay.mjs"), "code"], { encoding: "utf8" });
+  const invitation = execFileSync(node, [join(repo, "plugin/contacts/relay/relay.mjs"), "code"], { encoding: "utf8" });
   const [, address, code, pin] = invitation.match(/\/shipgang join (127\.0\.0\.1:\d+) (\S+) (\S+)/);
   const post = (path, data, key) => JSON.parse(execFileSync("curl", ["-q", "--silent", "--fail", "--insecure", "--pinnedpubkey", "sha256//" + pin,
     "--config", "-", "https://" + address + path], {

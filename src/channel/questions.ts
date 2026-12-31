@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { LOCAL_APP, MAX_QUESTION, MAX_QUESTION_MS, MAX_REPLY, NAME, QUESTION_MS, UUID } from "../../shared/channel.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
+import { LOCAL_APP, MAX_QUESTION, MAX_QUESTION_MS, MAX_REPLY, NAME, QUESTION_MS, UUID } from "../../plugin/shared/channel.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
 import { redact } from "../redaction.ts";
 
 const MAX_REQUESTS = 512;

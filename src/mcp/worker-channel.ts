@@ -5,7 +5,7 @@ import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type { TeamRun, WorkerCall } from "../../types/index.d.ts";
+import type { TeamRun, WorkerCall } from "../../plugin/types/index.d.ts";
 import { AUTH_MS, endpoint, frames, MAX_INPUT, MAX_OUTPUT, MAX_PENDING, workerRequest } from "./worker-protocol.ts";
 
 const entry = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../worker.ts" : "./worker.mjs", import.meta.url));

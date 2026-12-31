@@ -61,9 +61,9 @@ export const frames = {
   },
   board: {
     view: "pane",
-    title: "ShipGang Board tab with no board open",
+    title: "A ready task on the ShipGang board",
     description:
-      "No board is open. The workspace takes manual tasks and messages with no automatic runs, in the project /work/checkout. Plan roles and Refresh are offered, with the board name checkout and the buttons Open board and Create board.",
+      "On the checkout board, task #1, Reproduce the timeout, is Ready. The brief is to trigger a timeout in the payment client. The criteria ask for the failing test and exact error. Run with buttons offer grok, agy, muse, codex, pi and opencode.",
   },
   "session-running": {
     view: "pane",

@@ -25,7 +25,8 @@ const layers = {
   connector: ["connector", "contacts", "types"],
 };
 
-function layer(file) {
+function layer(path) {
+  const file = path.replace(/^plugin\//, "");
   const [root, part] = file.split("/");
   if (file.startsWith("skills/relay-message/scripts/hooks/")) return "hooks";
   if (file.startsWith("test/contacts-example/connector/")) return "connector";

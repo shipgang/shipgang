@@ -1,4 +1,4 @@
-// The plugin runs dist/server.mjs, not src: check the bundle is current and works over MCP (fake agent, no tokens).
+// The plugin runs plugin/dist/server.mjs, not src: check the bundle is current and works over MCP (fake agent, no tokens).
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
 import { bundle, bundleLive, bundleMessage } from "../scripts/build.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const server = join(root, "dist/server.mjs");
+const server = join(root, "plugin/dist/server.mjs");
 const cleanEnv = () => {
   const env = { ...process.env } as Record<string, string>;
   delete env.SHIPGANG_CHILD;
@@ -22,7 +22,7 @@ const cleanEnv = () => {
 };
 
 function issue(home: string, action: Record<string, unknown>) {
-  const result = spawnSync(process.execPath, [join(root, "dist/intent.mjs")], {
+  const result = spawnSync(process.execPath, [join(root, "plugin/dist/intent.mjs")], {
     env: { HOME: home }, input: JSON.stringify(action), encoding: "utf8", timeout: 3000,
   });
   assert.equal(result.status, 0, result.stderr);
@@ -32,7 +32,7 @@ function issue(home: string, action: Record<string, unknown>) {
 test("plugin, relay, package and runtime versions agree", () => {
   const read = (name: string) => readFileSync(join(root, name), "utf8");
   const { version } = JSON.parse(read("package.json"));
-  for (const path of [".claude-plugin/plugin.json", "skills/relay-message/scripts/.claude-plugin/plugin.json"]) {
+  for (const path of ["plugin/.claude-plugin/plugin.json", "plugin/skills/relay-message/scripts/.claude-plugin/plugin.json"]) {
     assert.equal(JSON.parse(read(path)).version, version, path);
   }
   const listed: { name: string; version: string }[] = JSON.parse(read(".claude-plugin/marketplace.json")).plugins;
@@ -51,7 +51,8 @@ test("building a checkout with spaces from another cwd emits all executables", t
   mkdirSync(join(base, "scripts"));
   const build = join(base, "scripts/build.mjs");
   copyFileSync(join(root, "scripts/build.mjs"), build);
-  for (const dir of ["src", "shared", "node_modules"]) symlinkSync(join(root, dir), join(base, dir), "dir");
+  mkdirSync(join(base, "plugin"));
+  for (const dir of ["src", "plugin/shared", "node_modules"]) symlinkSync(join(root, dir), join(base, dir), "dir");
   const out = join(base, "build output");
   const result = spawnSync(process.execPath, [build, out], { cwd: tmpdir(), encoding: "utf8", timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
@@ -62,12 +63,12 @@ test("committed bundles match src (run npm run build)", async () => {
   const out = mkdtempSync(join(tmpdir(), "sg-dist-"));
   await Promise.all([bundle(out), bundleLive(join(out, "live.mjs")), bundleMessage(join(out, "message.mjs"))]);
   const shipped: Record<string, string> = {
-    "live.mjs": "skills/live-chat/scripts/live.mjs",
-    "live.mjs.LICENSE.txt": "skills/live-chat/scripts/live.mjs.LICENSE.txt",
-    "message.mjs": "skills/relay-message/scripts/message.mjs",
+    "live.mjs": "plugin/skills/live-chat/scripts/live.mjs",
+    "live.mjs.LICENSE.txt": "plugin/skills/live-chat/scripts/live.mjs.LICENSE.txt",
+    "message.mjs": "plugin/skills/relay-message/scripts/message.mjs",
   };
   for (const f of readdirSync(out)) {
-    const path = shipped[f] ?? "dist/" + f;
+    const path = shipped[f] ?? "plugin/dist/" + f;
     assert.ok(readFileSync(join(out, f)).equals(readFileSync(join(root, path))), `${path} is stale`);
   }
 });
@@ -106,7 +107,7 @@ test("bundled server drives an agent over MCP", async () => {
     const opened = await call("agent_new", { agent: "fake", cwd });
     const session = opened.match(/^session: (\S+)/m)![1];
     const watch = opened.match(/node '?(.+watch\.mjs)'? /)![1];
-    assert.equal(watch, join(root, "dist/watch.mjs"));
+    assert.equal(watch, join(root, "plugin/dist/watch.mjs"));
     assert.ok(existsSync(watch));
     const r = await call("agent_send", { session, text: "go", label: "Test retry logic", wait_ms: 5000 });
     assert.match(r, /status: done/);

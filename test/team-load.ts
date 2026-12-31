@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TeamAction } from "../types/index.d.ts";
+import type { TeamAction } from "../plugin/types/index.d.ts";
 import { Board } from "../src/team/board.ts";
 
 // Local storage + graph microbenchmark, not the multi-worker endurance gate. Outside npm test, and slow (minutes):

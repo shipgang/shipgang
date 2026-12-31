@@ -1,7 +1,7 @@
 export { endpoint, frames } from "../platform/ipc.ts";
 import { z } from "zod";
-import { hiddenCharacters } from "../../shared/characters.ts";
-import type { WorkerOp } from "../../types/index.d.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
+import type { WorkerOp } from "../../plugin/types/index.d.ts";
 import { redact } from "../redaction.ts";
 
 export const MAX_INPUT = 65_536;

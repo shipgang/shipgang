@@ -57,7 +57,7 @@ test("dedicated workers are local, explicit, bound to the owner and absent from 
   await a.call("team_control", a.sign(start, ""), true);
   await a.call("team_change", { ...ref, requestId: randomUUID(), action: start }, true);
   const b = await connect();
-  await b.control({ op: "open", board: ref.board, cwd });
+  await b.control({ op: "start", board: ref.board, cwd });
   assert.equal((await b.call("team_view", { tab: "workers" })).pool, undefined);
   await b.control(start, true);
   const launched = await a.control(start);
@@ -122,7 +122,7 @@ test("dedicated workers are local, explicit, bound to the owner and absent from 
   await a.control({ ...start, agent: "hanging", launch: refused.pool.launch });
   const binding = await a.call("team_status", { recovery: true });
   await a.control({ ...binding, op: "detach" });
-  await a.control({ op: "open", board: ref.board, cwd });
+  await a.control({ op: "start", board: ref.board, cwd });
   await a.control({ ...ref, op: "confirm" });
   assert.equal((await view()).pool.rows.length, 0);
   await a.control({ ...start, ...await a.ref(), launch: failed.pool.launch }, true);
@@ -141,7 +141,7 @@ test("a moved board requires pane approval for that exact folder and database, w
   const bytes = readFileSync(path);
   const next = cwd + "-new";
   renameSync(cwd, next);
-  const open = { op: "open", board, cwd: next };
+  const open = { op: "start", board, cwd: next };
   assert.match(await a.control(open, true), /WORKSPACE/);
   const review = { ...open, op: "reattach" };
   const { attachment } = await a.control(review);
@@ -184,7 +184,7 @@ test("bundled Team board: opt-in selection, actor boundaries, stale receipts and
   const a = await connect();
   assert.deepEqual(await a.call("team_status", {}), { enabled: false, unread: 0 });
   await a.call("team_read", { tab: "board" }, true);
-  const create = { op: "create", board: "project", cwd };
+  const create = { op: "start", board: "project", cwd };
   await a.call("team_control", a.sign(create, ""), true);
   await a.control({ ...create, cwd: home }, true);
   await a.control({ ...create, board: "../test" }, true);
@@ -217,7 +217,7 @@ test("bundled Team board: opt-in selection, actor boundaries, stale receipts and
   const results = await Promise.all([a.call("team_change", plan), a.call("team_change", plan)]);
   assert.equal(results.filter(r => r.replay).length, 1);
   const b = await connect();
-  const open = { ...create, op: "open" };
+  const open = create;
   await b.control(open);
   assert.equal((await b.call("team_read", { tab: "board" })).current.mode, "reader");
   assert.equal((await b.call("team_status", {})).unread, 0);

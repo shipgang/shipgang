@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CHANNEL_DIR, NAME, UUID } from "../../shared/channel.ts";
+import { CHANNEL_DIR, NAME, UUID } from "../../plugin/shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { outgoing, record, type Ask, type Target } from "./questions.ts";
 import { askOnce } from "./local.ts";

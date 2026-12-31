@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, opendir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isOffer, matchCode, MAX_OFFERS, OFFER_MS, type PairOffer } from "../../shared/channel.ts";
+import { isOffer, matchCode, MAX_OFFERS, OFFER_MS, type PairOffer } from "../../plugin/shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
 import { isErrno } from "../platform/errno.ts";
 

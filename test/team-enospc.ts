@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { ActiveRun } from "../src/mcp/team-run.ts";
 import type { Session } from "../src/session.ts";
 import { Board } from "../src/team/board.ts";
-import type { TeamResult, TeamRun } from "../types/index.d.ts";
+import type { TeamResult, TeamRun } from "../plugin/types/index.d.ts";
 
 // Opt-in, outside npm test: fills a private 1 MiB tmpfs, never a bind mount, volume or host temp directory. From the
 // repository root:

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { UUID } from "../../shared/channel.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
 import { codexInvite, codexSessions } from "./codex.ts";
 import { record } from "./questions.ts";
 import { running } from "./running.ts";

@@ -16,7 +16,7 @@ const home = join(run, "home");
 mkdirSync(work, { recursive: true });
 
 const transport = new StdioClientTransport({
-  command: process.execPath, args: [join(root, "dist/server.mjs")], cwd: work,
+  command: process.execPath, args: [join(root, "plugin/dist/server.mjs")], cwd: work,
   env: { ...process.env, SHIPGANG_HOME: home } as Record<string, string>, stderr: "inherit",
 });
 const mcp = new Client({ name: "e2e", version: "0" });

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { TeamClaim } from "../types/index.d.ts";
+import type { TeamClaim } from "../plugin/types/index.d.ts";
 import { teamPool } from "./team-pool.ts";
 
 const smoke = process.argv.includes("--smoke");

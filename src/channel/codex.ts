@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { UUID } from "../../shared/channel.ts";
+import { UUID } from "../../plugin/shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { record } from "./questions.ts";
 import { changed, label, selected, type Candidate, type Target } from "./targets.ts";
@@ -44,7 +44,7 @@ async function daemon<T>(fn: (rpc: Rpc, identity: string) => Promise<T>) {
   };
   try {
     await opened.promise;
-    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.6.5" }, capabilities: { experimentalApi: true } });
+    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.6.6" }, capabilities: { experimentalApi: true } });
     socket.send(JSON.stringify({ method: "initialized" }));
     return await fn(rpc, identity);
   } finally { clearTimeout(timeout); socket.terminate(); }

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { TeamAction, TeamActor, TeamRules, TeamTopic } from "../../types/index.d.ts";
+import type { TeamAction, TeamActor, TeamRules, TeamTopic } from "../../plugin/types/index.d.ts";
 
 export const TOPICS = ["task.ready", "task.blocked", "task.done", "task.rejected", "task.reopened", "task.invalidated",
   "claim.conflict", "claim.acquired", "claim.released", "claim.revoked"] as const satisfies readonly TeamTopic[];

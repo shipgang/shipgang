@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { TeamActor, TeamQuery, TeamSnapshot, TeamSummary } from "../../types/index.d.ts";
+import type { TeamActor, TeamQuery, TeamSnapshot, TeamSummary } from "../../plugin/types/index.d.ts";
 import { impact } from "./graph.ts";
 import { detail, fitDetail } from "./attempts.ts";
 import { loadTasks, PAGE_SIZE, readEvents, type Meta } from "./journal.ts";

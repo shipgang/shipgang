@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import type { TeamActor, TeamEvent, TeamRun, TeamTask } from "../types/index.d.ts";
+import type { TeamActor, TeamEvent, TeamRun, TeamTask } from "../plugin/types/index.d.ts";
 import { initialize, Journal, latest, loadTasks, metadata, readEvents, saveTasks, unread } from "../src/team/journal.ts";
 import { decorateMail, endMail, readProposal, sendToWorker, workerMail } from "../src/team/worker-mail.ts";
 

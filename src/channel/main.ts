@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHANNEL_DIR, UUID } from "../../shared/channel.ts";
+import { CHANNEL_DIR, UUID } from "../../plugin/shared/channel.ts";
 import { autoConnect } from "./auto-connect.ts";
 import { find } from "./find.ts";
 import { createChannel, SelectionError } from "./client.ts";
@@ -78,7 +78,7 @@ async function main([op, app, alias]: string[]) {
   if (op === "find") {
     const { value } = await lines().next();
     if (!record(value) || typeof value.root !== "string" || typeof value.query !== "string") throw new Error("Invalid input");
-    send(await find(value.root, value.query, Date.now() + FIND_MS, typeof value.after === "string" ? value.after : undefined));
+    send(await find(value.root, value.query, Date.now() + FIND_MS));
     return;
   }
   if (op !== "serve" && op !== "control") throw new Error("Invalid command");

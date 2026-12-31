@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { PANEL_MODE_EXIT, PANEL_OWNER_EXIT } from "../../shared/helper-exit.ts";
+import { PANEL_MODE_EXIT, PANEL_OWNER_EXIT } from "../../plugin/shared/helper-exit.ts";
 import { isErrno } from "../platform/errno.ts";
 
 type PaneAction = { session: string; revision: string; message: string; request?: string };

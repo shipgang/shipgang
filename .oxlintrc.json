@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["dist", "site", ".claude-plugin/types", ".e2e", "skills/relay-message/scripts/message.mjs", "skills/live-chat/scripts/live.mjs"],
+  "ignorePatterns": ["plugin/dist", "site", "plugin/.claude-plugin/types", ".e2e", "plugin/skills/relay-message/scripts/message.mjs", "plugin/skills/live-chat/scripts/live.mjs"],
   "rules": {
     "no-duplicate-imports": "error"
   },
@@ -18,7 +18,7 @@
       }
     },
     {
-      "files": ["src/**", "bin/**", "hooks/**", "shared/**"],
+      "files": ["src/**", "bin/**", "plugin/hooks/**", "plugin/shared/**"],
       "rules": {
         "no-magic-numbers": ["error", {
           "ignore": [-1, 0, 1, 2, 3, 4, 60, 384, 448, 511],
@@ -30,7 +30,7 @@
       }
     },
     {
-      "files": ["test/**", "tests/**", "**/*.test.*", "**/*.spec.*"],
+      "files": ["test/**", "plugin/tests/**", "**/*.test.*", "**/*.spec.*"],
       "rules": {
         "no-magic-numbers": "off",
         "max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }]

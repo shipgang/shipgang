@@ -1,4 +1,4 @@
-import type { TeamResult, TeamRun, TeamWorker } from "../../types/index.d.ts";
+import type { TeamResult, TeamRun, TeamWorker } from "../../plugin/types/index.d.ts";
 import type { Session } from "../session.ts";
 import type { WorkerChannel } from "./worker-channel.ts";
 import type { Board } from "../team/board.ts";

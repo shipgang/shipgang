@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { TeamRun, WorkerCall } from "../../types/index.d.ts";
+import type { TeamRun, WorkerCall } from "../../plugin/types/index.d.ts";
 import { applyClaim, ClaimConflict } from "./claims.ts";
 import { Journal, latest, type Meta } from "./journal.ts";
 import { workerMail } from "./worker-mail.ts";

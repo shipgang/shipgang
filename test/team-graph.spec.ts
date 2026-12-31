@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { impact, transition } from "../src/team/graph.ts";
-import type { TeamActor, TeamGraphAction, TeamPlan, TeamTask } from "../types/index.d.ts";
+import type { TeamActor, TeamGraphAction, TeamPlan, TeamTask } from "../plugin/types/index.d.ts";
 
 function board(...dependencies: number[][]) {
   let tasks: TeamTask[] = [];

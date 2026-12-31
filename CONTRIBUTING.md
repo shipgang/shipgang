@@ -14,28 +14,28 @@ node scripts/ci-host-types.mjs
 npm run check:release
 ```
 
-The second command opens the `claude` on `PATH` once with a throwaway config, so Claude Code writes `.claude-plugin/types/` for its version. It won’t overwrite that directory. If Claude Code has already generated it, skip the command.
+The second command opens the `claude` on `PATH` once with a throwaway config, so Claude Code writes `plugin/.claude-plugin/types/` for its version. It won’t overwrite that directory. If Claude Code has already generated it, skip the command.
 
 The release check runs type checks, lint, both test suites, plugin validation and a load test. Both CI jobs run the check without provider credentials; Linux runs offline and macOS has network access. **Don’t build first:** the tests check that the committed bundles match the source.
 
 - `npm test` runs the Node.js tests in `test/`, including server, integration and bundle checks.
-- `npm run test:ui` runs the Claude Code plugin tests in `tests/` for hooks and the terminal pane.
+- `npm run test:ui` runs the Claude Code plugin tests in `plugin/tests/` for hooks and the terminal pane.
 - `npm run e2e` is separate. It sends real prompts to Grok. ShipGang is free, but the provider can charge your account.
 
 ## Work on the plugin
 
 | Path | Start here for |
 | --- | --- |
-| `.claude-plugin/`, `hooks/`, `types/`, `skills/` | Plugin manifests, terminal UI, state types and skills |
+| `plugin/.claude-plugin/`, `plugin/hooks/`, `plugin/types/`, `plugin/skills/` | Plugin manifests, terminal UI, state types and skills |
 | `src/index.ts`, `src/mcp/` | MCP tools and session management |
 | `src/session.ts`, `src/acp/`, `src/config.ts` | Agent sessions, Agent Client Protocol and launch profiles |
 | `src/team/` | Boards and workers |
-| `shared/` | Logic shared by the UI and server |
+| `plugin/shared/` | Logic shared by the UI and server |
 | [`site/`](site/README.md) | Website and user documentation, with their own install and checks |
 
-After changing bundled code, run `npm run build` and include the updated files under `dist/` and `skills/`. Include changes to `dist/THIRD_PARTY_NOTICES.txt` and any generated `*.LICENSE.txt` files. Don’t edit bundles by hand.
+After changing bundled code, run `npm run build` and include the updated files under `plugin/dist/` and `plugin/skills/`. Include changes to `plugin/dist/THIRD_PARTY_NOTICES.txt` and any generated `*.LICENSE.txt` files. Don’t edit bundles by hand.
 
-To try the plugin without installing it, run `claude --plugin-dir .` from the root with any other copy of ShipGang disabled. Open `/shipgang` in Claude Code. Restart Claude Code after rebuilding the server: reloading plugins doesn’t replace a running server. Use a disposable project and review [agent access](https://shipgang.dev/docs/access/) before sending work.
+To try the plugin without installing it, run `claude --plugin-dir plugin` from the root with any other copy of ShipGang disabled. Open `/shipgang` in Claude Code. Restart Claude Code after rebuilding the server: reloading plugins doesn’t replace a running server. Use a disposable project and review [agent access](https://shipgang.dev/docs/access/) before sending work.
 
 ## Send a change
 

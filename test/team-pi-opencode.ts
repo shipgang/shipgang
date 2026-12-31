@@ -4,7 +4,7 @@
 // bin/ holding linux-arm64 node and opencode executables, and pin2/ holding an npm cache warmed with
 //   npm exec --yes --ignore-scripts --package=pi-acp@0.0.36 --package=@earendil-works/pi-coding-agent@1.10.0 -- /usr/bin/true
 // Inside, with PATH=/tmp/bin:/usr/local/bin:/usr/bin:/bin, run node test/team-pi-opencode.ts --offline-container in /tmp/app.
-import type { AgentRow, Manager } from "../types/index.d.ts";
+import type { AgentRow, Manager } from "../plugin/types/index.d.ts";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -13,7 +13,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { teamPrompt } from "../shared/team-prompt.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
 import { promptHash, setup } from "./team-fixture.ts";
 
 const done = "Loopback completed";
@@ -120,7 +120,7 @@ for (const agent of ["pi", "opencode"]) test(agent + " offline ACP", { timeout: 
   assert.equal(row.telemetry?.model, "fixture/second");
   assert.equal(row.telemetry?.effort, "high");
   const action = { session, revision: row.revision, message: "Ordinary fixture" };
-  const intent = execFileSync(process.execPath, [import.meta.dirname + "/../dist/intent.mjs"], {
+  const intent = execFileSync(process.execPath, [import.meta.dirname + "/../plugin/dist/intent.mjs"], {
     env: { HOME: home }, input: JSON.stringify(action), encoding: "utf8",
   }).trim();
   const direct = await a.client.callTool({ name: "agent_panel", arguments: { ...action, intent } });

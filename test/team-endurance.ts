@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { Board } from "../src/team/board.ts";
-import type { TeamAction, TeamActor, TeamEvent, TeamRun, WorkerCall } from "../types/index.d.ts";
+import type { TeamAction, TeamActor, TeamEvent, TeamRun, WorkerCall } from "../plugin/types/index.d.ts";
 
 // Outside npm test. node test/team-endurance.ts runs ten minutes plus seeding and is the gate; --smoke is a shorter
 // wiring check. Run the file directly: under node --test the flag can be lost and the full workload runs.

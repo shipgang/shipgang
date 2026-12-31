@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { basename } from "node:path";
-import { sandboxIssue, StartupIssue } from "./startup.ts";
+import { Refusal, sandboxIssue, StartupIssue } from "./startup.ts";
 import { launchPath } from "./path.ts";
 import { Readable, Writable } from "node:stream";
 import { client, ndJsonStream, PROTOCOL_VERSION, type ClientConnection, type InitializeResponse, type ResumeSessionResponse } from "@agentclientprotocol/sdk";
@@ -29,7 +29,7 @@ const NETWORK_ENV = new Set([
 function childEnv(spec: AgentSpec, command: string, sandbox?: string) {
   const extra = spec.inheritEnv ?? [];
   if (!Array.isArray(extra) || extra.some(key => !NETWORK_ENV.has(key))) {
-    throw new Error("inheritEnv accepts only the documented proxy, CA and SSH agent variable names");
+    throw new Refusal("inheritEnv accepts only the documented proxy, CA and SSH agent variable names");
   }
   const keys = INHERITED.concat(extra);
   if (command === "grok") keys.push("GROK_HOME", "GROK_AUTH_PATH", "XAI_API_KEY", "GROK_CODE_XAI_API_KEY");
@@ -122,20 +122,20 @@ export class Link {
       }
     } else if (spec.url) {
       const secret = spec.secretEnv ? process.env[spec.secretEnv] : undefined;
-      if (spec.secretEnv && !secret) throw new Error(`${spec.secretEnv} is not set in ShipGang's environment`);
+      if (spec.secretEnv && !secret) throw new Refusal(`${spec.secretEnv} is not set in ShipGang's environment`);
       // Node's WebSocket takes headers in its options object, not as a third argument.
       const NodeWs = function (url: string, protocols?: string | string[], opts?: { headers?: Record<string, string> }) {
         return new (WebSocket as any)(url, { protocols, headers: opts?.headers });
       } as any;
       l.conn = app.connect(createWebSocketStream(spec.url, { WebSocket: NodeWs, headers: secret ? { Authorization: `Bearer ${secret}` } : {} }) as any);
-    } else throw new Error("agent spec needs `command` or `url`");
+    } else throw new Refusal("agent spec needs `command` or `url`");
 
     try {
       opening?.(l);
       l.init = await withTimeout(l.conn.agent.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: "shipgang", version: "0.6.5" },
+        clientInfo: { name: "shipgang", version: "0.6.6" },
         ...(spec.initMeta && { _meta: spec.initMeta }),
       }), startMs, "initialize");
     } catch (e) {

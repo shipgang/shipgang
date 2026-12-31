@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AutoAction, AutoCLI, AutoPreview, AutoRequest, AutoResult, AutoRow, InstructionTarget } from "../../shared/auto-connect.ts";
+import type { AutoAction, AutoCLI, AutoPreview, AutoRequest, AutoResult, AutoRow, InstructionTarget } from "../../plugin/shared/auto-connect.ts";
 import { knownPolicy } from "./auto-policy.ts";
 import { EditError, MAX_BYTES, publish, snapshot, StaleEdit, UnavailableEdit, UnconfirmedEdit } from "./managed-files.ts";
 

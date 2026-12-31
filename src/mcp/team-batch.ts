@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { teamPrompt } from "../../shared/team-prompt.ts";
-import { hiddenCharacters } from "../../shared/characters.ts";
-import type { TeamAction, TeamBatch, TeamBatchAction, TeamBatchItem, TeamBatchOffer, TeamSnapshot, TeamSummary, TeamTask } from "../../types/index.d.ts";
+import { teamPrompt } from "../../plugin/shared/team-prompt.ts";
+import { hiddenCharacters } from "../../plugin/shared/characters.ts";
+import type { TeamAction, TeamBatch, TeamBatchAction, TeamBatchItem, TeamBatchOffer, TeamSnapshot, TeamSummary, TeamTask } from "../../plugin/types/index.d.ts";
 import type { Board } from "../team/board.ts";
 import { redact } from "../redaction.ts";
 

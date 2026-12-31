@@ -1,8 +1,8 @@
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { teamPrompt } from "../shared/team-prompt.ts";
-import type { TeamEvent, TeamWorker } from "../types/index.d.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
+import type { TeamEvent, TeamWorker } from "../plugin/types/index.d.ts";
 import { promptHash, setup } from "./team-fixture.ts";
 
 export async function teamPool(t: TestContext, mcp: boolean) {
@@ -123,7 +123,7 @@ export async function teamPool(t: TestContext, mcp: boolean) {
     assert.deepEqual((result.structuredContent as { sessions: unknown[] }).sessions, []);
     const binding = await a.call("team_status", { recovery: true });
     await a.control({ ...binding, op: "detach" });
-    await a.control({ ...create, op: "open" });
+    await a.control({ ...create, op: "start" });
     await a.control({ op: "confirm", ...await a.ref() });
     assert.equal((await view()).current.workerCount, 0);
   }

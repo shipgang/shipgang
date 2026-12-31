@@ -8,11 +8,11 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { TeamRun, WorkerCall, WorkerOp } from "../types/index.d.ts";
+import type { TeamRun, WorkerCall, WorkerOp } from "../plugin/types/index.d.ts";
 import { openChannel, type WorkerChannel } from "../src/mcp/worker-channel.ts";
 
 // The committed bundle; bundle.spec.ts checks it matches src.
-const worker = join(import.meta.dirname, "../dist/worker.mjs");
+const worker = join(import.meta.dirname, "../plugin/dist/worker.mjs");
 
 function run(): TeamRun {
   return { id: 1, epoch: 1, instance: randomUUID(), attempt: 1, generation: 1, promptId: randomUUID(),

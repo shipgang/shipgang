@@ -1,5 +1,5 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import manifest from "../../.claude-plugin/plugin.json" with { type: "json" };
+import manifest from "../../plugin/.claude-plugin/plugin.json" with { type: "json" };
 
 // The pane's hooks hide these from the model, but a Claude Code older than the engines range can start this
 // server without loading the hooks.

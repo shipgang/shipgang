@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { teamPrompt } from "../shared/team-prompt.ts";
+import { teamPrompt } from "../plugin/shared/team-prompt.ts";
 import { prepared, promptHash } from "./team-fixture.ts";
 
 test("only a signed exact review runs once; the prompt omits labels, mail and other tasks", async t => {
@@ -49,7 +49,7 @@ test("SIGKILL during a pending Team turn leaves a surviving worker unbound and i
   const pending = await a.until("needs_input");
   const requestId = a.row(pending).pending!.id;
   const ref = await a.ref();
-  const open = { op: "open", board: ref.board, cwd: a.cwd };
+  const open = { op: "start", board: ref.board, cwd: a.cwd };
   await b.control(open);
   const page = () => b.call("team_view", { tab: "board", id: 1 });
   assert.equal((await page()).current.mode, "reader");
@@ -91,7 +91,7 @@ test("worker output outlives transport, is not preview text, and cannot be drain
   await a.control({ op: "close_worker", instance: a.instance, ...await a.ref() });
   const ref = await a.ref();
   await a.control({ op: "leave", ...ref });
-  await a.control({ op: "open", board: ref.board, cwd: a.cwd });
+  await a.control({ op: "start", board: ref.board, cwd: a.cwd });
   await a.control({ op: "confirm", ...ref });
   assert.deepEqual((await a.page()).run, p.run);
 });

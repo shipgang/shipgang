@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renam
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import type { AutoResult } from "../shared/auto-connect.ts";
+import type { AutoResult } from "../plugin/shared/auto-connect.ts";
 
 test("installed Auto-connect accepts one reviewed edit, never a caller's path or a batch", t => {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "shipgang setup "));
@@ -14,7 +14,7 @@ test("installed Auto-connect accepts one reviewed edit, never a caller's path or
   const command = "dist/channel.mjs", live = "skills/live-chat/scripts/live.mjs";
   for (const path of [command, live]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
-    copyFileSync(join(import.meta.dirname, "..", path), join(root, path));
+    copyFileSync(join(import.meta.dirname, "../plugin", path), join(root, path));
   }
   const target = join(home, ".gemini", "config", "AGENTS.md");
   mkdirSync(dirname(target), { recursive: true, mode: 0o700 });

@@ -11,10 +11,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = realpathSync(fileURLToPath(new URL("..", import.meta.url)));
-const types = join(root, ".claude-plugin/types");
+const types = join(root, "plugin/.claude-plugin/types");
 const files = ["claude-code", "claude-code-tools", "claude-code-mcp"].map(name => join(types, name, "index.d.ts"));
 assert.equal(process.argv.length, 2, "Usage: node scripts/ci-host-types.mjs");
-assert(["linux", "darwin"].includes(process.platform), "Linux and macOS only. Elsewhere, open `claude --plugin-dir .` once to write the types.");
+assert(["linux", "darwin"].includes(process.platform), "Linux and macOS only. Elsewhere, open `claude --plugin-dir plugin` once to write the types.");
 // Never replace a developer's generated types.
 assert(!existsSync(types), `${types} exists; remove it to generate it again`);
 
@@ -25,7 +25,7 @@ writeFileSync(join(config, ".claude.json"), JSON.stringify({
   customApiKeyResponses: { approved: [key.slice(-20)], rejected: [] },
   projects: { [root]: { hasTrustDialogAccepted: true } },
 }));
-const command = ["claude", "--plugin-dir", "."];
+const command = ["claude", "--plugin-dir", "plugin"];
 // script(1) gives the session the terminal it needs; util-linux and BSD take the command differently.
 const args = process.platform === "linux" ? ["-qfec", command.join(" "), "/dev/null"] : ["-q", "/dev/null", ...command];
 const session = spawn("script", args, {

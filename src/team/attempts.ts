@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { TeamDispatch, TeamEvent, TeamResult, TeamRun, TeamSnapshot, TeamTask } from "../../types/index.d.ts";
+import type { TeamDispatch, TeamEvent, TeamResult, TeamRun, TeamSnapshot, TeamTask } from "../../plugin/types/index.d.ts";
 import { endMail, readProposal } from "./worker-mail.ts";
 import { staleClaims } from "./claims.ts";
 import { Journal, loadTasks, saveTasks, type Meta } from "./journal.ts";

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import type { AutoAction, AutoRequest, AutoResult, InstructionTarget } from "../shared/auto-connect.ts";
+import type { AutoAction, AutoRequest, AutoResult, InstructionTarget } from "../plugin/shared/auto-connect.ts";
 import { autoPolicy } from "../src/channel/auto-policy.ts";
 import { managedInstructions } from "../src/channel/managed-instructions.ts";
 import { lockDirectory } from "../src/platform/lock.ts";
