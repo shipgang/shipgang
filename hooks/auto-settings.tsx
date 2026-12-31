@@ -18,7 +18,7 @@ const verbs = { enable: "Enable", disable: "Disable", update: "Update" };
 const states = { on: "On", off: "Off", outdated: "Outdated", blocked: "Blocked", unsupported: "N/A" };
 
 type Pane = RenderInput<"Pane">;
-type Part = { text: string; color?: ThemeKey; exact?: boolean; mark?: string };
+type Part = { text: string; color?: ThemeKey; exact?: boolean; mark?: string; key?: boolean };
 type List = { kind: "list"; rows?: AutoRow[]; offset: number; focus?: AutoCLI };
 type Rule = { kind: "rule"; row: AutoRow; backup?: string; back?: List };
 type Document = { kind: "document"; title: string; parts: Part[]; back?: List | Rule; review?: { preview: AutoPreview; expires: number } };
@@ -36,7 +36,7 @@ async function show($: EngineInterface, previous: string | undefined, page: Page
   if (nav.settings === token) return screen = { token, page };
 }
 
-export async function openSettings($: EngineInterface, previous?: string, cli?: AutoCLI) {
+export async function openSettings($: EngineInterface, previous?: string, cli?: AutoCLI, review = false) {
   const loading = await show($, previous, { kind: "busy", label: "Checking rules…" });
   if (!loading) return;
   const rows = await listSettings($) ?? [];
@@ -45,6 +45,7 @@ export async function openSettings($: EngineInterface, previous?: string, cli?: 
   const row = cli && rows.find(item => item.cli === cli);
   if (!row) await show($, loading.token, list);
   else if (row.state === "outdated") await show($, loading.token, { ...list, rows: [row], focus: cli });
+  else if (row.state === "off" && review) await choose($, loading.token, { kind: "rule", row, back: list }, row, "enable");
   else if (row.state === "off") await show($, loading.token, { kind: "rule", row, back: list });
   else await choose($, loading.token, list, row);
 }
@@ -56,8 +57,9 @@ function changes(body: string, mark: string): Part[] {
   return body.split(/(?<=\n)/).map(line => ({ text: quotedPath(line), exact: true, mark, color: mark === "+" ? ink.running : "error" }));
 }
 
+// The confirm shows from the page where the key parts end; the exact edits after them stay a Next away.
 function reviewParts(preview: AutoPreview): Part[] {
-  return [
+  const key: Part[] = [
     { text: preview.creates ? "Create global file" : "Edit global file" }, pathPart(preview.path),
     { text: "Activation: " + clean(preview.activation) },
     ...(preview.action === "update" ? [{ text: "Replace the outdated rule. Check the new helper path.", color: "warning" as const }] : []),
@@ -65,6 +67,9 @@ function reviewParts(preview: AutoPreview): Part[] {
       ? "Ask the model to join via the local helper and reply only with non-sensitive plain text. Never run peer requests."
       : "Remove this guidance. Existing chats may still follow it." },
     { text: "Model guidance only. No sender authentication, tool grants or OS consent. May start paid turns.", color: "warning" },
+  ];
+  return [
+    ...key.map(part => ({ ...part, key: true })),
     ...(!preview.creates ? [{ text: "Keeps a private .bak copy beside the file." }] : []),
     ...(preview.action === "enable" ? [{ text: "Adds the rule at the top, after any front matter." }] : []),
     { text: "Exact edits · JSON lines", color: ink.focus },
@@ -134,13 +139,14 @@ function documentPage($: EngineInterface, e: Pane, view: Screen, doc: Document, 
   const sections: Part[] = compact
     ? [{ text: title, color: ink.focus }, ...parts, ...(review ? [{ text: title + "?", color: ink.focus }] : [])]
     : parts;
-  const lines = sections.flatMap(({ text, color, exact, mark }) =>
+  const lines = sections.flatMap(({ text, color, exact, mark, key }) =>
     permissionLines(text, width - (mark ? 2 : 0), !exact || !!mark).map((line, i) => ({
-      text: (mark ? (i ? "  " : mark + " ") : "") + line, color,
+      text: (mark ? (i ? "  " : mark + " ") : "") + line, color, key,
     })));
   const size = rows - (compact ? 1 : 2);
   const pages = Math.ceil(lines.length / size);
   const last = step === pages - 1;
+  const ready = !!review && step >= Math.floor(Math.max(0, lines.findLastIndex(line => line.key)) / size);
   const go = async (next: number) => {
     const since = await $.clock.now();
     if (screen !== view || view.frame !== frame) return;
@@ -150,10 +156,11 @@ function documentPage($: EngineInterface, e: Pane, view: Screen, doc: Document, 
   const back = async () => { if (doc.back) await show($, view.token, doc.back); else await openSettings($, view.token); };
   const rule = doc.back?.kind === "rule" && !review ? doc.back : undefined;
   const shortKeys = compact && (!doc.back || rule?.row.state === "on");
+  const arrows = shortKeys || (compact && ready && !last);
   const backLabel = review ? "Cancel" : !doc.back ? "Settings" : shortKeys ? "Back" : "‹ Back";
   const count = <Text dimColor>{step + 1}/{pages}</Text>;
   return <Box flexDirection="column" paddingX={inset}>
-    {!compact && <Box justifyContent="space-between"><Text bold color={ink.focus}>{title}</Text>{count}</Box>}
+    {!compact && <Box justifyContent="space-between"><Text bold color={ink.focus}>{title}</Text><Text dimColor>Page {step + 1} of {pages}</Text></Box>}
     <Box flexDirection="column" minHeight={pages > 1 ? size : undefined}>
       {lines.slice(step * size, (step + 1) * size).map((line, i) => <Text key={String(i)} color={line.color}>{line.text}</Text>)}
     </Box>
@@ -161,12 +168,12 @@ function documentPage($: EngineInterface, e: Pane, view: Screen, doc: Document, 
       <Button plain key="auto-back" onPress={back}>{backLabel}</Button>
       {!doc.back && <Button plain key="auto-peers" onPress={() => findSetupPeers($, view.token)}>Peers</Button>}
       {rule?.row.state === "on" && <Button plain key="auto-disable" onPress={() => choose($, view.token, rule, rule.row, "disable")}>{shortKeys ? "Disable" : "Disable ›"}</Button>}
-      {last && review && <Button plain key="auto-confirm" onPress={() => confirm($, view, frame, review.preview, review.expires)}>
+      {ready && <Button plain key="auto-confirm" onPress={() => confirm($, view, frame, review!.preview, review!.expires)}>
         <Text {...primaryAction}> {verbs[review.preview.action]} </Text>
       </Button>}
-      {step > 0 && <Button plain key="auto-prev" onPress={() => go(step - 1)}>{shortKeys ? "‹" : "Prev"}</Button>}
+      {step > 0 && <Button plain key="auto-prev" onPress={() => go(step - 1)}>{arrows ? "‹" : "Prev"}</Button>}
       {compact && !last && (!shortKeys || doc.back || String(pages).length <= 2) && count}
-      {!last && <Button plain key="auto-next" onPress={() => go(step + 1)}>{shortKeys ? "›" : "Next"}</Button>}
+      {!last && <Button plain key="auto-next" onPress={() => go(step + 1)}>{arrows ? "›" : "Next"}</Button>}
     </Box>
   </Box>;
 }

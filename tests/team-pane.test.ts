@@ -87,6 +87,9 @@ test("board shows the active tab, clips list labels and gives task details the f
   data.tasks = [{ ...task, title, owner: "QA", priority: 8 }];
   await click("refresh");
   expect(await ui.find({ type: "Text", text: "›Tasks" })).toBeDefined();
+  expect((await ui.find({ key: "team-task:4" }))?.text).toContain("Needs #3");
+  await ui.redraw({ ...inline, bodyColumns: 56 });
+  expect((await ui.find({ key: "team-task:4" }))?.text).not.toContain("QA");
   const frames = async () => (await ui.findAll({ type: "Box" })).filter(b => b.props.borderStyle);
   for (const props of [inline, { ...pane.props, scroll: { offset: 0, bodyRows: 17 } }]) {
     await ui.redraw(props);
@@ -350,16 +353,6 @@ test("Team plan validates dependency IDs and keeps edits across resize and revis
   await ui.unmount();
 });
 
-test("Team list still reads old owner and priority data without showing it", async ($, on) => {
-  const { ui, data, click } = await setup($, on);
-  data.tasks = [{ ...task, owner: "QA", priority: 8 }];
-  await click("refresh");
-  expect((await ui.find({ key: "team-task:4" }))?.text).toContain("Needs #3");
-  await ui.redraw({ ...inline, bodyColumns: 56 });
-  expect((await ui.find({ key: "team-task:4" }))?.text).not.toContain("QA");
-  await ui.unmount();
-});
-
 test("a short Team board puts task state before the optional search and filters", async ($, on) => {
   const { ui, click, state, data } = await setup($, on);
   await ui.redraw({ ...inline, bodyColumns: 56 });
@@ -523,11 +516,9 @@ test("review, refresh and incoming messages preserve indentation and line breaks
   const criteria = "checks:\n  - name:  deploy";
   data.tasks = [{ ...task, missing: [], state: "in_review", brief: "  indented  scope", criteria, evidence, submittedBy: "claude" }];
   await click("task:4");
-  await click("accept");
   await click("refresh");
   for (const text of [evidence, criteria, "  indented  scope"]) expect(await ui.find({ type: "Text", text })).toBeDefined();
   expect(await ui.find({ type: "Text", text: "if approved:\npublish()" })).toBeUndefined();
-  await click("discard");
   data.events = [{ ...message, body: evidence }];
   await click("tab:inbox");
   expect(await ui.find({ type: "Text", text: evidence })).toBeDefined();
@@ -590,10 +581,9 @@ test("Team manual evidence requires a distinct review and reopening previews the
   await click("reject");
   expect(await ui.find({ key: "team-confirm-reject" })).toBeUndefined();
   await click("discard");
-  await click("accept");
-  expect(actions()).toHaveLength(1);
   data.tasks = [{ ...data.tasks[0]!, state: "done", revision: 9, acceptedBy: "user" }];
-  await click("confirm-accept");
+  await click("accept");
+  expect(actions()[1]).toEqual({ op: "accept", id: 4 });
   await click("reopen");
   expect(await ui.find({ type: "Text", text: /Affected: #5, #6/ })).toBeDefined();
   await type("text", "Changed API");

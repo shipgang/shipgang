@@ -7,16 +7,19 @@ import { clipLabel, ink, labelCells, paneGrid, primaryAction } from "./appearanc
 import { submit } from "./composer";
 import { beginLaunch, changeLaunch, editLaunch, getManager } from "./controls";
 import { refresh } from "./activity";
-import { focusField, onEnter } from "./form-focus";
+import { focusField, moveRing, onEnter } from "./form-focus";
 import { handoff } from "./handoff";
 import { agentList, pagedLaunch, type VerticalLayout } from "./launch-layout";
+import { inventory } from "./inventory";
 import { manage } from "./manage";
 import { clean, PANE, quotedPath, short } from "./model";
 import { location } from "./peers";
+import { ALLOW_DWELL_MS } from "./permission-state";
 
 type Pane = RenderInput<"Pane">;
 type Vendor = Manager["catalog"][number];
 const SHORT_ROWS = 10;
+const REVIEW_ROWS = 20;
 const TASK_GAP_ROWS = 18;
 const ROUTE_GAP_ROWS = 17;
 const ACCESS_GAP_ROWS = 19;
@@ -35,8 +38,12 @@ export const RESET = { defaults: false, permission: "", agent: "", alias: "", sa
 
 export async function startForm($: EngineInterface, manager: Manager, entry: Vendor, defaults = false) {
   const cwd = await $.session.cwd();
+  const installed: string[] = defaults ? [] : await inventory($).then(
+    checks => checks.filter(c => c.status === "found").map(c => c.agent), () => [],
+  );
+  const first = manager.catalog.find(v => installed.includes(v.agent)) ?? entry;
   if ((await location($)).page !== "agents" || !await beginLaunch($, {
-    ...RESET, cliOpen: undefined, cwd, defaults, agent: entry.agent, option: launchKey(manager.server, entry),
+    ...RESET, cliOpen: undefined, cwd, defaults, installed, agent: first.agent, option: launchKey(manager.server, first),
   })) return;
   if (!defaults) await focusField($, PROMPT);
   await refresh($);
@@ -81,25 +88,31 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   const elevated = elevatedAccess(entry, sandbox, permission);
   const access = [sandbox, permission].filter(Boolean).join(" · ");
   const policy = permission !== entry.permission && permissionLabel(agent, permission!) || entry.policy;
-  const picker = accessPicker($, e, entry, ui, adjust);
+  const picker = accessPicker($, e, entry, ui, ui.defaults ? adjust : patch => adjust({ ...patch, confirm: ui.confirm }));
   const choose = (v: Vendor) => adjust({
     agent: v.agent, sandbox: "", permission: "", option: launchKey(manager.server, v), cliOpen: compact ? false : undefined,
   });
+  const installed = ui.installed ?? [];
+  const catalog = installed.length ? [...manager.catalog].sort((a, b) =>
+    Number(installed.includes(b.agent)) - Number(installed.includes(a.agent))) : manager.catalog;
   const vendors = !vertical && <Box flexWrap="wrap" columnGap={width < WIDE_ACTIONS ? 1 : 2} rowGap={0}>
-    {manager.catalog.filter(v => !ui.defaults || editable(v)).map(v => v.agent === agent
+    {catalog.filter(v => !ui.defaults || editable(v)).map(v => v.agent === agent
       ? <Text key={v.agent} bold backgroundColor={ink.surface}>● {v.agent}</Text>
       : <Button plain key={"vendor:" + v.agent} onPress={() => choose(v)}><Text color={ink.focus}>{v.agent}</Text></Button>)}
   </Box>;
+  const saveDefault = () => manage($, { op: "defaults", server: manager.server, agent, permission: permission!, sandbox }, undefined, ui);
   if (ui.defaults) return <Box flexDirection="column" paddingX={inset}>
     {vendors}
     <Text dimColor>New sessions only · New agent, Workers and agent_new</Text>
     <Text>Saved · {[entry.sandbox, entry.permission].filter(Boolean).join(" · ")}</Text>
     {picker}
-    {changed && permission && (ui.confirm === "defaults" ? <Box flexDirection="column" marginTop={1}>
+    {/* Saved access also applies to agents Claude starts with agent_new, so elevated access keeps its own confirm. */}
+    {changed && permission && (!elevated ? <Button key="save-default" onPress={saveDefault}>Save default · {agent} · {access}</Button>
+      : ui.confirm === "defaults" ? <Box flexDirection="column" marginTop={1}>
       <Text bold color="warning">Save for {agent} · {access}?</Text>
       <Box gap={1} flexWrap="wrap">
         <Button key="cancel-default" onPress={() => adjust({})}>Cancel</Button>
-        <Button key="save-default" onPress={() => manage($, { op: "defaults", server: manager.server, agent, permission, sandbox }, undefined, ui)}>Save default</Button>
+        <Button key="save-default" onPress={saveDefault}>Save default</Button>
       </Box>
     </Box> : <Button key="review-default" onPress={() => adjust({ confirm: "defaults" })}>Review default…</Button>)}
     <Button key="new-with-access" plain onPress={() => edit({ defaults: false, advanced: false })}>‹ New agent</Button>
@@ -110,8 +123,12 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   const route = ui.route === "via" ? "via" : "direct";
   const valid = ui.cwd.startsWith("/") && prompt.length <= MAX_MESSAGE;
   const review = async (confirm: string, from = ui) => {
-    if (await changeLaunch($, from, { confirm, fullTask: false, picker: "", offset: 0 }) && e.props.scroll.offset) {
-      await $.ui.scroll({ in: PANE, to: "start" }).catch(() => undefined);
+    if (!await changeLaunch($, from, { confirm, reviewAt: await $.clock.now(), fullTask: false, picker: "", offset: 0 })) return;
+    if (e.props.scroll.offset) await $.ui.scroll({ in: PANE, to: "start" }).catch(() => undefined);
+    if (!compact && e.props.placement !== "inline") {
+      // Focusing a button scrolls it into view. Keep the recipient and task visible on short docks.
+      const key = e.props.scroll.bodyRows < REVIEW_ROWS ? "back" : elevated ? "ack-access" : "start:" + confirm;
+      if ((await $.ui.focus({ requestId: PANE, key }).catch(() => ({ deny: "" }))).deny === undefined) moveRing(key);
     }
   };
   const choice = ui.confirm;
@@ -119,7 +136,11 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
   if (valid && (idle || (task && choice === route))) {
     const text = task ? quotedPath(prompt) : "None";
     const preview = clipLabel(text, 2 * width - "Task · ".length);
-    const start = () => manage($, {
+    const start = async () => {
+      if (await $.clock.now() - (ui.reviewAt ?? 0) < ALLOW_DWELL_MS) { $.ui.toast("Review the task first"); return; }
+      await create();
+    };
+    const create = () => manage($, {
       op: "create", server: manager.server, agent, alias: ui.alias.trim(), cwd: ui.cwd,
       ...(ui.sandbox && { sandbox: ui.sandbox }), ...(permission && { permission }),
     }, idle ? undefined : async binding => {
@@ -132,13 +153,19 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
       : choice === "via" ? "Claude adds context and delegates. Uses both models."
       : "Only this task goes to " + agent + ". No main chat context.";
     const excerpt = preview !== text && !ui.fullTask;
+    const gap = e.props.scroll.bodyRows >= REVIEW_ROWS + 2 ? 1 : 0;
+    const canChooseAccess = editable(entry) || entry.sandboxes.length > 0;
+    if (canChooseAccess && ui.picker === "review-access") return <Box flexDirection="column" paddingX={inset}>
+      {picker}
+      <Button plain key="access-done" onPress={() => adjust({ confirm: choice, picker: "", offset: 0 })}>Done</Button>
+    </Box>;
     if (compact || e.props.placement === "inline") return pagedLaunch($, e, ui, [recipient,
       excerpt ? "Task excerpt · " + preview : "Task · " + text, delivery,
       ...(idle && task ? ["Task kept in Chat · send it yourself"] : []),
       "Project · " + quotedPath(ui.cwd), "Access · " + (access || policy),
       ...(agent === "grok" && entry.permission ? [sandboxLabel(sandbox)] : []),
       ...(access ? [policy] : []), ...(elevated ? ["▲ Elevated access"] : []),
-    ], elevated, start, () => edit(), preview !== text);
+    ], elevated, start, () => edit(), preview !== text, canChooseAccess);
     return <Box flexDirection="column" paddingX={inset}>
       <Text bold>{recipient}</Text>
       <Text>Task · {ui.fullTask ? text : preview}</Text>
@@ -147,10 +174,9 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
       </Button>}
       <Text>{delivery}</Text>
       {idle && task && <Text dimColor>Task kept in Chat · send it yourself</Text>}
-      <Box marginTop={e.props.scroll.bodyRows >= ACCESS_GAP_ROWS ? inset : 0}><Text>Project · {quotedPath(ui.cwd)}</Text></Box>
-      <Text color={elevated ? "warning" : "text"}>Access · {access || policy}</Text>
-      {agent === "grok" && entry.permission && <Text>{sandboxLabel(sandbox)}</Text>}
-      {access && <Text color="warning">{policy}</Text>}
+      <Box marginTop={gap}><Text>Project · {quotedPath(ui.cwd)}</Text></Box>
+      {(!canChooseAccess || entry.locked) && <Text color={elevated ? "warning" : "text"}>Access · {access || policy}</Text>}
+      {canChooseAccess ? picker : access && <Text color="warning">{policy}</Text>}
       {elevated && <Box flexDirection="column">
         <Text bold color="warning">▲ Elevated access</Text>
         <Button plain key="ack-access" onPress={() => adjust({ confirm: choice, acknowledged: !ui.acknowledged })}>
@@ -158,7 +184,7 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
         </Button>
       </Box>}
       <Text bold color="warning">{idle ? "Opening an agent may cost money." : "┆ May cost money. Check Chat for delivery."}</Text>
-      <Box flexWrap="wrap" justifyContent="space-between" gap={2} marginTop={1}>
+      <Box flexWrap="wrap" justifyContent="space-between" gap={2} marginTop={gap}>
         <Button plain key="edit-launch" onPress={() => edit()}>‹ Edit</Button>
         {(!elevated || ui.acknowledged) && <Button plain key={"start:" + choice} onPress={start}>
           {idle ? <Text color={ink.focus}>Open {agent} without sending</Text>
@@ -216,7 +242,6 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
         </Box>
         <Text dimColor>Opens the agent without sending. May cost money. Your task stays as a draft.</Text>
       </Box>}
-      {picker}
       {editable(entry) && <Button plain key="edit-default" onPress={() => adjust({ defaults: true })}>
         {changed ? "Set as default…" : "Edit defaults…"}
       </Button>}
@@ -250,7 +275,7 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
           <Text bold color={ink.focus}>To {agent}{open ? " ▴" : " ▾"}</Text></Button>
         {!vertical && !access && advanced}
       </Box>}
-      {vertical && open && agentList($, e, manager.catalog, ui, choose)}
+      {vertical && open && agentList($, e, catalog, ui, choose)}
       {compact && !inlineActions && primary}
       {!vertical && open && <Box marginTop={height >= MODE_GAP_ROWS ? inset : 0}>{vendors}</Box>}
       {vertical && <Box flexDirection="column" marginTop={1}>

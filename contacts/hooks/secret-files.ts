@@ -5,5 +5,5 @@ export const SECRET_PATH = new RegExp("(?:^|/)(?:" + [
   "id_(?:rsa|dsa|ecdsa|ed25519)[^/]*", String.raw`[^/]*\.(?:pem|key|p12|pfx|jks|keystore|kdbx)(?:\.(?:bak|old|orig))?`,
   String.raw`[^/]*\.tf(?:vars|state)(?:\.[^/]*)?`, "credentials[^/]*", String.raw`private[-_]?key[^/]*`, String.raw`service[-_]?account[^/]*\.json`, String.raw`auth\.json`,
   String.raw`secrets?(?:\.(?:json|ya?ml|toml|ini|txt))?`, String.raw`\.mcp\.json`, String.raw`\.cursor/mcp\.json`, String.raw`\.yarnrc\.yml`,
-  String.raw`\.claude[^/]*/(?:settings\.local\.json|\.credentials\.json|plugins/store)`, String.raw`\.claude\.json`, String.raw`\.shipgang-contacts`, String.raw`\.config`,
+  String.raw`\.claude[^/]*/(?:settings\.local\.json|\.credentials\.json|plugins/store)`, String.raw`\.claude\.json`, String.raw`\.shipgang-(?:machines|contacts)`, String.raw`\.config`,
 ].join("|") + ")(?:/|$)", "i");

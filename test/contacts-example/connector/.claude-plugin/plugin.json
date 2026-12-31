@@ -1,13 +1,13 @@
 {
   "name": "contacts-example",
   "version": "0.1.0",
-  "description": "A small connector for shipgang-contacts, against the example relay. For tests and trials, with made-up people.",
+  "description": "A small connector for ShipGang's contacts, against the example relay. For tests and trials, with made-up people.",
   "author": {
     "name": "ShipGang",
     "url": "https://shipgang.dev"
   },
   "license": "GPL-3.0-only",
   "dependencies": [
-    "shipgang-contacts"
+    "shipgang"
   ]
 }

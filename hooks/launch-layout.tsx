@@ -55,7 +55,7 @@ export function agentList($: EngineInterface, e: Pane, catalog: Vendor[], ui: Ma
 
 // The host and the parent form each own a row. Only the last page has a launch action.
 export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: string[], elevated: boolean,
-  start: () => Promise<void>, edit: () => Promise<void>, expandable: boolean) {
+  start: () => Promise<void>, edit: () => Promise<void>, expandable: boolean, canChooseAccess: boolean) {
   const { Box, Text, Button } = $.ui.resolve(e);
   const { width, inset } = paneGrid(e);
   const { placement, scroll } = e.props;
@@ -71,6 +71,8 @@ export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: 
   const move = async (offset: number, acknowledged = false) => {
     await changeLaunch($, ui, { confirm: choice, picker, offset, acknowledged });
   };
+  const counter = (page + 1) + "/" + total;
+  const controls = "Edit Next".length + (canChooseAccess ? " Access".length : 0) + (!page && expandable ? " Full".length : 0);
   const prev = page > 0 ? <Button plain key="launch-prev" onPress={() => move(page - 1)}>Prev</Button>
     : <Button plain key="edit-launch" onPress={edit}>Edit</Button>;
   if (page < total - 1) return <Box flexDirection="column" paddingX={inset}>
@@ -80,10 +82,13 @@ export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: 
     <Box gap={1}>
       {prev}
       <Button plain key="launch-next" onPress={() => move(page + 1)}><Text color={ink.focus}>Next</Text></Button>
-      <Text dimColor>{page + 1}/{total}</Text>
+      {canChooseAccess && <Button plain key="review-access" onPress={async () => {
+        await changeLaunch($, ui, { confirm: choice, picker: "review-access" });
+      }}><Text color={ink.focus}>Access</Text></Button>}
       {!page && expandable && <Button plain key="show-task" onPress={async () => {
         await changeLaunch($, ui, { confirm: choice, picker, offset: 0, fullTask: !ui.fullTask });
       }}>{ui.fullTask ? "Less" : "Full"}</Button>}
+      {width > controls + counter.length && <Text dimColor>{counter}</Text>}
     </Box>
   </Box>;
   const label = idle ? "Open agent" : choice === "via" ? "Ask Claude" : "Send task";

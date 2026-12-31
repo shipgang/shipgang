@@ -25,7 +25,7 @@ if (!process.env.SHIPGANG_CAPTURE_BOX) {
   mkdirSync(out, { recursive: true });
   const box = "/opt/shipgang";
   const args = [
-    "--rm", "--network", "none", "--init", "-e", "SHIPGANG_CAPTURE_BOX=1",
+    "--rm", "--network", "none", "--hostname", "studio", "--init", "-e", "SHIPGANG_CAPTURE_BOX=1",
     "-v", repo + ":" + box + ":ro", "-v", out + ":" + box + "/" + relative(repo, out),
     IMAGE, "node", box + "/" + relative(repo, join(here, "run.mjs")), ...process.argv.slice(2),
   ];
@@ -104,6 +104,8 @@ function setup() {
       Object.entries(npx).map(([k, v]) => "  *" + k + '*) exec "' + node + '" "' + agent + '" ' + v + " ;;\n").join("") +
       'esac\necho "npx is not available in captures" >&2\nexit 1\n',
   );
+  // The capture box has only loopback. Keep the hosted relay inside it too.
+  if (!inStory) script("node", 'if [ "$2" = "--hosted" ]; then set -- "$@" --listen 127.0.0.1; export CONTACTS_RELAY_HOLD_MS=400; fi\nexec "' + node + '" "$@"\n');
   const env = [
     "HOME=" + HOME, "USER=dev", "LOGNAME=dev", "SHELL=/bin/bash", "TERM=xterm-256color", "COLORTERM=truecolor",
     "LANG=C.UTF-8", "TZ=UTC", "PATH=" + bin + ":" + dirname(node) + ":/usr/local/bin:/usr/bin:/bin", "ANTHROPIC_API_KEY=" + KEY,
@@ -257,8 +259,8 @@ async function storyFrames() {
   await type("/shipgang");
   // Enter runs the entry the menu marks. A menu opened before the plugin's command exists keeps its mark on the
   // live-chat skill when the command arrives above it, so the name is typed again for a fresh menu.
-  const menu = await waitFor(has("Message ACP agents"), "the /shipgang command in the menu");
-  const marked = (s) => /^\s*❯ \/shipgang\s+Message ACP agents/m.test(s);
+  const menu = await waitFor(has("Agents, open terminals"), "the /shipgang command in the menu");
+  const marked = (s) => /^\s*❯ \/shipgang\s+Agents, open terminals/m.test(s);
   if (!marked(menu)) {
     await keys("C-u");
     await type("/shipgang");
@@ -385,7 +387,7 @@ async function frames() {
 
   // The same review at the two sizes the site shows it. A wider pane gets about 44% of the terminal: 64 columns at
   // 146, and 50 columns at 114 for phones.
-  await click("Wider pane");
+  await click("Wider");
   for (const [cols, width, name] of [
     [146, 64, "permission-review-wide"],
     [114, 50, "permission-review-phone"],
@@ -401,9 +403,9 @@ async function frames() {
     await click("‹ Sessions");
   }
   tmux("resize-window", "-t", "cap", "-x", String(COLS), "-y", String(ROWS));
-  await waitFor((s) => dock(s).width === 48 && s.includes("Narrower pane"), "the pane at 110 columns");
-  await click("Narrower pane");
-  await waitFor((s) => dock(s).width === 48 && s.includes("Wider pane"), "the narrower pane again");
+  await waitFor((s) => dock(s).width === 48 && s.includes("Narrower"), "the pane at 110 columns");
+  await click("Narrower");
+  await waitFor((s) => dock(s).width === 48 && s.includes("Wider"), "the narrower pane again");
 
   await click("New agent");
   await click("Task:");
@@ -415,16 +417,14 @@ async function frames() {
   save("new-agent-review");
   await click("‹ Edit", { line: "Send to grok" });
 
-  await click("codex", { line: "● grok" });
-  await click("Advanced");
-  await click("read-only");
-  await click("Advanced");
+  await click("codex");
   await clearTask();
   await type(FIRST_TASK);
   await keys("Escape");
   await click("Review before sending");
+  await click("read-only");
   await click("Show full task");
-  await waitFor(has("Review task", "Access · read-only", "Collapse task", "Send to codex"), "the codex review");
+  await waitFor(has("Review task", "● read-only", "Collapse task", "Send to codex"), "the codex review");
   await unhover();
   save("first-task-review");
   await click("‹ Edit", { line: "Send to codex" });
@@ -446,4 +446,35 @@ async function frames() {
     "cd '" + PROJECT + "' && exec /usr/bin/env -i HOME='" + HOME + "' TERM=xterm-256color LANG=C.UTF-8 TZ=UTC '" + node + "' '" + join(repo, "dist/watch.mjs") + "' -agy-");
   await waitFor(has("end_turn", "1.4.1"), "the narrow watch view", 15_000, "watch-narrow");
   save("watch-narrow", "watch-narrow");
+  await machinesFrame();
+}
+
+async function machinesFrame() {
+  await click("Machines");
+  await waitFor(has("Host here"), "the Machines tab");
+  await click("Host here");
+  await waitFor(has("Stop hosting", "One use"), "the host's first invitation");
+
+  // The extra sessions are fixtures. Only the joined view is captured, never the invitation.
+  const store = join(HOME, ".claude/plugins/store/shipgang-machines");
+  for (const dir of ["alive", "unshared"]) mkdirSync(join(store, dir), { recursive: true });
+  const now = Date.now();
+  for (const [i, title] of ["api-dev", "notes", "db-migrate"].entries()) {
+    const name = title === "notes" ? "journal" : "api";
+    writeFileSync(join(store, "alive", title + ".json"), JSON.stringify({ project: name, name, title, started: now, beat: now, typed: now - i, polled: 0 }));
+  }
+  writeFileSync(join(store, "unshared/notes"), "");
+
+  const invitation = execFileSync(node, [join(repo, "contacts/relay/relay.mjs"), "code"], { encoding: "utf8" });
+  const [, address, code, pin] = invitation.match(/\/shipgang join (127\.0\.0\.1:\d+) (\S+) (\S+)/);
+  const post = (path, data, key) => JSON.parse(execFileSync("curl", ["-q", "--silent", "--fail", "--insecure", "--pinnedpubkey", "sha256//" + pin,
+    "--config", "-", "https://" + address + path], {
+    input: (key ? 'header = "authorization: Bearer ' + key + '"\n' : "") + "data-raw = " + JSON.stringify(JSON.stringify(data)) + "\n",
+    encoding: "utf8",
+  }));
+  const laptop = post("/join", { machine: "laptop", code });
+  post("/inbox", { project: "checkout", name: "checkout", terminal: "aaaaaa", session: "checkout" }, laptop.key);
+  await waitFor(s => has("3 of 4 sessions", "Add a machine", "Stop hosting")(s) && paneRow("laptop", "checkout")(s) && !s.includes("/shipgang join"), "the joined laptop");
+  await unhover();
+  save("machines");
 }

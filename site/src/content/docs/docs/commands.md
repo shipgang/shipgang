@@ -15,6 +15,7 @@ Enter slash commands in the main Claude Code input, not in an agent’s **Task**
 - `/shipgang` opens [the pane](/docs/pane/). It can resume the current board.
 - `/shipgang suggest` opens [Plan roles](/docs/plan-roles/). It doesn’t ask Claude to generate a proposal by itself.
 - `/shipgang peers` searches [open terminals](/docs/terminals/). `/shipgang live` opens one-time listeners and managed agents.
+- `/shipgang machines` opens the [Machines tab](/docs/machines/#the-machines-tab). `/shipgang join <address> <code> <pin>` [connects this machine](/docs/machines/#connect-your-machines) with the line from your host, and `/shipgang leave` disconnects it.
 - `/shipgang setup` opens Auto-connect settings without editing files or sending invitations. Use `/shipgang setup <cli>` for `agy`, `codex`, `grok`, `muse`, `opencode` or `claude`.
 
 ## Check or change sharing

@@ -1,16 +1,18 @@
 import type { EngineInterface, On } from "claude-code";
-import type { ContactIn, ContactOut, ContactPerson, ContactSent, ContactState } from "../types/index";
-import { activate, deliver, type Here } from "./deliver";
+import type { ContactIn, ContactOut, ContactPerson, ContactSent, ContactState } from "../../types/index";
+import { activate, deliver, remark, rest, type Here } from "./deliver";
 import type { ReadLock } from "./lock";
-import { ask, at, failure, JOINED, joined, post, type Failure, type Joined, type Relay, type Reply } from "./relay-net";
+import { ask, at, failure, JOINED, joined, kick, post, unsent, type Failure, type Joined, type Relay, type Reply } from "./relay-net";
 
+import { PREFIX } from "./names";
+import { NOT_SHARED } from "./share";
 import { baseOf, find, JOIN_HOW, machineName, PIN, PROBE_MS, tailnetPin } from "./relay-where";
 
-export { at, joined, post, type Failure, type Joined, type Relay } from "./relay-net";
+export { at, joined, kick, post, type Failure, type Joined, type Relay } from "./relay-net";
 export { findRelays, privateIp, type Found } from "./relay-where";
 
 // Asleep until this machine has joined a relay: then every terminal of it takes messages for its project from there.
-export const PREFIX = "relay:";
+export { PREFIX } from "./names";
 // Not joined, or not woken yet: how often a terminal looks again.
 const POLL_MS = 4000;
 // Never more than one ask a second, whatever the relay does; a message not shown yet comes again after RETRY_MS.
@@ -19,12 +21,12 @@ const RETRY_MS = 4000;
 const FAIL_MS = 3000;
 // Doubled at each failure in a row: after a restart, thousands of terminals do not all come back within seconds.
 const FAIL_MAX_MS = 60_000;
-const STATE_FILE = "/.shipgang-contacts/relay.json";
-const JOIN_FILE = "/.shipgang-contacts/join";
+const STATE_FILE = "/.shipgang-machines/relay.json";
+const JOIN_FILE = "/.shipgang-machines/join";
 // Set by Leave, so the join file does not bring this machine back; a join clears it.
 const LEFT = "relay-left";
-export const REFUSED = "The relay refused the key in ~/.shipgang-contacts/join. Copy its current file here, then /contacts join.";
-export const NO_CURL = "This machine has no curl, which contacts uses to reach the relay. Install curl, then open the terminal again.";
+export const REFUSED = "The relay refused the key in ~/.shipgang-machines/join. Copy its current file here, then /shipgang join.";
+export const NO_CURL = "This machine has no curl, which ShipGang uses to reach the relay. Install curl, then open the terminal again.";
 export const UNPINNED = "This machine's curl does not check the relay's key (it ignores --pinnedpubkey), so nothing is sent with it. Install a curl that supports --pinnedpubkey, then open the terminal again.";
 /** Why nothing went out, for a failure other than "down". */
 export const denied = (why: Failure, base: string) => why === "curl" ? NO_CURL : why === "unpinned" ? UNPINNED : OTHER(at(base));
@@ -44,30 +46,31 @@ function here4($: EngineInterface, here: Here, relay: Relay) {
 
 /** Resolves when `kick` is called: a new session id or title, or the terminal closing. */
 const woken = (relay: Relay) => new Promise<undefined>(resolve => { relay.wake = () => resolve(undefined); });
-/** Ends the wait at once: the relay addresses messages by the session id and title the ask carries. */
-export function kick(relay: Relay) {
-  relay.wake?.();
-  void relay.ask?.return(undefined).catch(() => undefined);
-}
 
 /** How long to wait before the next ask. */
 async function poll($: EngineInterface, here: Here, lock: ReadLock, relay: Relay): Promise<number> {
-  if (!here.since) return POLL_MS;
+  if (!here.since || !here.shared) return POLL_MS;
   const j = await joined($);
+  // Another terminal left the relay: without a connector here, this one sleeps again.
+  if (!j) await rest($, here);
   if (!j || !here.id) return POLL_MS;
-  const r = await Promise.race([ask($, j, here4($, here, relay), relay), woken(relay)]).catch(async (error: unknown) => {
+  const r = await Promise.race([ask($, j, here4($, here, relay), relay, () => here.shared), woken(relay)]).catch(async (error: unknown) => {
     // A relay with a new key: its new join file, copied here, moves the open terminals too.
-    if (failure(error) === "other" && j.file && !lock.locked) await joinByFile($, lock);
+    if (failure(error) === "other" && j.file && !lock.locked) await joinByFile($, here, lock);
+    // Moved, here or by another terminal: the pause is for the relay that did not answer, not for the one it asks next.
+    const now = await joined($);
+    if (now && (now.base !== j.base || now.pin !== j.pin)) return undefined;
     throw error;
   });
   // Left unanswered: the relay ends that ask when this terminal asks again.
   if (!r) return 0;
   // A key the relay does not know yet, or no longer after it lost its data: the join file joins it, at every ask until
   // the relay is up.
-  if (r.status === 401 && j.file && !relay.refused && !lock.locked) return await fileJoin($, lock, relay, j), FAIL_MS;
+  if (r.status === 401 && j.file && !relay.refused && !lock.locked) return await fileJoin($, here, lock, relay, j), FAIL_MS;
   if (r.status === 401) {
     relay.removed = true;
-    return POLL_MS;
+    // Only a join brings this key back, and a join wakes this terminal. With a file, the next ask may read it.
+    return j.file && !relay.refused ? POLL_MS : FAIL_MAX_MS;
   }
   relay.removed = false;
   let shown = true;
@@ -86,9 +89,10 @@ async function poll($: EngineInterface, here: Here, lock: ReadLock, relay: Relay
 
 /** One ask at a time, asked again as soon as it is answered. After a failure, a few seconds with some jitter, so a
  * relay that restarts is not asked by every terminal at once. */
-async function listen($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, run: { on: boolean }) {
+async function listen($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, run: { on: boolean }, each?: () => Promise<void>) {
   let fails = 0;
   while (run.on) {
+    await each?.().catch(() => undefined);
     const asked = await $.clock.now();
     const pause = await poll($, here, lock, relay).then(p => (fails = 0, p), () => {
       const most = Math.min(FAIL_MAX_MS, FAIL_MS * 2 ** fails++);
@@ -111,11 +115,13 @@ async function relayList($: EngineInterface, relay: Relay): Promise<ContactPerso
 
 async function relaySend($: EngineInterface, here: Here, relay: Relay, m: ContactOut): Promise<ContactSent> {
   const j = await joined($);
-  if (!j) return { status: "signin", say: "This machine has not joined a contacts relay: " + JOIN_HOW };
+  if (!j) return { status: "signin", say: "This machine has not joined a relay: " + JOIN_HOW };
   let r: Reply;
   try { r = await post($, j, j.key, "/send", { ...m, ...here4($, here, relay) }); } catch (error) {
     const why = failure(error);
-    return why === "down" ? { status: "unknown", say: "The relay did not confirm it." } : { status: "denied", say: denied(why, j.base) };
+    if (why !== "down") return { status: "denied", say: denied(why, j.base) };
+    return unsent(error) ? { status: "offline", say: "No relay answers at " + at(j.base) + ". Nothing was sent." }
+      : { status: "unknown", say: "The relay did not confirm it." };
   }
   if (r.status >= 500) return { status: "unknown", say: "The relay did not confirm it." };
   if (r.status === 200) return { status: "sent" };
@@ -131,7 +137,7 @@ async function relayStatus($: EngineInterface, id: string): Promise<ContactState
 }
 
 
-async function homeOf($: EngineInterface) {
+export async function homeOf($: EngineInterface) {
   return (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE"));
 }
 
@@ -139,7 +145,7 @@ async function joinText($: EngineInterface) {
   const home = await homeOf($);
   return home ? await $.fs.read(home + JOIN_FILE).catch(() => "") : "";
 }
-/** `<address>:<port> <cluster key> <pin>`, the same on every machine. Never read in a turn that shows a contacts message. */
+/** `<address>:<port> <cluster key> <pin>`, the same on every machine. Never read in a turn that shows a contact's message. */
 async function joinFile($: EngineInterface) {
   const text = await joinText($);
   if (!text.trim()) return undefined;
@@ -151,11 +157,11 @@ async function joinFile($: EngineInterface) {
 async function fileTrouble($: EngineInterface) {
   const file = await joinFile($);
   if (file === undefined || file && await baseOf($, file.address)) return "";
-  return "~/.shipgang-contacts/join is not \"<address>:<port> <key> <pin>\" with a private or Tailscale address, so this machine does not join with it.";
+  return "~/.shipgang-machines/join is not \"<address>:<port> <key> <pin>\" with a private or Tailscale address, so this machine does not join with it.";
 }
 
 /** With a join file and no join by hand: this machine's own key, stored first. One of the terminals that open at once wins. */
-async function joinByFile($: EngineInterface, lock: ReadLock) {
+async function joinByFile($: EngineInterface, here: Here, lock: ReadLock) {
   if (lock.locked || await $.store.get(LEFT)) return;
   const file = await joinFile($);
   if (!file) return;
@@ -168,16 +174,17 @@ async function joinByFile($: EngineInterface, lock: ReadLock) {
   // A new file moves this machine to its address and its relay's key; the relay there joins it if it does not know it.
   // Its own key stays only with the same relay: one with another key is another relay, and the old one has seen this key.
   const key = j?.pin === file.pin ? j.key : Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
-  await $.store.set(JOINED, { base, key, machine: j?.machine ?? "", pin: file.pin, file: true }, { ifVersion: held.version });
+  const set = await $.store.set(JOINED, { base, key, machine: j?.machine ?? "", pin: file.pin, file: true }, { ifVersion: held.version });
+  if (set.isSet && !j) await remark($, here);
 }
 
 /** Sent again after a lost answer, it is still one machine: the relay knows the key. */
-async function fileJoin($: EngineInterface, lock: ReadLock, relay: Relay, j: Joined) {
+async function fileJoin($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, j: Joined) {
   const file = await joinFile($);
   if (!file) return void (relay.removed = true);
   // The key in a file goes only to the relay that file names. The record may still be an older relay's, which need
   // only answer 401 to be sent it: move first, and send that one nothing.
-  if (file.pin !== j.pin || await baseOf($, file.address) !== j.base) return joinByFile($, lock);
+  if (file.pin !== j.pin || await baseOf($, file.address) !== j.base) return joinByFile($, here, lock);
   // Another terminal may have left or moved meanwhile: its record wins.
   const held = await $.store.get(JOINED, { isVersioned: true });
   const now = held.value as Joined | undefined;
@@ -232,12 +239,15 @@ export async function machinesOf($: EngineInterface, j: Joined): Promise<Machine
 export async function joinRelay($: EngineInterface, here: Here, relay: Relay, address: string, code: string, given?: string, name?: string): Promise<Done> {
   const no = (say: string) => ({ ok: false, say });
   const base = await baseOf($, address);
-  if (!base) return no("Not an address on this LAN or tailnet: " + address + ". Contacts only goes to private addresses (10.x, 172.16-31.x, 192.168.x, 100.64-127.x, fd..) or a Tailscale machine's name.");
+  if (!base) return no("Not an address on this LAN or tailnet: " + address + ". A relay is only reached at a private address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x, fd..) or a Tailscale machine's name.");
   if (given !== undefined && !PIN.test(given)) return no("That is not the relay's pin. Copy the whole line the relay shows: " + JOIN_HOW + ".");
   const pin = given ?? await tailnetPin($, base);
   if (!pin) return no("Copy the whole line the relay shows: " + JOIN_HOW + ". Without the pin at its end this machine cannot tell the relay from another machine at that address.");
   let r: Reply;
-  try { r = await post($, { base, pin }, "", "/join", { code, machine: name || await machineName($) }); } catch (error) {
+  // Its own key goes along to the relay it has it from, and to no other: that relay then knows the machine and leaves
+  // it its name.
+  const was = await joined($).catch(() => undefined);
+  try { r = await post($, { base, pin }, was?.pin === pin ? was.key : "", "/join", { code, machine: name || await machineName($) }); } catch (error) {
     const why = failure(error);
     return no(why !== "down" ? denied(why, base) : "No relay answers at " + at(base) + ". Is it running, and is this machine on that network?");
   }
@@ -246,8 +256,10 @@ export async function joinRelay($: EngineInterface, here: Here, relay: Relay, ad
   if (r.status !== 200 || !got?.key || !got.machine) return no("Not joined: " + (said(r) ?? "the relay refused it (" + r.status + ")."));
   await $.store.set(JOINED, { base, key: got.key, machine: got.machine, pin });
   await $.store.delete(LEFT);
+  await remark($, here);
   await activate($, here);
   relay.removed = false;
+  kick(relay);
   return { ok: true, say: "Joined the relay at " + at(base) + " as \"" + got.machine + "\". Its key is saved on this machine.\n" + (got.say ? got.say + "\n" : "")
     + "Every Claude Code terminal here can now message the terminals of the other joined machines, and they can message these. "
     + "A message to a terminal is only read: the turn that shows it can search and read that project, and answer once." };
@@ -267,33 +279,38 @@ export async function renameMachine($: EngineInterface, name: string): Promise<D
   return { ok: true, say: "This machine is now \"" + machine + "\" on the relay. Messages to its old name still arrive." };
 }
 
-export async function leaveRelay($: EngineInterface) {
+export const UNCONFIRMED = "The relay did not confirm it and may still list this machine.";
+
+export async function leaveRelay($: EngineInterface, here: Here) {
   const j = await joined($);
   if (!j) return "This machine has not joined a relay.";
   // Gone here first: a terminal that polls in between gets no record to join back with.
   await $.store.set(LEFT, true);
   await $.store.delete(JOINED);
+  await rest($, here);
   const r = await post($, j, j.key, "/forget", {}).catch(() => undefined);
   // 401: the relay does not know this machine any more, which is what leaving asks for.
-  return "Left the relay at " + at(j.base) + ". Its key is deleted here."
-    + (r?.status === 200 || r?.status === 401 ? "" : " The relay did not confirm it and may still list this machine.");
+  return "Left the relay at " + at(j.base) + ". Its key is deleted here." + (r?.status === 200 || r?.status === 401 ? "" : " " + UNCONFIRMED);
 }
 
 /** After a Leave, or after the relay turned this machine down: back with the join file, with a key of its own again. */
-async function joinAgain($: EngineInterface, lock: ReadLock, relay: Relay) {
+async function joinAgain($: EngineInterface, here: Here, lock: ReadLock, relay: Relay) {
   await $.store.delete(LEFT);
   if ((await joined($))?.file && relay.refused) await $.store.delete(JOINED);
   relay.refused = false;
-  await joinByFile($, lock);
+  await joinByFile($, here, lock);
   const j = await joined($);
-  return j?.file ? "Joining the relay at " + at(j.base) + " with ~/.shipgang-contacts/join. /contacts shows it once the relay answers." : undefined;
+  if (j) await activate($, here);
+  kick(relay);
+  return j?.file ? "Joining the relay at " + at(j.base) + " with ~/.shipgang-machines/join. /shipgang machines shows it once the relay answers." : undefined;
 }
 
+/** The words after /shipgang that are about machines: join, leave, and none for what the relay reaches now. */
 export async function command($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, args: string) {
   const [verb = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
   if (verb === "join" && !rest.length) {
     const trouble = lock.locked ? "" : await fileTrouble($);
-    const again = !trouble && !lock.locked && await joinFile($) ? await joinAgain($, lock, relay) : undefined;
+    const again = !trouble && !lock.locked && await joinFile($) ? await joinAgain($, here, lock, relay) : undefined;
     return again ?? (trouble ? trouble + "\n" : "") + await find($);
   }
   if (verb === "join" && rest.length >= 2 && rest.length <= 4) {
@@ -303,53 +320,47 @@ export async function command($: EngineInterface, here: Here, lock: ReadLock, re
     if (pin === undefined && rest.length === 4) return "Usage: " + JOIN_HOW + " [name]";
     return (await joinRelay($, here, relay, rest[0]!, rest[1]!, pin, name)).say;
   }
-  if (verb === "rename" && rest.length) {
-    const done = await renameMachine($, rest.join(" "));
-    return done.ok ? done.say : "Not renamed: " + done.say;
-  }
-  if (verb === "leave") return leaveRelay($);
+  if (verb === "leave" && !rest.length) return leaveRelay($, here);
   if (verb === "") {
     const j = await joined($);
-    if (!j) return "Not joined to a contacts relay. " + JOIN_HOW + ", or /contacts join to look on Tailscale.";
+    if (!j) return "Not joined to a relay. " + JOIN_HOW + ", or /shipgang join to look on Tailscale.";
     if (!j.machine && relay.refused) return REFUSED;
     if (!j.machine) return "Joining the relay at " + at(j.base) + " with the join file; it shows here once the relay answers.";
     if (relay.removed) return "The relay at " + at(j.base) + " no longer knows \"" + j.machine + "\". " + JOIN_HOW;
+    if (!here.shared) return "Joined as \"" + j.machine + "\" at " + at(j.base) + ". " + NOT_SHARED;
     const people = await relayList($, relay);
     if (typeof people === "string") return "Joined as \"" + j.machine + "\", but " + people;
     return "Joined as \"" + j.machine + "\" at " + at(j.base) + ".\n"
       + (people.length ? people.map(p => "  " + p.name.padEnd(40) + "  " + p.id + (p.note ? "  (" + p.note + ")" : "")).join("\n") : "  No other terminal is open.");
   }
-  return "Usage: /contacts · /contacts join [<address> <code> <pin> [name]] · /contacts rename <name> · /contacts leave";
+  return "Usage: /shipgang machines · /shipgang join [<address> <code> <pin> [name]] · /shipgang leave";
 }
 
 export function relayHooks(on: On, here: Here, lock: ReadLock, relay: Relay) {
   on("contacts.list", async ($, e, next) => {
     const under = await next(e);
     if (under.deny !== undefined) return under;
-    const mine = await relayList($, relay);
+    const mine = here.shared ? await relayList($, relay) : [];
     relay.unlisted = typeof mine === "string" ? mine : undefined;
     return { value: typeof mine === "string" ? under.value : [...under.value, ...mine] };
   });
-  on("contacts.send", async ($, e, next) => e.to.startsWith(PREFIX) ? { value: await relaySend($, here, relay, e) } : next(e))
+  on("contacts.send", async ($, e, next) => e.to.startsWith(PREFIX) ? { value: here.shared ? await relaySend($, here, relay, e) : { status: "denied", say: NOT_SHARED } } : next(e))
     .catch(() => ({ value: { status: "unknown", say: "The relay did not confirm it." } }));
   on("contacts.status", async ($, e, next) => {
-    const mine = await relayStatus($, e.id).catch(() => undefined);
+    const mine = here.shared ? await relayStatus($, e.id).catch(() => undefined) : undefined;
     return mine && mine.state !== "unknown" ? { value: mine } : next(e);
   });
-  on("command.run", { command: "contacts" }, async ($, e) => ({ text: await command($, here, lock, relay, e.args) }))
-    .catch(() => ({ text: "/contacts failed. Try again." }));
 }
 
-/** Each terminal asks the relay for its project's messages; asleep until this machine has joined. */
-export async function startRelay($: EngineInterface, here: Here, lock: ReadLock, relay: Relay) {
-  await $.command.register({ name: "contacts", description: "Join this machine to a contacts relay, or see the terminals it reaches",
-    argumentHint: "[join [<address> <code> <pin> [name]] | rename <name> | leave]" }).catch(() => undefined);
-  await joinByFile($, lock).catch(() => undefined);
+/** Each terminal asks the relay for its project's messages; asleep until this machine has joined. `each` runs before
+ * every ask. */
+export async function startRelay($: EngineInterface, here: Here, lock: ReadLock, relay: Relay, each?: () => Promise<void>) {
+  await joinByFile($, here, lock).catch(() => undefined);
   if (await joined($).catch(() => undefined)) await activate($, here).catch(() => undefined);
   relay.stop?.();
   const run = { on: true };
   relay.stop = () => { run.on = false; kick(relay); };
-  void listen($, here, lock, relay, run).catch(() => undefined);
+  void listen($, here, lock, relay, run, each).catch(() => undefined);
 }
 
 /** A /clear or a resume keeps this terminal open. */
@@ -357,6 +368,8 @@ export async function endRelay($: EngineInterface, relay: Relay, reason: string)
   if (reason === "clear" || reason === "resume") return;
   relay.stop?.();
   relay.stop = undefined;
+  // Another open session of this machine starts it again.
+  relay.child?.stop();
   const j = await joined($).catch(() => undefined);
   // Also ends the ask the relay holds, so no curl outlives the terminal.
   if (j) await post($, j, j.key, "/leave", { terminal: relay.terminal }, 2000).catch(() => undefined);

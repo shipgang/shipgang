@@ -6,7 +6,7 @@ import { PANE } from "./model";
 export async function focusField($: EngineInterface, key: string) {
   try {
     if (!(await place($, true)).isPlaced) return;
-    if ((await $.ui.focus({ requestId: PANE, key })).deny === undefined) return;
+    if ((await $.ui.focus({ requestId: PANE, key })).deny === undefined) return moveRing(key);
   } catch { /* A missing focus API also requires a click. */ }
   if (key.startsWith("role-brief:")) $.ui.toast("Click the task text to type");
 }
@@ -19,6 +19,7 @@ const enters = new Map<string, () => unknown>();
 // Return in a field would clear the draft its handler keeps, and an autoFocus field takes the ring unseen,
 // so Return presses only a drawn Button the ring is known to be on.
 export function ringOnButton() { return ring !== undefined && buttons.has(ring); }
+export function focusedButton() { return ringOnButton() ? ring : undefined; }
 export function moveRing(element: string | undefined) { ring = element; }
 export function drawn<T>(tree: T): T {
   buttons = buttonKeys(tree);

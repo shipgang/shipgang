@@ -19,10 +19,10 @@ const layers = {
   entry: ["mcp", "domain", "messaging", "config", "types"],
   hooks: ["hooks", "types", "shared", "contacts"],
   tests: ["tests", "hooks", "types"],
-  // Installed alone from its folder, so it may reach nothing outside it.
-  contacts: ["contacts"],
-  // The example connector the contacts tests load: a plugin of its own beside shipgang-contacts.
-  connector: ["connector", "contacts"],
+  // Messages between machines, in the same plugin: the hooks call it, and it never reaches back into them.
+  contacts: ["contacts", "types", "shared"],
+  // The example connector the contacts tests load: a plugin of its own, which depends on this one.
+  connector: ["connector", "contacts", "types"],
 };
 
 function layer(file) {
@@ -65,7 +65,7 @@ function check(file) {
     if (isBuiltin(name)) return;
     // These virtual modules are supplied by the terminal host, not npm.
     if ((from === "hooks" || from === "tests" || from === "contacts" || from === "connector") && name === "claude-code") return;
-    if ((from === "tests" || file.startsWith("contacts/tests/")) && name === "claude-code/testing") return;
+    if (from === "tests" && name === "claude-code/testing") return;
     if (name.startsWith("@agentclientprotocol/") && ["messaging", "team", "config", "hooks", "tests"].includes(from)) {
       report("no-acp");
     }

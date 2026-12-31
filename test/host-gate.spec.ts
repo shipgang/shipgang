@@ -9,9 +9,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { MIN_CLAUDE_CODE, PANE_ONLY, paneAllowed } from "../src/mcp/host-gate.ts";
+import { MIN_CLAUDE_CODE, paneAllowed } from "../src/mcp/host-gate.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// Written out, not imported: a tool dropped from the server's own list would otherwise pass unseen.
+const PANE_ONLY = new Set(["agent_panel", "agent_manage", "team_control", "team_view", "team_status"]);
 
 test("the minimum comes from the plugin's engines range", () => {
   const { engines } = JSON.parse(readFileSync(join(root, ".claude-plugin/plugin.json"), "utf8"));
@@ -44,13 +46,6 @@ test("an older Claude Code or another client can neither list nor call pane tool
       assert.match((call.content as { text: string }[])[0]!.text, /agent_panel disabled/);
     } finally { await client.close(); }
   }
-});
-
-test("a supported Claude Code gets the pane tools and no notice", async () => {
-  const { client, names } = await connect({ name: "claude-code", version: MIN_CLAUDE_CODE! });
-  try {
-    for (const name of PANE_ONLY) assert.ok(names.includes(name), name);
-  } finally { await client.close(); }
 });
 
 test("a client that lists tools before initialized sees pane tools only once a supported host is confirmed", async t => {

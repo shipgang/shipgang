@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// One relay carries contacts messages between the machines of one owner on a LAN or a tailnet.
-// Only this machine needs Node; the others join it from Claude Code with /contacts join.
+// One relay carries messages between the machines of one owner on a LAN or a tailnet.
+// Only this machine needs Node; the others join it from Claude Code with /shipgang join.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual, X509Certificate } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -37,12 +37,15 @@ const usage = `Usage:
   node relay.mjs key [new | off] [--state FILE]  the join file every machine gets a copy of; new replaces its key, off deletes it`;
 
 function parse(argv) {
-  const o = { command: "start", rest: [], port: PORT, listen: [], state: join(homedir(), ".shipgang-contacts", "relay.json") };
+  const o = { command: "start", rest: [], port: PORT, listen: [], hosted: false, state: join(homedir(), ".shipgang-machines", "relay.json") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--port") o.port = Number(argv[++i]);
     else if (a === "--listen") o.listen.push(argv[++i]);
     else if (a === "--state") o.state = argv[++i];
+    // As ShipGang starts it from a Claude Code session of the machine that chose to host; not for a shell.
+    else if (a === "--hosted") o.hosted = true;
+    else if (a === "--terminal") o.terminal = argv[++i];
     else if (a === "-h" || a === "--help") o.command = "help";
     else if (i === 0 && ["start", "code", "list", "remove", "key"].includes(a)) o.command = a;
     else o.rest.push(a);
@@ -162,7 +165,11 @@ function serve(o) {
   let notes = load(notesFile, []);
   // The time the relay was down is no terminal's absence.
   for (const m of state.messages) delete m.absent;
-  const tls = certificate(dirname(o.state));
+  let tls;
+  // "on" while this machine hosts.
+  const hosting = () => {
+    try { return readFileSync(join(dirname(o.state), "host"), "utf8").trim() === "on"; } catch { return false; }
+  };
   // `<address>:<port> <cluster key> <pin>`, the file every machine gets a copy of. Read at each join, so key new or off counts at once.
   const joinFile = join(dirname(o.state), "join");
   const clusterKey = () => {
@@ -266,7 +273,7 @@ function serve(o) {
       const q = state.messages.find(m => m.id === d.replyTo);
       if (!q || q.kind !== "question" || q.to.machine !== me) return [403, { say: "No question with that id came to this machine." }];
       if (q.answered) return [409, { say: "That question already has its answer." }];
-      if (q.from.gone || !state.machines[q.from.machine]) return [404, { say: "The machine that asked was removed. Nothing was sent." }];
+      if (q.from.gone || !state.machines[q.from.machine]) return [404, { say: "The machine that asked is no longer on the relay. Nothing was sent." }];
       q.answered = true;
       // To the project that asked: the terminal that owns the thread there takes it, also after a /clear.
       to = { machine: q.from.machine, project: q.from.project };
@@ -286,7 +293,7 @@ function serve(o) {
         const inside = open(now).filter(p => p.machine === machine && p.project === key);
         if (!inside.some(p => p.terminal === terminal)) {
           const others = inside.map(p => "relay:" + machine + "/" + project + "/" + p.terminal);
-          return [404, { say: "Terminal " + machine + " · " + project + " · " + terminal + " is closed. "
+          return [404, { say: "Terminal " + machine + " · " + project + " · " + terminal + " is closed or not shared. "
             + (others.length ? "Open terminals of " + project + ": " + others.join(", ") + "." : "No terminal of " + project + " is open.")
             + " Nothing was sent." }];
         }
@@ -535,22 +542,19 @@ function serve(o) {
       .map(f => shownOf(f.group, f.has))];
   }
 
-  function joinWith(d, now) {
+  function joinWith(d, now, bearer) {
     if (d.cluster !== undefined) return clusterJoin(d, now);
-    if (!code || now > code.until) return [403, { say: "No join code is open. On the relay machine run: node relay.mjs code" }];
+    if (!code || now > code.until) return [403, { say: "No join code is open. " + (o.hosted ? "On the machine that hosts, open /shipgang machines and choose Add a machine." : "On the relay machine run: node relay.mjs code") }];
     if (typeof d.code !== "string" || !same(d.code.toUpperCase().replace(/[^A-Z0-9]/g, ""), code.letters)) return [403, { say: "Wrong code." }];
     code = undefined;
-    const machine = machineName(d.machine);
+    // A machine that joins again sends the key it has from here and keeps its name. A name another machine has is that
+    // machine's: the one that joins gets a free one, as with the join file.
+    const machine = (bearer && machineOf(bearer)) || freeName(d.machine);
     const key = randomBytes(32).toString("base64url");
-    const again = !!state.machines[machine];
-    delete state.moved[machine];
-    // Names that led to the machine this name was are not the joining one's, nor is what waited for it or what it asked.
-    gone(machine, "Another machine joined under its name.");
     state.machines[machine] = { hash: sha(key), joined: now };
     changed();
-    say(machine + (again ? " joined again; its old key no longer works." : " joined."));
-    return [200, { machine, key, ...(again ? { say: "A machine called " + machine + " had joined before, and its key no longer works. "
-      + "If that was another machine, join again with a name of its own: /contacts join <address> <code> <name>." } : {}) }];
+    say(machine + " joined.");
+    return [200, { machine, key }];
   }
 
   const routes = {
@@ -596,12 +600,18 @@ function serve(o) {
       const line = hostPort(reach, port) + " " + ((d.op !== "new" && clusterKey()) || randomBytes(32).toString("base64url")) + " " + tls.pin;
       save(joinFile, line + "\n");
       if (d.op === "new") say("A new cluster key is in the join file; the old one no longer joins.");
-      const where = joinFile === join(homedir(), ".shipgang-contacts", "join") ? " on every other machine; this one reads it where it is. " : " on every machine, this one too. ";
+      const where = joinFile === join(homedir(), ".shipgang-machines", "join") ? " on every other machine; this one reads it where it is. " : " on every machine, this one too. ";
       // Not the key itself: the answer lands in scrollback or a transcript.
-      return [200, { say: "The join file for " + hostPort(reach, port) + " is " + joinFile + ".\nCopy it to ~/.shipgang-contacts/join" + where
+      return [200, { say: "The join file for " + hostPort(reach, port) + " is " + joinFile + ".\nCopy it to ~/.shipgang-machines/join" + where
         + "Claude Code there joins by itself the next time it starts." }];
     },
     "/admin/code": () => { const text = newCode(); say(text); return [200, { say: text, join: joinLine() }]; },
+    // For the Machines page of the machine that hosts: the same line while its code is open, else one with a new code.
+    "/admin/line": now => {
+      if (!code || now > code.until) newCode();
+      // A relay started by hand or as a service does not end with Stop hosting, so the page must not offer it.
+      return [200, { join: joinLine(), hosted: o.hosted }];
+    },
     "/admin/list": now => [200, machines(now).map(m => ({ ...m, joined: state.machines[m.machine].joined }))],
     "/admin/remove": (now, d) => {
       if (!state.machines[d.machine]) return [404, { say: "No machine called " + d.machine + " has joined." }];
@@ -637,7 +647,7 @@ function serve(o) {
       // A field of the wrong type, even before joining, must not end the process.
       try {
         if (req.url === "/hello") out = [200, { relay: "shipgang-contacts", version: 2, pin: tls.pin }];
-        else if (req.url === "/join") out = joinWith(d, now);
+        else if (req.url === "/join") out = joinWith(d, now, bearer);
         else if (adminRoutes[req.url]) out = same(bearer, state.admin) ? adminRoutes[req.url](now, d) : [403, { say: "Only the relay machine's own commands." }];
         else if (routes[req.url]) {
           const me = bearer && machineOf(bearer);
@@ -655,31 +665,65 @@ function serve(o) {
   const servers = [];
   let port = o.port;
   const reach = hosts.find(h => kindOf(h) === "tailscale") ?? hosts.find(h => kindOf(h) === "LAN") ?? hosts[0];
-  const joinLine = () => "/contacts join " + hostPort(reach, port) + " " + shown(code.letters) + " " + tls.pin;
+  const joinLine = () => "/shipgang join " + hostPort(reach, port) + " " + shown(code.letters) + " " + tls.pin;
+  if (o.hosted && !o.listen.length && kindOf(reach) === "this machine") {
+    console.error("This machine has neither a Tailscale nor a LAN address now, so no other machine could reach a relay here.");
+    process.exit(3);
+  }
   const listenAll = async () => {
     for (const host of hosts) {
-      const server = createServer({ key: tls.key, cert: tls.cert }, handle);
+      const server = createServer(tls ?? {}, handle);
       await new Promise((resolve, reject) => server.once("error", reject).listen(port, host, resolve));
       port = server.address().port;
+      // Made by the one process that holds the port: two that start at once would write the key and the certificate
+      // over each other.
+      if (!tls) {
+        tls = certificate(dirname(o.state));
+        server.setSecureContext(tls);
+      }
       servers.push(server);
     }
   };
   listenAll().then(() => {
+    if (o.hosted && !hosting()) process.exit(0);
     state.port = port;
+    // For the sessions of this machine: they compare it with what answers on the port before they use it.
+    state.pin = tls.pin;
     save(o.state, state);
     const width = Math.max(...hosts.map(h => hostPort(h, port).length));
     const lines = hosts.map(h => "  " + hostPort(h, port).padEnd(width + 3) + kindOf(h));
     const text = newCode();
-    console.log("Contacts relay is listening on:\n" + lines.join("\n") + "\n" + text
+    console.log("ShipGang relay is listening on:\n" + lines.join("\n") + "\n" + text
       + "\nOn another machine, in Claude Code: " + joinLine()
       + "\nThe relay keeps running until you stop it (Ctrl+C).");
   }, error => {
     console.error("The relay could not listen: " + error.message);
-    process.exit(1);
+    // 2: another relay holds the port, which a session that hosts takes as the answer to its start.
+    process.exit(error.code === "EADDRINUSE" ? 2 : 1);
   });
-  setInterval(() => sweep(Date.now()), 1000).unref();
+  // A relay a session started ends once Stop hosting has changed the choice, once that session is gone, killed or
+  // not, and once the address in its join line is gone or this machine has one it does not listen on: the next session
+  // that asks starts it, on the right ones. Any other that goes, as with a virtual machine's, ends nothing: a restart
+  // would void the line someone just copied.
+  const parent = process.ppid;
+  const moved = () => { const now = addresses([]); return !now.includes(reach) || now.some(a => !hosts.includes(a)); };
+  const astray = () => !hosting() || process.ppid !== parent || (!o.listen.length && moved());
+  // Claude Code ends a session's processes before its session.end hooks run, so the /leave of the terminal that runs this
+  // relay would find nobody: the relay ends that terminal's messages itself. Saved at once, before the exit.
+  const closed = () => {
+    for (const p of [...presence.values()]) if (p.terminal === o.terminal) routes["/leave"](p.machine, p, Date.now());
+    process.exit(0);
+  };
+  if (o.hosted) for (const s of ["SIGTERM", "SIGHUP"]) process.on(s, closed);
+  setInterval(() => {
+    if (o.hosted && process.ppid !== parent) closed();
+    if (o.hosted && astray()) process.exit(0);
+    sweep(Date.now());
+  }, 1000).unref();
 }
 
+// A session that started the relay may be killed while the relay runs on: nothing reads its output then.
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 const o = parse(process.argv.slice(2));
 if (o.command === "help") console.log(usage);
 else if (o.command === "start") {

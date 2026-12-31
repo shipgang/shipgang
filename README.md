@@ -11,7 +11,7 @@ ShipGang is free. Agents use your configured accounts and [can incur charges](ht
 
 ## Install
 
-You’ll need Claude Code 2.1.347 or newer in a terminal, Node.js 22.18 or newer (22.19 for Pi) and [one configured agent](https://shipgang.dev/docs/agents/).
+You’ll need Claude Code 2.1.354 or newer in a terminal, Node.js 22.18 or newer (22.19 for Pi) and [one configured agent](https://shipgang.dev/docs/agents/).
 
 In Claude Code, run:
 
@@ -22,17 +22,16 @@ In Claude Code, run:
 
 Restart Claude Code. In `/mcp`, check that `plugin:shipgang:shipgang` is connected. [Installation help](https://shipgang.dev/docs/install/)
 
-To let Claude sessions on your own machines message each other, also run `/plugin install shipgang-contacts@shipgang`. It’s a separate plugin. [Your machines](https://shipgang.dev/docs/machines/)
+ShipGang also lets Claude sessions on your own machines message each other: choose **Host here** in the **Machines** tab on one, and paste the line it gives on the others. [Your machines](https://shipgang.dev/docs/machines/)
 
 ## Try a read-only task
 
 Use a project with a `README.md` and a Codex login or gateway. You’ll need `npx`, which may download the Codex adapter.
 
 1. Enter `/shipgang`. Choose **Sessions → New agent → codex**.
-2. In **Advanced**, check **Project** and set **Permission** to `read-only`.
-3. Click **Done** if needed. In **Task**, enter: “Read README.md. Quote the line that says how to run tests, or tell me if it’s missing. Don’t run commands or edit files.”
-4. Keep **Send as written** selected and click **Review before sending**. **Don’t send unless Access says `read-only`.** Click **Send to codex** (**Send task** in a compact pane).
-5. Compare the reply in **Chat** with the README. Choose **Details → Close session… → Close session** when you’re done.
+2. In **Task**, enter: “Read README.md. Quote the line that says how to run tests, or tell me if it’s missing. Don’t run commands or edit files.”
+3. Keep **Send as written** selected and click **Review before sending**. Check **Project** and set **Permission** to `read-only` (in a compact pane, choose **Access** first). **Don’t send unless `● read-only` is marked under Permission** (**Access · read-only** in a compact pane). Click **Send to codex** (**Send task** in a compact pane).
+4. Compare the reply in **Chat** with the README. Choose **Details → Close session… → Close session** when you’re done.
 
 [First task walkthrough and compact controls](https://shipgang.dev/docs/first-task/)
 
@@ -55,7 +54,7 @@ You can review requests an agent sends, not every action it takes. When Claude d
 
 ## Limits
 
-[ShipGang 0.6.4](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
+[ShipGang 0.6.5](CHANGELOG.md) is early. Most agent testing has been on macOS. Boards require macOS or Linux. Native Windows drive paths don’t work for managed launches. WSL is unverified.
 
 Agents in the same folder can overwrite each other’s work. Give each writer a separate worktree and check the actual diff. Session history isn’t a backup or a way to resume a closed session.
 

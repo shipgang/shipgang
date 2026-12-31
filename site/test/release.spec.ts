@@ -13,10 +13,7 @@ test("a public GitHub release installs from owner/repo", () => {
   const value: PublicRelease = { state: "public", repository: "https://github.com/owner/repo", licence: "MIT" };
   assert.equal(marketplaceSource(value), "owner/repo");
   assert.deepEqual(installCommands(value), ["/plugin marketplace add owner/repo", "/plugin install shipgang@shipgang"]);
-  assert.match(installMarkdown(value), /^```\n\/plugin marketplace add owner\/repo\n/);
-  assert.deepEqual(installCommands(value, "shipgang-contacts"), ["/plugin marketplace add owner/repo", "/plugin install shipgang-contacts@shipgang"]);
-  assert.match(installMarkdown(value, "shipgang-contacts"), /\n\/plugin install shipgang-contacts@shipgang\n```$/);
-});
+  assert.match(installMarkdown(value), /^```\n\/plugin marketplace add owner\/repo\n/);});
 
 test("other hosts keep the full repository address", () => {
   const value: PublicRelease = { state: "public", repository: "https://git.example.org/team/shipgang.git", licence: "Apache-2.0" };

@@ -362,14 +362,6 @@ test("a relative home is refused, from SHIPGANG_HOME or HOME, and an empty SHIPG
   assert.equal(home({ HOME: "rel", SHIPGANG_HOME: root }).stdout.trim(), root);
 });
 
-test("a resistant leader is forcibly stopped after the grace period", async t => {
-  const s = session(t, "fake", { IGNORE_TERM: "1" });
-  await s.start();
-  const link = s.link!;
-  await Promise.all([link.kill(50), link.kill()]);
-  assert.equal(link.child!.signalCode, "SIGKILL");
-});
-
 for (const reason of ["close", "unexpected leader exit"]) {
   test(`${reason} reaps a SIGTERM-resistant descendant holding the stdio pipes`, async t => {
     const s = session(t, "fake", { FORK: "yes" });

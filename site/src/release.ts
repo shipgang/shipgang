@@ -32,18 +32,14 @@ export const SOON_INSTALL =
 export const SOON_NOTICE = "ShipGang isn't publicly available yet. These steps are a preview.";
 export const installNotice = (value: Release = release): string => (isPublic(value) ? "" : SOON_NOTICE);
 
-/** What the marketplace lists: ShipGang, and the plugin that lets your machines message each other. */
-export const PLUGINS = ["shipgang", "shipgang-contacts"] as const;
-export type Plugin = (typeof PLUGINS)[number];
-
 /** The install block as Markdown, for the Markdown copies of docs pages. */
-export function installMarkdown(value: Release = release, plugin: Plugin = "shipgang"): string {
-  const commands = installCommands(value, plugin);
+export function installMarkdown(value: Release = release): string {
+  const commands = installCommands(value);
   return commands ? "```\n" + commands.join("\n") + "\n```" : SOON_INSTALL;
 }
 
 /** Commands from the plugin README; undefined while the source is not public. */
-export function installCommands(value: Release = release, plugin: Plugin = "shipgang"): string[] | undefined {
+export function installCommands(value: Release = release): string[] | undefined {
   if (!isPublic(value)) return undefined;
-  return [`/plugin marketplace add ${marketplaceSource(value)}`, `/plugin install ${plugin}@shipgang`];
+  return [`/plugin marketplace add ${marketplaceSource(value)}`, "/plugin install shipgang@shipgang"];
 }

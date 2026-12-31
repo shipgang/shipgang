@@ -9,9 +9,11 @@ export const GONE_MS = 20_000;
 export const WAIT_MS = 45_000;
 const KEEP_MS = 14 * 86_400_000;
 const DAY_MS = 86_400_000;
+// A conversation can be resumed long after it closed, and the file is empty.
+const UNSHARED_KEEP_MS = 365 * DAY_MS;
 
 /** One open terminal. `polled`: when its connector last offered it a message. */
-export type Alive = { project: string; started: number; beat: number; typed: number; polled: number; title?: string };
+export type Alive = { project: string; started: number; beat: number; typed: number; polled: number; title?: string; name?: string; unshared?: true };
 /** `asked`: the question this terminal began the thread with; `moved`: since then the conversation changed under it. */
 export type Thread = { session: string; at: number; asked?: string; moved?: boolean };
 export type Offer = { at: number };
@@ -34,12 +36,12 @@ export async function read<T>($: EngineInterface, key: string) {
 }
 
 /** Where the terminals of this machine find each other: a file each, since the store is one file every beat would rewrite. */
-export type Files = { alive: string; active: string; pruned: string };
+export type Files = { alive: string; active: string; pruned: string; unshared: string };
 export async function filesOf($: EngineInterface): Promise<Files> {
   const home = (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE")) ?? ".";
   const config = ((await $.env.get("CLAUDE_CONFIG_DIR")) || home + "/.claude").replace(/[\\/]+$/, "");
-  const dir = config + "/plugins/store/shipgang-contacts";
-  return { alive: dir + "/alive", active: dir + "/active", pruned: dir + "/pruned" };
+  const dir = config + "/plugins/store/shipgang-machines";
+  return { alive: dir + "/alive", active: dir + "/active", pruned: dir + "/pruned", unshared: dir + "/unshared" };
 }
 
 /** The open terminals: a file's age is its last beat. */
@@ -94,8 +96,15 @@ export async function prune($: EngineInterface, files: Files) {
   const last = await $.fs.stat(files.pruned).then(s => s.mtimeMs, () => 0);
   if (now - last < DAY_MS) return;
   await $.fs.write(files.pruned, String(now));
+  const open = new Set<string>();
   for (const f of await $.fs.list(files.alive).catch(() => [])) {
-    if (f.kind === "file" && now - f.mtimeMs > GONE_MS) await $.fs.remove(files.alive + "/" + f.name).catch(() => undefined);
+    if (f.kind !== "file") continue;
+    if (now - f.mtimeMs > GONE_MS) await $.fs.remove(files.alive + "/" + f.name).catch(() => undefined);
+    else open.add(f.name.replace(/\.json$/, ""));
+  }
+  // A closed session may be resumed, and is then not shared as it was; an open one keeps its file however old.
+  for (const f of await $.fs.list(files.unshared).catch(() => [])) {
+    if (!open.has(f.name) && now - f.mtimeMs > UNSHARED_KEEP_MS) await $.fs.remove(files.unshared + "/" + f.name).catch(() => undefined);
   }
   for (const k of await $.store.keys()) {
     if (!/^(?:thread|seen|got|answer|offer|showing)\//.test(k)) continue;

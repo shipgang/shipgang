@@ -4,6 +4,7 @@ import { leavePermission } from "./permission-state";
 import { CODE, NAME, UUID } from "../shared/channel";
 import { hiddenCharacters } from "../shared/characters";
 import { readWithDeadline } from "./deadline";
+import { listSettings } from "./auto-connect";
 import type { Navigation, Peer, PeerList, RunningPeer } from "../types";
 
 const MAX_ADDRESS = 300;
@@ -47,6 +48,7 @@ export function editAlias($: EngineInterface, token: string, name: string) {
 
 export const address = (p: Pick<Peer, "name" | "ref">) => p.name + " [" + p.ref + "]";
 
+const PARTIAL = "Partial list · only unique local refs shown";
 // Never parse display text or fall back to a name, prefix, subagent or remote session.
 async function discover($: EngineInterface): Promise<PeerList> {
   try {
@@ -76,7 +78,7 @@ async function discover($: EngineInterface): Promise<PeerList> {
     }
     const unique = items.filter(p => !ambiguous.has(p.ref.toLowerCase()));
     const clipped = local.some(s => s.total > s.rows.length);
-    return { items: unique, ...((clipped || omitted || ambiguous.size > 0) && { notice: "Partial list · only unique local refs shown" }) };
+    return { items: unique, ...((clipped || omitted || ambiguous.size > 0) && { notice: PARTIAL }) };
   } catch { return { items: [], notice: "Discovery failed. Refresh to retry." }; }
 }
 
@@ -104,25 +106,50 @@ export async function detected($: EngineInterface): Promise<Pick<PeerList, "runn
 }
 
 let scanNumber = 0;
-export async function loadRunning($: EngineInterface) {
+// A background scan that fails keeps the rows it had: only Refresh replaces them.
+export async function loadRunning($: EngineInterface, quiet = false) {
   revision++;
   const n = ++scanNumber;
   const next = await detected($);
-  if (n === scanNumber) await update($, peers, state => ({ ...state, ...next }));
+  if (n === scanNumber) await update($, peers, state => ({ ...state, ...(quiet && next.scanIssue ? { scanIssue: next.scanIssue } : next) }));
+}
+
+// Only Find terminal shows rule state; Sessions scans for its own rows.
+async function loadRules($: EngineInterface) {
+  if ((await location($)).page !== "peers") return;
+  const rows = await listSettings($);
+  await update($, peers, state => ({ ...state, rulesOff: rows?.filter(r => r.state === "off").map(r => r.cli) }));
 }
 
 let fetching = false;
-export async function loadPeers($: EngineInterface, terminal = true) {
-  if (fetching) return;
+let scope: boolean | undefined;
+async function loadItems($: EngineInterface, quiet: boolean) {
+  const { items, notice } = await discover($);
+  await update($, peers, state => ({ ...state, notice, ...(!(quiet && notice && notice !== PARTIAL) && { items }) }));
+}
+
+// Refresh runs even while a background scan does; loadRunning drops the older answer.
+export async function loadPeers($: EngineInterface, terminal = true, quiet = false) {
+  if (fetching && quiet) return;
   fetching = true;
+  scope = terminal;
   try {
-    await update($, peers, state => ({ ...state, loading: true }));
+    if (!quiet) await update($, peers, state => ({ ...state, loading: true }));
     await Promise.all([
-      discover($).then(({ items, notice }) => update($, peers, state => ({ ...state, items, notice }))),
-      terminal && loadRunning($),
+      loadItems($, quiet),
+      terminal && loadRunning($, quiet),
+      terminal && !quiet && loadRules($),
     ]);
-    await update($, peers, state => ({ ...state, loading: false }));
+    if (!quiet) await update($, peers, state => ({ ...state, loading: false }));
   } finally { fetching = false; }
+}
+
+// A scan runs CLI adapters for seconds: only the open list, never two at once, and none after a failure until Refresh.
+export async function rescan($: EngineInterface) {
+  const [nav, list] = await Promise.all([location($), members($)]);
+  if (scope === undefined || nav.page !== "peers" || nav.peer || nav.settings || nav.inspect || nav.live || nav.apps) return;
+  if (list.loading || list.scanIssue || (list.notice && list.notice !== PARTIAL)) return;
+  await loadPeers($, scope, true);
 }
 
 // Receipts rotate and titles change; neither resolves an in-flight send to the same ref.

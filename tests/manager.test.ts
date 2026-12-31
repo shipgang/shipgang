@@ -96,23 +96,6 @@ test("session detail keeps the supplied project and access warning after compact
   await ui.unmount();
 });
 
-test("mouse launch starts from the chosen vendor and never starts while editing", async ($, on) => {
-  const { ui, state, clock } = await setup($, on);
-  state.rows = [];
-  await clock.advance(2000);
-  for (const key of ["new", "vendor:beta"]) await ui.press({ key });
-  expect(await ui.find({ key: "new-cwd" })).toBeUndefined();
-  await ui.press({ key: "advanced" });
-  await ui.press({ key: "clear-project" });
-  expect(await ui.find({ key: "start:model" })).toBeUndefined();
-  await ui.press({ key: "current-project" });
-  await ui.press({ key: "choose-model" });
-  await ui.press({ key: "ack-access" });
-  expect((await ui.find({ key: "start:model" }))?.text).toContain("beta");
-  expect(state.actions).toHaveLength(0);
-  await ui.unmount();
-});
-
 test("a long model offer can be paged, filtered and selected by clicking", async ($, on) => {
   const { ui, state } = await setup($, on);
   const options = Array.from({ length: 62 }, (_, i) => ({ value: "v" + i, name: "Model " + i }));
@@ -144,16 +127,23 @@ test("New uses host cwd, discloses policy and starts idle only on an explicit pr
   await clock.advance(2000);
   expect((await ui.find({ key: "new" }))?.props.hotkey).toBeUndefined();
   await ui.press({ key: "new" });
+  expect(await ui.find({ key: "new-cwd" })).toBeUndefined();
   await ui.press({ key: "advanced" });
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe("/repo/host");
+  await ui.press({ key: "clear-project" });
+  expect(await ui.find({ key: "choose-model" })).toBeUndefined();
+  await ui.press({ key: "current-project" });
+  expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe("/repo/host");
+  await ui.press({ key: "choose-model" });
   expect(await ui.find({ type: "Text", text: /● read-only/ })).toBeDefined();
   await ui.press({ key: "sandbox:alpha:strict" });
+  await ui.press({ key: "edit-launch" });
   await ui.press({ key: "vendor:beta" });
   expect(await ui.find({ key: "sandbox:alpha:strict" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /without approval/ })).toBeDefined();
   await ui.input({ key: "new-alias", text: "Worker", kind: "change" });
   await ui.input({ key: "new-cwd", text: "relative" });
-  expect(await ui.find({ key: "start:model" })).toBeUndefined();
+  expect(await ui.find({ key: "choose-model" })).toBeUndefined();
   await ui.input({ key: "new-cwd", text: "/repo/new" });
   await ui.redraw(inline);
   await clock.advance(2000);
@@ -164,6 +154,7 @@ test("New uses host cwd, discloses policy and starts idle only on an explicit pr
   await ui.press({ key: "ack-access" });
   expect(state.actions).toHaveLength(0);
   expect((await ui.find({ key: "start:model" }))?.props.hotkey).toBeUndefined();
+  await clock.advance(450);
   await ui.press({ key: "start:model" });
   expect(state.actions).toEqual([{ op: "create", server, agent: "beta", alias: "Worker", cwd: "/repo/new" }]);
   await ui.press({ key: "tab:chat" });
@@ -193,7 +184,12 @@ for (const route of ["direct", "via", "idle"]) test("New agent first prompt · "
   expect(state.actions).toHaveLength(0);
   expect(await readLaunch(ui)).toContain("Review changes");
   if (agent === "pi") await ui.press({ key: "ack-access" });
-  await ui.press({ key: route === "idle" ? "start:model" : "start:" + route });
+  const start = route === "idle" ? "start:model" : "start:" + route;
+  await clock.advance(60);
+  await ui.press({ key: start });
+  expect(state.actions).toHaveLength(0);
+  await clock.advance(390);
+  await ui.press({ key: start });
   const create = { op: "create", agent, cwd: "/repo/host", alias: "", server };
   expect(state.actions).toEqual(route === "via" ? [create, { op: "reserve", ...target }] : [create]);
   if (route === "via") {
@@ -215,6 +211,7 @@ test("a refused launch can be reviewed without losing the project or repeating t
   await ui.input({ key: "new-cwd", text: "/repo/typo", kind: "change" });
   await ui.input({ key: "new-prompt", text: "Hold this", kind: "submit" });
   state.error = "cwd is not an existing directory";
+  await clock.advance(450);
   await ui.press({ key: "start:direct" });
   expect(state.via).toHaveLength(0);
   manager.server = instance;
@@ -244,6 +241,7 @@ for (const permission of [false, true]) test("Stop during a missing first prompt
   await ui.press({ key: "review-launch" });
   // A list read before the start must not close the agent it starts.
   const held = new Promise<void>(resolve => { state.holdList = () => { state.holdList = undefined; resolve(); return new Promise<void>(done => { release = done; }); }; });
+  await clock.advance(450);
   const stale = clock.advance(2000);
   await held;
   const launch = ui.press({ key: "start:direct" });
@@ -268,8 +266,9 @@ test("a slow start shows progress, never a second submit or the prior form", asy
   let finish!: () => void;
   const pending = new Promise<void>(resolve => { started = resolve; });
   const stall = new Promise<void>(resolve => { finish = resolve; });
-  const { ui, state } = await setup($, on, () => { started(); return stall; });
+  const { ui, state, clock } = await setup($, on, () => { started(); return stall; });
   for (const key of ["new", "advanced", "choose-model"]) await ui.press({ key });
+  await clock.advance(450);
   const press = ui.press({ key: "start:model" });
   await pending;
   try {
@@ -293,7 +292,9 @@ test("launch presets never import alias, chat or draft and cannot outlive the of
   expect(await ui.find({ key: "review-launch" })).toBeDefined();
   expect((await ui.find({ key: "new-alias" }))?.props.value).toBe("");
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe(row.cwd);
+  await ui.press({ key: "review-launch" });
   expect(await ui.find({ type: "Text", text: /● strict/ })).toBeDefined();
+  await ui.press({ key: "edit-launch" });
   expect(await ui.find({ type: "Text", text: /Next result/ })).toBeUndefined();
   manager.server = "44444444-4444-4444-8444-444444444444";
   await clock.advance(2000);
@@ -305,9 +306,10 @@ test("launch presets never import alias, chat or draft and cannot outlive the of
   await ui.press({ key: "new" });
   await ui.press({ key: "advanced" });
   expect((await ui.find({ key: "new-cwd" }))?.props.value).toBe("/repo/host");
-  await ui.press({ key: "sandbox:alpha:strict" });
   await ui.press({ key: "choose-model" });
+  await ui.press({ key: "sandbox:alpha:strict" });
   expect(state.actions).toHaveLength(0);
+  await clock.advance(450);
   await ui.press({ key: "start:model" });
   expect(state.actions).toEqual([{ op: "create", server: manager.server, alias: "", cwd: "/repo/host", agent: "alpha", sandbox: "strict" }]);
   await ui.unmount();
@@ -629,6 +631,7 @@ for (const waiting of [false, true]) test("a blocked create cannot hide another 
   });
   state.rows = [{ ...(waiting ? permissionRow : row), id: "other", instance: "peer", revision: "peer:1", status: waiting ? "needs_input" : "running" }];
   for (const key of ["new", "advanced", "choose-model"]) await ui.press({ key });
+  await clock.advance(450);
   const launch = ui.press({ key: "start:model" });
   await ready;
   try {

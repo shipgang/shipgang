@@ -1,6 +1,6 @@
 import type { Register } from "claude-code";
 import { ink } from "./appearance";
-import { navigation, preferences, switchPage } from "./navigation";
+import { navigation, openMachines, preferences, switchPage } from "./navigation";
 import { leaveSessions, resetSessions, scheduleDiscovery, sessionsHome, sessionScroll } from "./dashboard";
 import { isAsk } from "./session-list";
 import { planPage } from "./team-map";
@@ -20,7 +20,7 @@ import { peersPage, searchPeers } from "./peer-pane";
 import { open, watch } from "./activity";
 import { proposalHooks } from "./proposal";
 import { reportHooks, resetReports } from "./reports";
-import { drawn, enterAction, focusField, moveRing, ringOnButton } from "./form-focus";
+import { drawn, enterAction, focusField, focusedButton, moveRing } from "./form-focus";
 import { enterTeam, teamPage } from "./team";
 import { resumeNotifications, stopNotifications, teamAlert } from "./team-state";
 import { showDiagnostics } from "./diagnostics";
@@ -28,12 +28,19 @@ import { agentsPage, sessionScreen } from "./agents";
 import { getView, recoverDeliveries } from "./state";
 import { changeManager, getManager } from "./controls";
 import { active, PANE } from "./model";
+import { register as machines, terminal } from "../contacts/hooks/main";
+import { machinesPage } from "./machines";
+import { initMachines, toggleShare } from "./machine-state";
+import { command as machinesCommand } from "../contacts/hooks/relay";
 
 let interactive = false;
 let localTerminal = false;
 let ownsCommand = true;
-const ARGS = "[setup [cli] | suggest | peers | live | share <alias> | channels | unshare [app]]";
+const ARGS = "[machines | join <address> <code> <pin> | leave | setup [cli] | suggest | peers | live | share <alias> | channels | unshare [app]]";
 export const register: Register = on => {
+  const here = terminal();
+  machines(on, here);
+  initMachines(here);
   nativeGuards(on);
   proposalHooks(on);
   channelHooks(on);
@@ -57,7 +64,7 @@ export const register: Register = on => {
     }
     ownsCommand = false;
     try {
-      await $.command.register({ name: "shipgang", immediate: true, description: "Message ACP agents and local Claude sessions", argumentHint: ARGS });
+      await $.command.register({ name: "shipgang", immediate: true, description: "Agents, open terminals and your other machines", argumentHint: ARGS });
       ownsCommand = true;
     } catch (error) {
       const commands = await $.command.list().catch(() => []);
@@ -82,9 +89,15 @@ export const register: Register = on => {
     return result;
   });
 
+  on("ui.key", { component: "Pane", requestId: PANE, key: "space" }, ($, e, next) => {
+    const key = focusedButton();
+    if (e.shift || e.meta || e.ctrl || !(key?.startsWith("share:") || key === "share-new")) return next(e);
+    void toggleShare($, key);
+    return {};
+  });
   // The terminal clears an Input on Return even when its handler keeps the draft, so the field's main action runs here instead.
   on("ui.key", { component: "Pane", requestId: "shipgang", key: "return" }, (_, e, next) => {
-    if (e.shift || e.meta || e.ctrl || ringOnButton()) return next(e);
+    if (e.shift || e.meta || e.ctrl || focusedButton()) return next(e);
     void Promise.resolve(enterAction()?.()).catch(() => {});
     return {};
   });
@@ -181,6 +194,11 @@ export const register: Register = on => {
       const placed = await open($, e.origin.kind === "composer");
       return { text: placed ? "Live sessions opened." : "Pane waiting for space.", isTextDisplayOnly: true };
     }
+    if (args === "machines" && await openMachines($, e.origin.kind === "composer")) return { text: "Machines opened.", isTextDisplayOnly: true };
+    // With no room for the page, the word still says what the relay reaches.
+    if (/^(?:machines$|join(?:\s|$)|leave$)/.test(args)) {
+      return { text: await machinesCommand($, here.here, here.lock, here.relay, args === "machines" ? "" : args).catch(() => "/shipgang " + args.split(" ")[0] + " failed. Try again.") };
+    }
     const peers = args === "peers";
     if (args && !peers) return { text: "Usage: /shipgang " + ARGS, isTextDisplayOnly: true };
     const last = await location($);
@@ -233,10 +251,11 @@ export const register: Register = on => {
     }
     const content = plan ? await planPage($, e)
       : page === "team" ? await teamPage($, e)
+      : page === "machines" ? machinesPage($, e)
       : page === "settings" ? preferences($, e, terminal)
       : page === "peers" ? await peersPage($, e, terminal, waiting)
       : !view.shown && !view.notice ? <Text dimColor>Refreshing sessions…</Text> : await agentsPage($, e);
-    const tabs = page === "settings" || page === "team" && board || page === "agents" && sessionsHome() && !await sessionScreen($);
+    const tabs = page === "machines" || page === "settings" || page === "team" && board || page === "agents" && sessionsHome() && !await sessionScreen($);
     const planHeader = plan && await getPlan($);
     const back = planHeader && !planHeader.inventory && !planHeader.offer
       && (planHeader.slots && e.props.scroll.bodyRows > DRAFT_ONLY_ROWS || planHeader.busy || planHeader.uncertain || planHeader.request || planHeader.proposal);

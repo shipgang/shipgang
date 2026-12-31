@@ -1,6 +1,6 @@
 import type { EngineInterface, RenderInput } from "claude-code";
 import type { PeerList, RunningPeer } from "../types";
-import { clipLabel, ink, paneGrid, primaryAction } from "./appearance";
+import { clipLabel, ink, labelCells, paneGrid, primaryAction } from "./appearance";
 import { canAsk } from "./live-chat";
 import { connectedRows, connection, connectPeer, disconnect, needsCheck, pairByCopy, pairingBlocked, post, type Link } from "./connections";
 import { refresh } from "./activity";
@@ -51,22 +51,34 @@ const routeName = (row: RunningPeer) => !row.route || row.noSender ? "Manual"
 type Card = {
   key: string; title: string; cli: string; ref: string; source: string; state: string; action: string;
   warn?: boolean; ask?: boolean; connected?: boolean; open?: () => Promise<unknown>;
+  extra?: { key: string; label: string; onPress: () => Promise<unknown> };
 };
+
+const RULE_LABEL = "Auto-connect ›";
+const SEND_LABEL = " Send invitation ";
+const PAIR_LABEL = "Pair by copy ›";
+type OpenRule = (cli: string) => Promise<unknown>;
 
 export function terminalCard($: EngineInterface, e: Pane, card: Card) {
   const { Box, Button, Text } = $.ui.resolve(e);
-  const { width } = paneGrid(e);
+  const full = paneGrid(e).width;
   const dock = cardRows(e) > 1;
-  const wide = width >= WIDE;
   const action = card.action + " ›";
-  const status = clipLabel(card.ask ? "? Ask" : card.state, Math.max(4, width - card.ref.length - "    …  ".length));
+  const wide = full >= WIDE;
+  const compact = full < SMALL;
+  const fit = (width: number) => {
+    const status = clipLabel(card.ask ? "? Ask" : card.state, Math.max(4, width - card.ref.length - "    …  ".length));
+    const remaining = width - 2 - status.length - 1 - Number(!!card.ask);
+    const meta = wide ? card.cli + " · " + card.source : width >= SMALL ? card.cli : "";
+    const identity = meta ? clipLabel(meta, remaining - card.ref.length - " ·   ".length - (wide ? action.length + 1 : 0)) + " · " + card.ref : card.ref;
+    return { width, status, identity, nameCells: remaining - (dock ? 0 : identity.length + 1 + (wide ? action.length + 1 : 0)) };
+  };
+  // A dock card puts the second button in its spacer row; a one-line row only when the whole name still fits, else it stays on the invitation page.
+  const room = card.extra && !dock && !compact ? fit(full - card.extra.label.length - 1) : undefined;
+  const beside = room && labelCells(card.title) <= room.nameCells ? card.extra : undefined;
+  const below = dock ? card.extra : undefined;
+  const { width, status, identity, nameCells } = beside ? room! : fit(full);
   const color = card.warn ? "warning" : card.connected ? ink.running : ink.quiet;
-  const compact = width < SMALL;
-  const remaining = width - 2 - status.length - 1 - Number(!!card.ask);
-  const meta = wide ? card.cli + " · " + card.source : width >= SMALL ? card.cli : "";
-  const identity = meta ? clipLabel(meta, remaining - card.ref.length - " ·   ".length - (wide ? action.length + 1 : 0)) + " · " + card.ref : card.ref;
-  const metaWidth = identity.length;
-  const nameCells = remaining - (dock ? 0 : metaWidth + 1 + (wide ? action.length + 1 : 0));
   const first = compact && card.source !== "Native" && nameCells >= "ab… c…".length
     ? clipLabel(card.cli, Math.floor(nameCells / 2)) + " " + card.title : card.title;
   const row = <Box flexDirection="column" width={width - 2}>
@@ -84,17 +96,20 @@ export function terminalCard($: EngineInterface, e: Pane, card: Card) {
       <Text color={ink.focus}>{action}</Text>
     </Box>}
   </Box>;
-  return <Box key={"group:" + card.key} flexDirection="column" marginBottom={dock ? 1 : 0} hover={card.open ? { backgroundColor: ink.surface } : undefined}>
-    {card.open ? <Button key={card.key} plain onPress={card.open}>{row}</Button> : row}
+  const main = card.open ? <Button key={card.key} plain onPress={card.open}>{row}</Button> : row;
+  const pick = beside || below;
+  const extra = pick && <Button key={pick.key} plain onPress={pick.onPress}><Text color={ink.focus}>{pick.label}</Text></Button>;
+  return <Box key={"group:" + card.key} flexDirection="column" marginBottom={dock && !below ? 1 : 0} hover={card.open ? { backgroundColor: ink.surface } : undefined}>
+    {beside ? <Box gap={1}>{main}{extra}</Box> : main}
+    {below && <Box justifyContent="flex-end" width={width - 2}>{extra}</Box>}
   </Box>;
 }
 
-export function runningRows($: EngineInterface, e: Pane, rows: RunningPeer[], claude?: number) {
+export function runningRows($: EngineInterface, e: Pane, rows: RunningPeer[], rulesOff: string[], openRule: OpenRule) {
   if (!rows.length) return null;
   const { Box } = $.ui.resolve(e);
   const { inset } = paneGrid(e);
   return <Box flexDirection="column" paddingX={inset}>
-    {claude !== undefined && pairButton($, e)}
     {rows.map(row => {
       const inspect = runningKey(row);
       const link = connection(inspect);
@@ -106,7 +121,9 @@ export function runningRows($: EngineInterface, e: Pane, rows: RunningPeer[], cl
         : row.blocked ? "Inspect" : tag === "Manual" ? "Pair by copy" : "Review invite";
       return terminalCard($, e, { key: "inspect:" + inspect, title: row.name, cli: row.cli, ref: row.id.slice(0, REF),
         source: routeName(row), state, action, warn: tag === "Check", connected: tag === "Chat",
-        open: () => openTerminal($, e, inspect) });
+        open: () => openTerminal($, e, inspect),
+        extra: !link && !row.blocked && tag !== "Check" && rulesOff.includes(row.cli)
+          ? { key: "auto-rule:" + inspect, label: RULE_LABEL, onPress: () => openRule(row.cli) } : undefined });
     })}
   </Box>;
 }
@@ -246,7 +263,7 @@ async function linked($: EngineInterface, e: Pane, link: Link) {
 
 // Discard the review on navigation, resize or a changed route, including a return to the same geometry.
 let review: { binding: string; since: number } | undefined;
-export async function runningDetail($: EngineInterface, e: Pane, selected: string, { running, scanIssue }: PeerList) {
+export async function runningDetail($: EngineInterface, e: Pane, selected: string, { running, scanIssue, rulesOff }: PeerList, openRule: OpenRule) {
   const link = connection(selected);
   const { Box, Button, Text } = $.ui.resolve(e);
   const { inset, width } = paneGrid(e);
@@ -292,6 +309,9 @@ export async function runningDetail($: EngineInterface, e: Pane, selected: strin
     if (!connection(selected)) $.ui.invalidate("ui.render");
   };
   const name = clipLabel(row.name, width - (tight ? "‹ Back  Refresh".length : 0));
+  // The invitation's own label comes first; the rule's button wraps under it when both don't fit.
+  const rule = rulesOff?.includes(row.cli) && <Button key="inspect-auto-rule" plain onPress={() => openRule(row.cli)}>{RULE_LABEL}</Button>;
+  const together = rule && labelCells(RULE_LABEL) + 1 + labelCells(direct ? SEND_LABEL : PAIR_LABEL) <= width;
   return <Box flexDirection="column" paddingX={inset}>
     <Box justifyContent="space-between">
       {back}{tight && <Text bold>{name}</Text>}{refresh}
@@ -310,9 +330,11 @@ export async function runningDetail($: EngineInterface, e: Pane, selected: strin
         <Text>┆ Up to 3 minutes to join.</Text>
         <Text dimColor>{direct ? "Invite only a terminal you trust." : row.noSender ? "Outside Orca · paste once in the CLI." : "No direct route · paste once in the CLI."}</Text>
       </Box>}
-      <Box marginTop={compact ? 0 : 1} justifyContent="flex-end">
-        <Button key="connect-peer" plain onPress={send}>{direct ? <Text {...primaryAction}> Send invitation </Text> : <Text color={ink.focus} bold>Pair by copy ›</Text>}</Button>
+      <Box marginTop={compact ? 0 : 1} justifyContent={together ? "space-between" : "flex-end"}>
+        {together && rule}
+        <Button key="connect-peer" plain onPress={send}>{direct ? <Text {...primaryAction}>{SEND_LABEL}</Text> : <Text color={ink.focus} bold>{PAIR_LABEL}</Text>}</Button>
       </Box>
+      {rule && !together && !tight && <Box justifyContent="flex-end">{rule}</Box>}
     </Box>}
   </Box>;
 }

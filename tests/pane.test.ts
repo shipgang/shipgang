@@ -286,7 +286,7 @@ test("a pane folder others can read, or one that is not the user's, says how to 
   await ui.unmount();
 });
 
-test("the composer accepts exactly the server limit and refuses excess before issuing an intent", async ($, on) => {
+test("the composer distinguishes fields from buttons and enforces the server limit", async ($, on) => {
   const { state } = setup(on);
   state.rows = [{ ...busy, status: "done", canSend: true }];
   const sent: number[] = [];
@@ -298,6 +298,9 @@ test("the composer accepts exactly the server limit and refuses excess before is
   const ui = await $.ui.mount(pane);
   await ui.press({ key: "row:" + busy.id });
   const key = "acp:test:prompt";
+  const drawn = buttonKeys(await ui.drawn());
+  expect(drawn.has("row:" + busy.id)).toBe(true);
+  expect(drawn.has(key)).toBe(false);
   for (const n of [16_385, 16_384]) {
     await ui.input({ key, text: "x".repeat(n), kind: "change" });
     await ui.press({ key: "send:" + key });
@@ -345,62 +348,6 @@ test("agent drafts survive reordering and slash completion; Enter sends only a t
   await short.press({ key: "row:" + busy.id });
   expect(await short.find({ key: "row:" + busy.id })).toBeDefined();
   await short.unmount();
-});
-
-test("Enter passes only to a drawn button, never to a field", async ($, on) => {
-  const { state } = setup(on);
-  state.rows = [{ ...busy, status: "done", stop: "end_turn", canSend: true, current: "" }];
-  await $.command.run(command);
-  const ui = await $.ui.mount(pane);
-  await ui.press({ key: "row:" + busy.id });
-  const drawn = buttonKeys(await ui.drawn());
-  expect(drawn.has("row:" + busy.id)).toBe(true);
-  expect(drawn.has("acp:test:prompt")).toBe(false);
-  await ui.unmount();
-});
-
-test("a long permission requires review before Allow once becomes available", async ($, on) => {
-  const { state, clock } = setup(on);
-  state.rows = [{ ...asking, pending: { id: "long", kind: "permission", text: "⚠ OUTSIDE sandbox · " + "input ".repeat(250), choices: ["allow", "reject"] } }];
-  const sent: unknown[] = [];
-  on("mcp.call", { tool: "agent_panel" }, (_, e) => {
-    sent.push(e.args);
-    return { value: { isError: false, content: [] } };
-  });
-  await $.command.run(command);
-  const ui = await $.ui.mount(pane);
-  await ui.press({ key: "row:" + asking.id });
-  expect(await ui.find({ key: "allow:long" })).toBeUndefined();
-  expect(await ui.find({ key: "reject:long" })).toBeDefined();
-  await ui.press({ key: "review:long" });
-  expect(await ui.find({ key: "next:long" })).toBeDefined();
-  for (let page = 0; page < 10 && await ui.find({ key: "next:long" }); page++) {
-    expect(await ui.find({ key: "allow:long" })).toBeUndefined();
-    await ui.press({ key: "next:long" });
-  }
-  expect(sent).toHaveLength(0);
-  await clock.advance(450);
-  await ui.press({ key: "allow:long" });
-  expect(sent).toEqual([{ intent, session: asking.id, revision: "test:1", request: "long", message: "allow" }]);
-  await ui.unmount();
-});
-
-test("only offered permission decisions are rendered and bound to the pending request", async ($, on) => {
-  const { state } = setup(on);
-  state.rows = [{ ...asking, instance: "session", revision: "session:1", pending: {
-    id: "p1", text: "Permission requested", kind: "permission", choices: ["reject"],
-  } }];
-  on("mcp.call", { tool: "agent_panel" }, (_, e) => {
-    expect(e.args).toEqual({ intent, message: "reject", session: asking.id, request: "p1", revision: "session:1" });
-    return { value: { isError: true, content: [{ type: "text", text: "Stale request" }] } };
-  });
-  await $.command.run(command);
-  const ui = await $.ui.mount(pane);
-  await ui.press({ key: "row:" + asking.id });
-  expect(await ui.find({ key: "allow:p1" })).toBeUndefined();
-  await ui.press({ key: "reject:p1" });
-  expect(await ui.find({ type: "Text", text: /Stale request/ })).toBeDefined();
-  await ui.unmount();
 });
 
 test("a pane opened while the host still connects the server says Starting, and reports a fault only once the host does", async ($, on) => {

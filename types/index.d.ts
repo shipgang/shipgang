@@ -15,8 +15,8 @@ export type Manager = {
 export type ManagerUI = {
   page: "list" | "new"; tab: "chat" | "activity" | "settings" | "files";
   agent: string; alias: string; cwd: string; sandbox: string; rename: string;
-  permission?: string; defaults?: boolean; formId?: string;
-  advanced?: boolean; cliOpen?: boolean; acknowledged?: boolean; fullTask?: boolean;
+  permission?: string; defaults?: boolean; formId?: string; reviewAt?: number;
+  advanced?: boolean; cliOpen?: boolean; installed?: string[]; acknowledged?: boolean; fullTask?: boolean;
   confirm: string; option: string; busy: string; notice: string; large: boolean;
   selected?: string; prompt?: string; route?: "direct" | "via";
   picker?: string; filter?: string; offset?: number;
@@ -72,13 +72,13 @@ export type AgentRow = {
 
 export type Peer = { name: string; ref: string; status: string };
 export type RunningPeer = { route?: "orca" | "queue" | "muse"; pin?: string; mapped?: boolean; blocked?: boolean; noSender?: boolean; cli: string; id: string; name: string };
-export type PeerList = { items: Peer[]; notice?: string; loading?: boolean; running?: RunningPeer[]; scanIssue?: string };
+export type PeerList = { items: Peer[]; notice?: string; loading?: boolean; running?: RunningPeer[]; scanIssue?: string; rulesOff?: string[] };
 export type LiveTarget = { kind: "listener"; name: string; id: string; cli?: string };
 export type LiveChat = {
   items: LiveTarget[]; filter: string; offset: number; invited?: string; notice?: string; scan?: string; chosen?: LiveTarget;
   job?: { to: LiveTarget; token: string; startedAt: number; state: "waiting" | "answered" | "unknown" | "offline"; text?: string };
 };
-export type Navigation = { fromSettings?: boolean; fromSessions?: boolean; setupCli?: string; settings?: string; inspect?: string; live?: boolean; appsAlias?: string; apps?: string; board?: boolean; page: "agents" | "peers" | "team" | "settings"; peer: string; filter: string };
+export type Navigation = { fromSettings?: boolean; fromSessions?: boolean; setupCli?: string; settings?: string; inspect?: string; live?: boolean; appsAlias?: string; apps?: string; board?: boolean; page: "agents" | "machines" | "peers" | "team" | "settings"; peer: string; filter: string };
 export type StopReceipt = { at?: number; state: "stopping" | "unsent" | "refused" | "unknown" | "requested" | "reset" | "retry"; token: string };
 export type Delivery = { handoffFrom?: string; draftHash?: string; target: string; state: "sending" | "queued" | "error" | "unknown"; message: string };
 export type Share = { sessionId: string; socketPath: string; address?: string };
@@ -229,7 +229,52 @@ export type TeamSnapshot = {
   dependents: number[]; impact: number[];
 };
 
+// The contract between ShipGang and a connector: a project's plugin that knows people, signs them in and
+// carries their messages. A connector answers list, send and status by hooking them, at a hook always { value } or
+// { deny }, and passes on what is not its own. It calls deliver for each message waiting for this machine.
+
+/** "question" may be answered once; "reply" and "notice" are only shown, so two sessions never answer each other. */
+export type ContactKind = "question" | "reply" | "notice";
+
+/** `replyTo` is the id of the question a reply answers; the connector sends the reply to whoever asked it. */
+export type ContactBody = { kind: "question" | "notice"; replyTo?: undefined; text: string } | { kind: "reply"; replyTo: string; text: string };
+
+/** `id`: an address the connector defines, with its name in front: "team:lead". */
+export type ContactPerson = { id: string; name: string; note?: string };
+
+/** `id` is made by the sender and stable: a retry sends the same id and gets the first result. */
+export type ContactOut = ContactBody & { id: string; to: string; thread: string };
+
+export type ContactSent = { status: "sent" | "denied" | "signin" | "offline" | "unknown"; say?: string };
+
+/**
+ * A thread the receiver has never seen is a first message, not one for another machine. `session`: the sender named
+ * one terminal, so only the session with this id may show it; while it is not open here, deliver says "elsewhere".
+ */
+export type ContactIn = ContactBody & { id: string; from: string; name: string; thread: string; session?: string };
+
+/**
+ * "delivered": shown in a terminal of this machine, now or before; acknowledge it.
+ * "waiting": not shown here now, but a terminal of this machine should take it; keep the reservation and offer it
+ * again at each look.
+ * "elsewhere": no terminal here shows it or holds it; it may go to another machine at once.
+ * deliver throws only on a fault, or when it cannot tell whether the message was shown; the connector then offers it
+ * again after its reservation runs out.
+ */
+export type ContactDelivered = { status: "delivered" | "waiting" | "elsewhere" };
+
+/** Asked by any session, not only the one that sent the message. */
+export type ContactState = { state: "queued" | "shown" | "answered" | "ended" | "unknown"; say?: string };
+
+export type Contacts = {
+  list: (query: {}) => Promise<ContactPerson[]>;
+  send: (message: ContactOut) => Promise<ContactSent>;
+  deliver: (message: ContactIn) => Promise<ContactDelivered>;
+  status: (query: { id: string }) => Promise<ContactState>;
+};
+
 declare module "claude-code" {
+  interface EngineInterface { contacts: Contacts }
   interface McpToolInputs {
     "mcp__plugin_shipgang_shipgang__agent_send": {
       session: string; text: string; wait_ms?: number; label?: string;
@@ -242,11 +287,14 @@ declare module "claude-code" {
     "mcp__shipgang__submit_answer": { ticket: string; answer: string };
     "mcp__shipgang__search_project": { query: string };
     "mcp__shipgang__team_proposal": { ticket: string; members: unknown; links: unknown };
+    "mcp__shipgang__search_for_contact": { query: string };
+    "mcp__shipgang__shared_notes": { save?: string; corrects?: string; find?: string };
+    "mcp__shipgang__message_contact": { to?: string; text?: string; thread?: string; replyTo?: string; status?: string };
   }
   interface PluginState {
-    // shipgang-contacts owns it; its lock and ShipGang's may hold the same turn.
-    "shipgang-contacts": { reading: boolean };
     "shipgang": {
+      /** True while this session's turn shows a contact's message and only reads. The app-message lock may hold the same turn. */
+      reading: boolean;
       view: Shaped<View>;
       manager: Shaped<ManagerUI>;
       diagnostics: Shaped<Diagnostics | null>;

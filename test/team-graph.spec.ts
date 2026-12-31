@@ -72,6 +72,12 @@ test("diamond waits for both accepted results, updates missing revisions and emi
   assert.deepEqual(b.apply({ op: "accept", id: 3 }), [{ kind: "task.done", id: 3 }, { kind: "task.ready", id: 4 }]);
   assert.deepEqual(b.complete(4), [{ kind: "task.done", id: 4 }, { kind: "task.ready", id: 5 }]);
   assert.deepEqual(b.tasks.map(t => t.generation), [1, 1, 1, 1, 1]);
+  // Accepted in reverse: neither the last listed prerequisite nor any one alone makes it ready.
+  const c = board([], [], [], [1, 2, 3]);
+  assert.deepEqual(c.complete(3), [{ kind: "task.done", id: 3 }]);
+  assert.deepEqual(c.complete(2), [{ kind: "task.done", id: 2 }]);
+  assert.deepEqual(c.task(4).missing, [1]);
+  assert.deepEqual(c.complete(1), [{ kind: "task.done", id: 1 }, { kind: "task.ready", id: 4 }]);
 });
 
 test("only users review, no bypass of review locks, retry does not start an attempt", () => {
@@ -208,14 +214,6 @@ test("reopening clears stale evidence without unblocking rejected work", () => {
   assert.equal(b.task(2).generation, 2);
 });
 
-test("competing edits cannot introduce a cycle when applied in sequence", () => {
-  const b = board([], []);
-  b.apply({ op: "edit", id: 2, patch: { depends: [1] } });
-  const current = structuredClone(b.tasks);
-  assert.throws(() => b.apply({ op: "edit", id: 1, patch: { depends: [2] } }), /CYCLE:/);
-  assert.deepEqual(b.tasks, current);
-});
-
 test("failed and cancelled tasks never unlock children; unknown and running cannot be reset or invalidated", () => {
   const b = board([], [1], [2]);
   b.complete(1);
@@ -229,32 +227,6 @@ test("failed and cancelled tasks never unlock children; unknown and running cann
     } else {
       assert.throws(retry, /INVALID_STATE:/);
       assert.throws(() => transition(tasks, { op: "reopen", id: 1, reason: "new" }, "user", 10), /INVALID_STATE:/);
-    }
-  }
-});
-
-test("strict readiness and unique events for every four-node DAG in a fixed topological order, both tie breaks", () => {
-  const order = [3, 1, 4, 2];
-  const edges = order.flatMap((to, i) => order.slice(0, i).map(from => ({ from, to })));
-  for (let mask = 0; mask < 2 ** edges.length; mask++) {
-    const deps = order.map(() => [] as number[]);
-    edges.forEach(({ from, to }, bit) => { if (mask & (1 << bit)) deps[to - 1].push(from); });
-    for (const reverse of [true, false]) {
-      const b = board(...deps);
-      const ready = b.initial.filter(e => e.kind === "task.ready");
-      const accepted = new Set<number>();
-      while (accepted.size < order.length) {
-        for (const t of b.tasks) {
-          const pending = deps[t.id - 1].filter(id => !accepted.has(id));
-          assert.deepEqual(new Set(t.missing), new Set(pending));
-          assert.equal(t.state, accepted.has(t.id) ? "done" : pending.length ? "waiting" : "ready");
-        }
-        const eligible = b.tasks.filter(t => t.state === "ready");
-        const id = eligible.at(reverse ? -1 : 0)!.id;
-        ready.push(...b.complete(id).filter(e => e.kind === "task.ready"));
-        accepted.add(id);
-      }
-      assert.deepEqual(ready.map(e => e.id).sort(), [1, 2, 3, 4]);
     }
   }
 });

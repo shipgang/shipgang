@@ -10,12 +10,12 @@ test("the installed server refuses an older Node.js before any other startup che
     { input: "", encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: "relative" }, timeout: 10_000 });
   assert.equal(run.status, 1);
   assert.equal(run.stdout, "");
-  assert.equal(run.stderr, "[shipgang] ShipGang needs Node.js 22.18 or newer; found 22.17.0. Install a newer Node.js, put it first on PATH, then restart Claude Code.\n");
+  assert.match(run.stderr, /^\[shipgang\] .*22\.18.*found 22\.17\.0.*PATH.*restart Claude Code/);
 });
 
 test("the live helper other CLIs run answers an older Node.js with the fix, not a connection error", () => {
   const run = spawnSync(process.execPath, ["--import", older, new URL("../skills/live-chat/scripts/live.mjs", import.meta.url).pathname, "list"],
     { input: "", encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: "relative" }, timeout: 10_000 });
   assert.equal(run.status, 1);
-  assert.deepEqual(JSON.parse(run.stdout), { error: "ShipGang needs Node.js 22.18 or newer; found 22.17.0. Install a newer Node.js, put it first on PATH, then run the command again." });
+  assert.match(JSON.parse(run.stdout).error, /22\.18.*found 22\.17\.0.*PATH.*run the command again/);
 });

@@ -35,10 +35,8 @@ test("plugin, relay, package and runtime versions agree", () => {
   for (const path of [".claude-plugin/plugin.json", "skills/relay-message/scripts/.claude-plugin/plugin.json"]) {
     assert.equal(JSON.parse(read(path)).version, version, path);
   }
-  const [listed, contactsListed] = JSON.parse(read(".claude-plugin/marketplace.json")).plugins;
-  assert.equal(listed.version, version);
-  const contacts = JSON.parse(read("contacts/.claude-plugin/plugin.json"));
-  assert.deepEqual([contactsListed.name, contactsListed.version, contactsListed.description], [contacts.name, contacts.version, contacts.description]);
+  const listed: { name: string; version: string }[] = JSON.parse(read(".claude-plugin/marketplace.json")).plugins;
+  assert.deepEqual(listed.map(p => [p.name, p.version]), [["shipgang", version]]);
   const lock = JSON.parse(read("package-lock.json"));
   assert.equal(lock.version, version);
   assert.equal(lock.packages[""].version, version);

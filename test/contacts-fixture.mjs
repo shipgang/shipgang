@@ -1,27 +1,41 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { build } from "esbuild";
 
 const root = join(import.meta.dirname, "..");
-export const TOOL = "mcp__shipgang-contacts__message_contact";
-export const SEARCH = "mcp__shipgang-contacts__search_project";
-export const NOTES = "mcp__shipgang-contacts__shared_notes";
+export const TOOL = "mcp__shipgang__message_contact";
+export const SEARCH = "mcp__shipgang__search_for_contact";
+export const NOTES = "mcp__shipgang__shared_notes";
 
 // Resolve the hooks' host-style extensionless imports without a live Claude session.
 async function load(entry, again = "") {
-  const source = await build({ entryPoints: [join(root, entry)], bundle: true, format: "esm", write: false, external: ["claude-code"] });
+  const from = entry.includes("\n") ? { stdin: { contents: entry, resolveDir: root, loader: "ts" } } : { entryPoints: [join(root, entry)] };
+  const source = await build({ ...from, bundle: true, format: "esm", write: false, external: ["claude-code"] });
   return import("data:text/javascript;base64," + Buffer.from(source.outputFiles[0].text + again).toString("base64"));
 }
+// One bundle, so the hooks and what a spec calls directly share what the module learned about curl.
+const MACHINES = `export * from "./contacts/hooks/main";
+export { command, renameMachine } from "./contacts/hooks/relay";
+export { setShared } from "./contacts/hooks/share";
+export { hostHere, hosting, stopHosting } from "./contacts/hooks/relay-host";
+`;
+/** As the plugin's hooks module does: a terminal of its own for each session, kept for the words and the page. */
+const whole = part => ({ ...part, register: on => {
+  const made = part.terminal();
+  part.register(on, made);
+  return { part, ...made };
+} });
 let loads = 0;
 /** Contacts in a process of its own: what it learned about curl in this one is not there. */
-export const freshContacts = () => load("contacts/hooks/main.ts", "\n// " + ++loads);
+export const freshContacts = async () => whole(await load(MACHINES, "\n// " + ++loads));
 export const [contacts, connector, shipgang] = await Promise.all([
-  load("contacts/hooks/main.ts"), load("test/contacts-example/connector/hooks/main.ts"), load("hooks/answer-lock.ts"),
+  load(MACHINES).then(whole), load("test/contacts-example/connector/hooks/main.ts"), load("hooks/answer-lock.ts"),
 ]);
 
 /** The example relay, with made-up people; a token is the person's id. */
@@ -100,10 +114,20 @@ export class Machine {
    * waits: the relay holds this machine's asks, so they are not I/O the clock waits for. */
   constructor({ asleep = false, waits = false } = {}) {
     this.waits = waits;
-    if (!asleep) this.disk.set("/home/me/.claude/plugins/store/shipgang-contacts/active", { text: "1", mtime: 0, version: 1 });
+    if (!asleep) this.disk.set("/home/me/.claude/plugins/store/shipgang-machines/active", { text: "1", mtime: 0, version: 1 });
   }
   timers = [];
   inflight = 0;
+  /** A real ~/.shipgang-machines and a free port, for the relay a session of this machine starts itself. */
+  async hosts(t) {
+    this.real = mkdtempSync(join(tmpdir(), "contacts-host-"));
+    this.hostPort = await new Promise(resolve => {
+      const probe = createServer().listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
+    });
+    this.relays = [];
+    t.after(() => { for (const child of this.relays) child.kill("SIGKILL"); });
+    return this;
+  }
   /** Every curl the plugin started here, to see none outlives its terminal. */
   curls = [];
   store = {
@@ -125,7 +149,8 @@ export class Machine {
   };
   timer(owner, ms, fn, repeat) {
     const timer = { owner, due: this.time + ms, ms, fn, repeat };
-    this.timers.push(timer);
+    // A killed session does nothing more, whatever it was in the middle of.
+    if (!owner.dead) this.timers.push(timer);
     return { cancel: () => { this.timers = this.timers.filter(t => t !== timer); } };
   }
   /** Lets real I/O (the relay) and the hooks' promises finish. */
@@ -178,6 +203,36 @@ async function curl(session, argv, input) {
   return it;
 }
 
+/** The relay as a session that hosts starts it, for real: on this machine's own port and folder, loopback only. Its
+ * life is the stream's, as in Claude Code. */
+function hostedRelay(session, argv) {
+  const { machine } = session;
+  // offline: the machine has neither a Tailscale nor a LAN address, so the relay ends as it then does.
+  const args = machine.offline ? ["-e", "console.error('No address.'); process.exit(3)"]
+    : [...argv.slice(1), "--listen", "127.0.0.1", "--port", String(machine.hostPort), "--state", join(machine.real, "relay.json")];
+  const child = spawn(process.execPath, args,
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CONTACTS_RELAY_HOLD_MS: "0" } });
+  machine.relays.push(child);
+  session.relays.push(child);
+  const pieces = [];
+  let wake, ended;
+  const push = piece => { pieces.push(piece); wake?.(); };
+  child.stdout.on("data", c => push({ stream: "stdout", text: String(c) }));
+  child.stderr.on("data", c => push({ stream: "stderr", text: String(c) }));
+  child.on("close", (code, signal) => { ended = { code, signal }; wake?.(); });
+  return {
+    [Symbol.asyncIterator]() { return this; },
+    next: async () => {
+      while (!pieces.length && !ended) await new Promise(resolve => { wake = resolve; });
+      return pieces.length ? { done: false, value: pieces.shift() } : { done: true, value: ended };
+    },
+    return: async () => { child.kill(); return { done: true, value: undefined }; },
+  };
+}
+const HOSTED = "/home/me/.shipgang-machines/";
+/** The file of a machine that hosts, where its relay reads and writes it. */
+const realOf = (machine, path) => machine.real && path.startsWith(HOSTED) ? join(machine.real, path.slice(HOSTED.length)) : undefined;
+
 let turns = 0;
 // The hook running now: Claude Code tells a plugin's call from inside one of its hooks from one made outside any.
 const frame = new AsyncLocalStorage();
@@ -193,10 +248,11 @@ export class Session {
   dead = false;
   batch = [];
   waiting = [];
-  constructor(machine, { id, cwd, remote = null, root: repoRoot = cwd, noRepo, env = {}, files = [], plugins = [contacts.register], title, unpinned }) {
-    // files: paths, or [path, text] for the search to read.
+  relays = [];
+  constructor(machine, { id, cwd, remote = null, root: repoRoot = cwd, noRepo, env = {}, files = [], plugins = [contacts.register], title, unpinned, headless = false }) {
+    // files: paths, or [path, text] for the search to read. headless: as claude -p.
     const texts = new Map(files.map(f => Array.isArray(f) ? f : [f, ""]));
-    Object.assign(this, { machine, id, cwd, env, files: new Set(texts.keys()), texts, title, unpinned });
+    Object.assign(this, { machine, id, cwd, env, files: new Set(texts.keys()), texts, title, unpinned, headless });
     this.repo = noRepo ? null : { root: repoRoot, remote, internal: false, name: null };
     const session = this;
     // A call from inside a hook skips only that hook; one from a plugin's timer skips every hook of that plugin.
@@ -224,11 +280,17 @@ export class Session {
         messages: async () => this.model.map(text => ({ role: "user", content: text })),
         redact: async text => text.replaceAll("not-a-real-secret", "[REDACTED]"),
       },
-      prompt: { submit: (args, caller) => this.submit(args.text, { kind: "plugin", name: "shipgang-contacts" }, caller) },
+      prompt: { submit: (args, caller) => this.submit(args.text, { kind: "plugin", name: "shipgang" }, caller) },
       tool: {
         list: async () => this.tools,
         check: async () => ({ decision: "allow" }),
-        register: async spec => { const name = "mcp__shipgang-contacts__" + spec.name; this.tools.push({ name }); return { tool: name }; },
+        register: async spec => {
+          const name = "mcp__shipgang__" + spec.name;
+          // As in Claude Code: a name registered again is replaced, and dispose takes it off the list.
+          const tool = { name };
+          this.tools = [...this.tools.filter(t => t.name !== name), tool];
+          return { tool: name, dispose: async () => { this.tools = this.tools.filter(t => t !== tool); } };
+        },
       },
       // The example connector's; the relay's plugin goes through curl.
       http: { fetch: async (url, init) => {
@@ -244,6 +306,7 @@ export class Session {
         run: async (argv, init) => argv[0] === "curl" ? (await curl(session, argv, init?.stdin)).done
           : this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" },
         spawn: ({ argv, input }) => {
+          if (argv[0] === "node") return session.dead ? { next: () => new Promise(() => {}), return: async () => ({ done: true, value: undefined }) } : hostedRelay(session, argv);
           const call = curl(session, argv, input);
           let read = false;
           return {
@@ -263,12 +326,17 @@ export class Session {
       turn: { abort: async ({ turnId }) => { if (this.turn === turnId) await this.complete(); } },
       fs: {
         write: async (path, text, opts) => {
+          if (machine.sealed && path.startsWith(machine.sealed)) throw new Error("EACCES");
+          if (realOf(machine, path)) return void writeFileSync(realOf(machine, path), text);
           const was = machine.disk.get(path);
           if (opts?.ifVersion !== undefined && opts.ifVersion !== (was?.version ?? 0)) return { isSet: false, version: was?.version ?? 0 };
           machine.disk.set(path, { text, mtime: machine.time, version: (was?.version ?? 0) + 1 });
           return opts ? { isSet: true, version: (was?.version ?? 0) + 1 } : undefined;
         },
-        remove: async path => { if (!machine.disk.delete(path)) throw new Error("ENOENT"); },
+        remove: async path => {
+          if (machine.sealed && path.startsWith(machine.sealed)) throw new Error("EACCES");
+          if (!machine.disk.delete(path)) throw new Error("ENOENT");
+        },
         exists: async path => machine.disk.has(path) || this.texts.has(path),
         stat: async path => {
           if (path !== this.cwd && !this.files.has(path)) throw new Error("ENOENT");
@@ -288,9 +356,11 @@ export class Session {
           }
           return [...names.values()];
         },
-        read: async path => machine.disk.get(path)?.text ?? this.texts.get(path) ?? Promise.reject(new Error("ENOENT")),
+        read: async path => realOf(machine, path) ? readFileSync(realOf(machine, path), "utf8")
+          : machine.disk.get(path)?.text ?? this.texts.get(path) ?? Promise.reject(new Error("ENOENT")),
       },
       env: { get: async name => name === "HOME" ? this.env.HOME ?? "/home/me" : this.env[name] },
+      plugin: { root },
     };
     let plugin = 0;
     const on = (event, ...args) => {
@@ -301,7 +371,11 @@ export class Session {
     const own = new Map();
     this.dollar = n => own.get(n) ?? own.set(n, { ...this.$, contacts: noun("contacts", n),
       prompt: { submit: args => this.$.prompt.submit(args, n) } }).get(n);
-    for (const register of plugins) { register(on); plugin++; }
+    for (const register of plugins) {
+      const made = register(on);
+      if (made) this.mine = { ...made, $: this.dollar(plugin) };
+      plugin++;
+    }
   }
   async dispatch(event, e, core, caller) {
     const inside = frame.getStore();
@@ -313,8 +387,10 @@ export class Session {
       const next = Object.assign(async x => { next.called = true; return next.last = await run(i - 1, x); },
         { called: false, origin: { plugin: "engine" } });
       try { return await frame.run(hook, () => hook.fn(this.dollar(hook.plugin), ev, next)); }
-      catch {
+      catch (error) {
         if (hook.catch) return hook.catch(this.dollar(hook.plugin), ev, next);
+        // As in Claude Code: a hook that fails is skipped per plugin, so the plugin's hook above it gets the error.
+        if (hooks[i + 1]?.plugin === hook.plugin) throw error;
         return next.called ? next.last : run(i - 1, ev);
       }
     };
@@ -323,15 +399,25 @@ export class Session {
   async start() {
     const built = await this.dispatch("engine.create", {}, async () => ({}));
     this.base = built.contacts;
-    await this.dispatch("session.start", { cwd: this.cwd, isInteractive: true }, async () => ({}));
+    await this.dispatch("session.start", { cwd: this.cwd, isInteractive: !this.headless }, async () => ({}));
     await this.dispatch("classic.SessionStart", { hook_event_name: "SessionStart", source: "startup", session_id: this.id, session_title: this.title }, async () => ({}));
     await this.machine.quiet();
     return this;
   }
-  end() { return this.dispatch("session.end", { reason: "exit", sessionId: this.id }, async () => ({})); }
+  /** As in Claude Code: a child the plugin spawned ends with the session. */
+  async end() {
+    // As in Claude Code: the processes the session started end before its session.end hooks run.
+    const running = this.relays.filter(child => child.exitCode === null && child.signalCode === null);
+    for (const child of running) child.kill();
+    await Promise.all(running.map(child => new Promise(resolve => child.once("exit", resolve))));
+    return await this.dispatch("session.end", { reason: "exit", sessionId: this.id }, async () => ({}));
+  }
   /** A /clear, a resume or a branch: the process goes on under a new id with no session.start; a branch ends nothing. */
-  async renew(source) {
-    if (source !== "fork") await this.dispatch("session.end", { reason: source, sessionId: this.id }, async () => ({}));
+  async renew(source, between) {
+    if (source !== "fork") {
+      await this.dispatch("session.end", { reason: source, sessionId: this.id }, async () => ({}));
+      await between?.();
+    }
     const id = this.id + "+" + source;
     this.turn = undefined;
     this.queue = [];
@@ -372,8 +458,24 @@ export class Session {
     }, caller);
   }
   type(text) { return this.submit(text, { kind: "composer" }); }
-  async slash(args) {
-    return (await this.dispatch("command.run", { command: "contacts", args }, async () => ({ text: "no hook" }))).text;
+  /** /shipgang with its words about machines: "" for /shipgang machines where the page has no room. */
+  slash(args) {
+    const { part, $, here, lock, relay } = this.mine;
+    return part.command($, here, lock, relay, args);
+  }
+  /** The session's tick on the Machines page, from this terminal or another one of the machine. */
+  async share(on) {
+    const { part, $, here, relay } = this.mine;
+    await part.setShared($, here, relay, here.id, on);
+    return { shared: here.shared, unsaved: !!here.unsaved };
+  }
+  /** Host here and Stop hosting on the page, and what the page shows of it. */
+  host() { return this.mine.part.hostHere(this.mine.$, this.mine.here, this.mine.relay); }
+  hosting() { return this.mine.part.hosting(this.mine.$, this.mine.here, this.mine.relay); }
+  stopHosting() { return this.mine.part.stopHosting(this.mine.$, this.mine.here, this.mine.relay); }
+  /** Save on the page's rename field. */
+  renameMachine(name) {
+    return this.mine.part.renameMachine(this.mine.$, name);
   }
   /** Starts one turn with the held prompts, the given ones first. */
   async flush(first = []) {

@@ -1,5 +1,5 @@
 import { expect, mock, test, type Engine, type Mounted } from "claude-code/testing";
-import type { On } from "claude-code";
+import type { On, RenderNode } from "claude-code";
 import { dockRows, paneAt } from "./dock-rows";
 import { installChecked } from "./installed";
 
@@ -18,7 +18,7 @@ const removed = "Reply only.\n";
 const error = { op: "error", message: "raw error: private data" };
 type Request = { op: string; cli?: string; action?: string; token?: string };
 
-async function setup($: Engine, on: On, interactive = true) {
+async function setup($: Engine, on: On, interactive = true, sessions: object[] = []) {
   const clock = mock.clock(on);
   mock.store(on, installChecked);
   const state = {
@@ -46,7 +46,7 @@ async function setup($: Engine, on: On, interactive = true) {
     const output = (data: unknown, truncated = false) => ({ value: {
       stdout: JSON.stringify(data), stderr: "private data", exitCode: 0, isStdoutTruncated: truncated, isStderrTruncated: false,
     } });
-    if (e.argv[2] === "running") { state.scans++; return output({ sessions: [], unavailable: [] }); }
+    if (e.argv[2] === "running") { state.scans++; return output({ sessions, unavailable: [] }); }
     if (e.argv[2] === "local-epoch") return output("00000000-0000-4000-8000-000000000001");
     if (e.argv.length !== 3 || e.argv[0] !== "node" || e.argv[1] !== e.init?.cwd + "/dist/channel.mjs"
       || e.argv[2] !== "auto-connect" || !e.init?.timeoutMs) state.wrongProcess = true;
@@ -58,7 +58,8 @@ async function setup($: Engine, on: On, interactive = true) {
   await $.command.run({ command: "shipgang", args: "peers", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   const ui = await $.ui.mount(pane);
   const press = (key: string) => ui.press({ key });
-  return { ui, press, state, clock };
+  const opened = state.requests.splice(0);
+  return { ui, press, state, clock, opened };
 }
 
 type UI = Mounted<"terminal", "Pane">;
@@ -69,18 +70,18 @@ async function review(ui: UI, height = 17) {
   for (let i = 0; i < 50; i++) {
     expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(height);
     pages.push(await text(ui));
-    if (await ui.find({ key: "auto-confirm" })) return pages.join(" ");
+    if (!await ui.find({ key: "auto-next" }) && await ui.find({ key: "auto-confirm" })) return pages.join(" ");
     await ui.press({ key: "auto-next" });
   }
   throw new Error("Review did not finish");
 }
 
-test("Peers → Settings shows rules on demand; only the reviewed CLI and token reach apply", async ($, on) => {
+test("Peers reads rule states only; previews on demand; only the reviewed CLI and token reach apply", async ($, on) => {
   let nav: unknown;
   on("state.set", { key: "nav" }, (_, e, next) => { nav = e.value; return next(e); });
-  const { ui, press, state, clock } = await setup($, on);
+  const { ui, press, state, clock, opened } = await setup($, on);
   await ui.redraw(split);
-  expect(state.requests).toHaveLength(0);
+  expect(opened).toEqual([{ op: "list" }]);
   expect((await ui.find({ key: "peer-settings" }))?.text).toContain("Auto-connect rules");
   await press("peer-settings");
   expect((await ui.find({ key: "auto:agy" }))?.text).toMatch(/Antigravity +Off +Enable/);
@@ -118,6 +119,48 @@ test("Peers → Settings shows rules on demand; only the reviewed CLI and token 
   await ui.unmount();
 });
 
+const agyId = "12345678-1234-4123-8123-123456789abc";
+const codexId = "12345678-1234-4123-8123-123456789abd";
+test("Find terminal: a CLI with its rule off offers Auto-connect beside the invitation and opens that CLI's review", async ($, on) => {
+  const { ui, press, state, clock } = await setup($, on, true, [{ cli: "agy", id: agyId, name: "Build" }, { cli: "codex", id: codexId, name: "Fix" }]);
+  expect(await ui.find({ key: "inspect:codex:" + codexId })).toBeDefined();
+  expect(await ui.find({ key: "auto-rule:codex:" + codexId })).toBeUndefined();
+  await ui.redraw(small);
+  expect(await ui.find({ key: "auto-rule:agy:" + agyId })).toBeUndefined();
+  await ui.redraw({ ...small, bodyColumns: 82, scroll: { offset: 0, bodyRows: 6 } });
+  expect((await ui.find({ key: "inspect:agy:" + agyId }))?.text).toContain("Build");
+  expect(await ui.find({ key: "auto-rule:agy:" + agyId })).toBeDefined();
+  await ui.redraw(pane.props);
+  await press("auto-rule:agy:" + agyId);
+  const first = (await text(ui)).replace(/ +/g, " ");
+  for (const part of ["Page 1 of", rows[0]!.path, "Model guidance only", "May start paid turns"]) expect(first).toContain(part);
+  expect(await ui.find({ key: "auto-confirm" })).toBeDefined();
+  expect(state.requests).toEqual([{ op: "list" }, { op: "preview", cli: "agy", action: "enable" }]);
+  await press("auto-back");
+  await press("auto-find");
+  await press("inspect:agy:" + agyId);
+  expect((await ui.find({ key: "connect-peer" }))?.text).toContain("Pair by copy");
+  // The host gives the tree, not painted cells: a shared row would cut the invitation's own label at 28 columns.
+  const shared = (node: RenderNode): boolean => {
+    if (typeof node === "string" || !("children" in node)) return false;
+    const kids = node.children ?? [];
+    const keys = kids.map(child => typeof child !== "string" && "props" in child ? (child.props as { key?: string }).key : undefined);
+    return node.type === "Box" && keys.includes("connect-peer") && keys.includes("inspect-auto-rule") || kids.some(shared);
+  };
+  expect(shared(await ui.drawn())).toBe(true);
+  await ui.redraw({ ...pane.props, bodyColumns: 28 });
+  expect(shared(await ui.drawn())).toBe(false);
+  expect(await ui.find({ key: "inspect-auto-rule" })).toBeDefined();
+  await press("inspect-auto-rule");
+  expect(await text(ui)).toContain(rows[0]!.path);
+  await clock.advance(500);
+  await press("auto-confirm");
+  expect(state.requests.at(-1)).toEqual({ op: "apply", cli: "agy", action: "enable", token });
+  expect(await text(ui)).toContain("Rule on ≠ connected");
+  expect(state.asks).toHaveLength(0);
+  await ui.unmount();
+});
+
 test("24×5: every row, reasons and complete edit preview are reachable; disable is explicit", async ($, on) => {
   const { ui, press, state, clock } = await setup($, on);
   await ui.redraw(small);
@@ -148,8 +191,10 @@ test("24×5: every row, reasons and complete edit preview are reachable; disable
   await press("auto-disable");
   const shown = await review(ui, 5);
   for (const part of ["Edit global file", rows[1]!.path, "Disable codex?", "- " + JSON.stringify(removed)]) expect(shown).toContain(part);
+  await clock.advance(500);
   await press("auto-prev");
-  expect(await ui.find({ key: "auto-confirm" })).toBeUndefined();
+  await press("auto-confirm");
+  expect(state.requests).toHaveLength(2);
   await press("auto-next");
   await press("auto-confirm");
   expect(state.requests).toHaveLength(2);
@@ -335,7 +380,7 @@ test("Update round-trips both sides and long paths across narrow pages before ap
       if (/^[+-] /.test(text)) changes.push(text);
       else if (text.startsWith("  ") && changes.length) changes[changes.length - 1] += text.slice(2);
     }
-    if (await ui.find({ key: "auto-confirm" })) break;
+    if (!await ui.find({ key: "auto-next" })) break;
     await press("auto-next");
   }
   expect(JSON.parse(quoted)).toBe(path);

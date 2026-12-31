@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { build, CREW, NAMES, permissionCard, toText, type Geometry, type Replay } from "../src/replay/model.ts";
+import { build, CREW, NAMES, permissionCard, toText, type Replay } from "../src/replay/model.ts";
 import { crop, parse } from "../src/terminal/ansi.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const captures = { sessions: read("../src/captures/sessions.ansi"), permission: read("../src/captures/permission-review.ansi") };
 const story = Object.fromEntries(NAMES.map(name => [name, read("../src/captures/story-" + name + ".ansi")])) as Parameters<typeof build>[0];
 const r: Replay = build(story);
 const screen = (name: (typeof NAMES)[number]) => parse(story[name], 110, 30);
@@ -116,32 +115,22 @@ test("each worker sets off on its own call and returns only after finishing", ()
 
 const geometry = JSON.parse(read("../src/captures/frames.json"));
 const capture = (name: string) => ({ ansi: read(`../src/captures/${name}.ansi`), frame: geometry[name] });
-const wide = capture("permission-review-wide");
-const phone = capture("permission-review-phone");
-
-test("the site's permission captures show the whole command on one row", () => {
-  const rows = (c: { ansi: string; frame: Geometry }) => {
-    const card = permissionCard(c.ansi, c.frame);
-    return card.grid.slice(card.rows.input, card.rows.allow).map(r => r.map(c => c.ch).join("").trimEnd());
-  };
-  assert.equal(wide.frame.dock.width, 64);
-  assert.deepEqual(rows(wide), ["npm test -- card-form"]);
-  assert.equal(phone.frame.dock.width, 50);
-  assert.deepEqual(rows(phone), ["npm test -- card-form"]);
-  assert.deepEqual(rows({ ansi: captures.permission, frame: geometry["permission-review"] }), ["npm test -- card-form"]);
-  // The list and every review name the same task and agent.
-  const plain = (ansi: string, f: { cols: number; rows: number }) => toText(parse(ansi, f.cols, f.rows));
-  assert.match(plain(captures.sessions, geometry.sessions), /Fix expiry month check +opencode +Permission ›/);
-  for (const c of [{ ansi: captures.permission, frame: geometry["permission-review"] }, wide, phone]) assert.match(plain(c.ansi, c.frame), /opencode · Fix expiry month check/);
+test("the session list names the task and agent in the permission review", () => {
+  const { ansi, frame } = capture("sessions");
+  assert.match(toText(parse(ansi, frame.cols, frame.rows)), /Fix expiry month check +opencode +Permission ›/);
 });
 
-for (const [name, ansi, frame] of [["wide", () => wide.ansi, () => wide.frame], ["phone", () => phone.ansi, () => phone.frame], ["default", () => captures.permission, () => geometry["permission-review"]]] as const)
-test(`the permission notes point at the lines they explain in the ${name} capture`, () => {
-  const card = permissionCard(ansi(), frame());
+for (const [name, width] of [["permission-review", 48], ["permission-review-wide", 64], ["permission-review-phone", 50]] as const)
+test(`the permission notes point at the lines they explain in ${name}`, () => {
+  const { ansi, frame } = capture(name);
+  assert.equal(frame.dock.width, width);
+  const card = permissionCard(ansi, frame);
+  assert.match(toText(card.grid), /opencode · Fix expiry month check/);
   const line = (n: number) => card.grid[n].map(c => c.ch).join("");
   assert.match(line(0), /^‹ Sessions/);
   assert.match(line(card.rows.who), /^opencode .*▌ Permission$/);
   assert.match(line(card.rows.input), /^npm test -- card-form *$/);
+  assert.equal(card.rows.allow, card.rows.input + 1);
   assert.match(line(card.rows.where), /^no sandbox · "\/work\/checkout" *$/);
   assert.match(line(card.rows.allow), /^Reject +Allow once$/);
 });

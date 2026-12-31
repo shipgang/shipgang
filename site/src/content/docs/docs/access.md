@@ -26,13 +26,13 @@ These defaults also apply to [board workers](/docs/board/), sessions dedicated t
 
 Claude can start a session from chat without showing you the **New agent** form. To require confirmation or block launches, sends or replies, [set Claude Code’s tool permissions](/docs/mcp-tools/#control-what-claude-can-do).
 
-**Built-in Codex starts with full access unless you save a different default.** In the pane, go to **Settings → Launch defaults → codex**, choose `read-only`, then **Review default… → Save default**. Claude’s `agent_new` uses that setting. It can’t select a Codex mode from your prompt. Existing sessions keep their original access.
+**Built-in Codex starts with full access unless you save a different default.** In the pane, go to **Settings → Launch defaults → codex**, choose `read-only`, then **Save default · codex · read-only**. Claude’s `agent_new` uses that setting. It can’t select a Codex mode from your prompt. Existing sessions keep their original access.
 
 For Grok, Claude can request a different sandbox from the saved one. It can only request `off` if you already saved `off`. [Custom profiles](/docs/configuration/#agent-profiles) use their own settings.
 
 ## Choose access for a review
 
-In **Sessions → New agent**, select the agent and open **Advanced**. A **profile** is the setup used to start an agent. **Permission** controls what it may do or when it asks.
+In **Sessions → New agent**, select the agent, then **Review before sending**: the review shows its **Sandbox** and **Permission** choices. In a compact pane, choose **Access** there. A **profile** is the setup used to start an agent. **Permission** controls what it may do or when it asks.
 
 | Agent | Where to set it | Writes | Reads and network |
 | --- | --- | --- | --- |

@@ -1,12 +1,12 @@
 import type { EngineInterface, On } from "claude-code";
-import { SEARCH, TOOL } from "./names";
+import { ANY, SEARCH, TOOL } from "./names";
 import { readable } from "./read-only";
 
-// ShipGang's app sharing can hold the same turn. Its two tools refuse anything but its own open question.
+// App sharing can hold the same turn. Its two tools refuse anything but its own open question.
 const SHIPGANG = new Set(["mcp__shipgang__submit_answer", "mcp__shipgang__search_project"]);
-const BLOCKED = "This turn shows a contacts message, so it can only use Read and " + SEARCH + " on this project, then " + TOOL
+const BLOCKED = "This turn shows a contact's message, so it can only use Read and " + SEARCH + " on this project, then " + TOOL
   + ". Everything else is available again when this turn ends.";
-const PRIVATE = "This file is missing, outside the project or may hold secrets, so it can't be read for a contacts message.";
+const PRIVATE = "This file is missing, outside the project or may hold secrets, so it can't be read for a contact's message.";
 
 /** A message is information: the turn that shows it only reads the project. */
 export type ReadLock = { locked: boolean; turn?: string };
@@ -14,8 +14,8 @@ export type ReadLock = { locked: boolean; turn?: string };
 async function set($: EngineInterface, lock: ReadLock, locked: boolean) {
   if (lock.locked === locked) return;
   lock.locked = locked;
-  // ShipGang's lock reads this, so a turn both of them hold lets each one's reply through.
-  await $.state.set({ plugin: "shipgang-contacts", key: "reading" }, locked).catch(() => undefined);
+  // The app-message lock reads this, so a turn both of them hold lets each one's reply through.
+  await $.state.set({ plugin: "shipgang", key: "reading" }, locked).catch(() => undefined);
 }
 
 /** Before the turn starts: the model can already be running when turn.start is heard. */
@@ -48,7 +48,7 @@ export async function endTurn($: EngineInterface, lock: ReadLock, turnId: string
 }
 
 export function guardTools(on: On, lock: ReadLock) {
-  on("tool.call", async ($, e, next) => {
+  on("tool.call", { tool: ANY }, async ($, e, next) => {
     if (!lock.locked || e.agentId !== undefined || next.origin.plugin !== "engine") return next(e);
     const tool: string = e.tool;
     if (tool === TOOL || tool === SEARCH || tool === "ToolSearch" || SHIPGANG.has(tool)) return next(e);

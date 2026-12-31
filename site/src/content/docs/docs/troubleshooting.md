@@ -20,7 +20,7 @@ For **Run** or **Accept** on a board, check the original task and its evidence f
 
 ## Claude Code is too old
 
-Claude Code versions 2.1.323 through 2.1.346 refuse installation with `needs Claude Code >=2.1.347`. Earlier versions may let you install the plugin even though it won’t work properly.
+Claude Code versions 2.1.323 through 2.1.353 refuse installation with `needs Claude Code >=2.1.354`. Earlier versions may let you install the plugin even though it won’t work properly.
 
 Run `claude update` in your shell. Restart Claude Code and [check the installation](/docs/install/).
 
@@ -40,6 +40,16 @@ Check [availability and requirements](/docs/install/). If you have the plugin, m
 - **Pane waiting for space:** Enlarge the terminal.
 - **Clicks do nothing:** Check that your terminal forwards mouse clicks to Claude Code, or use the keyboard: press Ctrl+X then Tab to move into the pane.
 
+## /shipgang is an unknown command
+
+An old `shipgang-contacts` plugin from another marketplace is still installed, and Claude Code doesn’t load ShipGang beside it. `claude plugin list` shows that marketplace after the `@`. In your shell, run:
+
+```text
+claude plugin uninstall shipgang-contacts@<marketplace>
+```
+
+Then start a new session. A connector that still depends on `shipgang-contacts` doesn’t load either until its author updates it.
+
 ## ShipGang unavailable or unsupported protocol
 
 1. Open **Settings → Diagnostics** or the **Diagnostics** link on the error. A last-known count isn’t live. For **Previous read pending**, let Claude Code finish the previous check. **Retry** checks status again.
@@ -48,7 +58,7 @@ Check [availability and requirements](/docs/install/). If you have the plugin, m
 
 ## Codex has no read-only option
 
-In **New agent**, choose **codex → Advanced → Permission**. If `read-only` is missing, cancel the launch.
+In **New agent**, choose **codex → Review before sending** and look under **Permission** (**Access** in a compact pane). If `read-only` is missing, cancel the launch.
 
 Check **Settings → Diagnostics → CLIs**. If Codex shows **Custom**, the [agent configuration](/docs/configuration/#server-settings) overrides the built-in profile.
 

@@ -53,9 +53,8 @@ test("Task stays full width across the grid threshold, including Advanced fields
   const { ui, sent, click } = await setup($, on);
   await click("new");
   await ui.input({ key: "new-prompt", kind: "change", text: "x".repeat(180) });
-  for (const [bodyColumns, bodyRows, label] of [[45, 17, undefined], [46, 16, undefined], [46, 17, " Task"], [66, 25, " Task"]] as const) {
+  for (const [bodyColumns, bodyRows] of [[45, 17], [46, 16], [46, 17], [66, 25]] as const) {
     await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows } });
-    expect((await ui.find({ key: "new-prompt" }))?.props.label).toBe(label);
     const root = await ui.drawn();
     expect(fieldInsets(root)).toEqual([0]);
     expect(dockRows(root)).toBeLessThanOrEqual(bodyRows);
@@ -67,6 +66,27 @@ test("Task stays full width across the grid threshold, including Advanced fields
   await ui.unmount();
 });
 
+test("New agent selects installed CLIs first and keeps the profile order if the check fails", async ($, on) => {
+  let failed = false;
+  const checks = ["grok", "agy", "muse", "codex", "pi", "opencode"].map(agent => ({ agent, status: agent === "agy" ? "found" : "missing" }));
+  on("mcp.call", { tool: "agent_check" }, () => ({ value: {
+    content: [{ type: "text", text: JSON.stringify({ checks }) }], isError: failed,
+  } }));
+  const { ui, click } = await setup($, on);
+  await click("new");
+  for (const bodyRows of [20, 40]) {
+    await ui.redraw({ ...pane.props, scroll: { offset: 0, bodyRows } });
+    const labels = (await ui.findAll({ type: "Text" })).map(n => n.text).join(" ");
+    expect(labels).toMatch(/● agy.*grok.*custom/);
+  }
+  await click("back");
+  failed = true;
+  await click("new");
+  expect(await ui.find({ key: "vendor:agy" })).toBeDefined();
+  expect(await ui.find({ key: "vendor:grok" })).toBeUndefined();
+  await ui.unmount();
+});
+
 test("Tall New agent stacks CLI profiles and delivery help without changing a draft on resize", async ($, on) => {
   const { ui, manager, clock, sent, messages, click } = await setup($, on);
   manager.catalog.push(...["pi", "opencode", "muse", "codex"].map(agent => ({ agent, sandboxes: [], policy: "Agent policy" })));
@@ -74,12 +94,11 @@ test("Tall New agent stacks CLI profiles and delivery help without changing a dr
   await click("new");
   const task = "Review checkout";
   await ui.input({ key: "new-prompt", kind: "change", text: task });
-  for (const [bodyColumns, bodyRows, lines] of [[46, 33, 3], [46, 34, 4], [48, 36, 6], [66, 38, 6], [82, 48, 9], [48, 19, 2], [81, 39, 7]] as const) {
+  for (const [bodyColumns, bodyRows] of [[46, 33], [46, 34], [48, 36], [66, 38], [82, 48], [48, 19], [81, 39]] as const) {
     await ui.redraw({ ...pane.props, bodyColumns, scroll: { offset: 0, bodyRows } });
     const field = await ui.find({ key: "new-prompt" });
     expect(field?.props.value).toBe(task);
-    expect(field?.props.rows).toBe(lines);
-    expect(!!await ui.find({ type: "Text", text: "Launch profile" })).toBe(lines > 3);
+    if (bodyRows >= 34) expect(await ui.find({ type: "Text", text: "Launch profile" })).toBeDefined();
     expect(!!await ui.find({ type: "Text", text: /Only your task/ })).toBe(true);
     expect(await ui.find({ key: "review-launch" })).toBeDefined();
     const tree = await ui.drawn();
@@ -156,14 +175,20 @@ test("inline launch keeps the full task, access and cost before the one paid act
   await ui.unmount();
 });
 
-test("Launch defaults · save requires review, no launch, next form inherits, override stays local", async ($, on) => {
-  const { ui, sent, click } = await setup($, on);
+test("Launch defaults · one press saves, elevated save requires review, no launch, next form inherits, override stays local", async ($, on) => {
+  const { ui, sent, click, clock } = await setup($, on);
   await click("settings");
   await click("settings-defaults");
   expect(await ui.find({ type: "Text", text: /Saved · workspace · auto/ })).toBeDefined();
   await ui.redraw(inline);
   expect(await ui.find({ key: "vendor:custom" })).toBeUndefined();
   expect(await ui.find({ key: "start:model" })).toBeUndefined();
+  await click("sandbox:grok:strict");
+  expect((await ui.find({ key: "save-default" }))?.text).toContain("grok · strict · auto");
+  expect(await ui.find({ key: "review-default" })).toBeUndefined();
+  await click("save-default");
+  expect(sent).toEqual([{ op: "defaults", server, agent: "grok", permission: "auto", sandbox: "strict" }]);
+  expect(await ui.find({ type: "Text", text: /Default saved/ })).toBeDefined();
   await click("permission:grok:always-approve");
   await click("sandbox:grok:off");
   expect(await ui.find({ type: "Text", text: /No sandbox · can write outside/ })).toBeDefined();
@@ -171,22 +196,25 @@ test("Launch defaults · save requires review, no launch, next form inherits, ov
   await click("sandbox:grok:workspace");
   expect(await ui.find({ key: "save-default" })).toBeUndefined();
   await click("review-default");
-  expect(sent).toHaveLength(0);
+  expect(sent).toHaveLength(1);
   await click("save-default");
-  expect(sent).toEqual([{ op: "defaults", server, agent: "grok", permission: "always-approve", sandbox: "workspace" }]);
+  expect(sent[1]).toEqual({ op: "defaults", server: next, agent: "grok", permission: "always-approve", sandbox: "workspace" });
   expect(await ui.find({ type: "Text", text: /Default saved/ })).toBeDefined();
   await click("back");
   await click("agents");
   await click("new");
   await click("advanced");
+  await click("choose-model");
+  await click("review-access");
   expect(await ui.find({ type: "Text", text: /● always-approve/ })).toBeDefined();
   await click("permission:grok:auto");
   await click("sandbox:grok:strict");
-  await click("choose-model");
+  await click("access-done");
   expect(await readReview(ui)).toContain("strict");
   expect(await ui.find({ type: "Text", text: /No task sent/ })).toBeDefined();
+  await clock.advance(450);
   await click("start:model");
-  expect(sent[1]).toEqual({ op: "create", server: next, agent: "grok", permission: "auto", sandbox: "strict", cwd: "/project", alias: "" });
+  expect(sent[2]).toEqual({ op: "create", server: next, agent: "grok", permission: "auto", sandbox: "strict", cwd: "/project", alias: "" });
   await ui.unmount();
 });
 
@@ -194,13 +222,15 @@ test("access defaults · change vendor clears permission, stale review cannot sa
   const { ui, manager, sent, clock, click } = await setup($, on);
   await click("new");
   await ui.input({ key: "new-prompt", kind: "change", text: "draft stays" });
-  await click("advanced");
+  await click("review-launch");
   await click("permission:grok:always-approve");
+  await click("edit-launch");
+  await click("advanced");
   await click("edit-default");
   await click("vendor:agy");
   expect(await ui.find({ key: "permission:grok:auto" })).toBeUndefined();
   await click("permission:agy:default");
-  await click("review-default");
+  expect((await ui.find({ key: "save-default" }))?.text).toContain("agy");
   manager.server = next;
   await clock.advance(2200);
   expect(await ui.find({ key: "save-default" })).toBeUndefined();
@@ -212,30 +242,28 @@ test("access defaults · change vendor clears permission, stale review cannot sa
 });
 
 test("new Grok · elevated launch is explicit and a sandbox change cancels its review", async ($, on) => {
-  const { ui, sent, click } = await setup($, on);
+  const { ui, sent, click, clock } = await setup($, on);
   await click("new");
   await click("advanced");
-  await click("permission:grok:always-approve");
-  expect(await ui.find({ key: "start:model" })).toBeUndefined();
+  expect(await ui.find({ key: "permission:grok:always-approve" })).toBeUndefined();
   await click("choose-model");
+  await click("permission:grok:always-approve");
   expect(await ui.find({ key: "start:model" })).toBeUndefined();
   await click("ack-access");
   expect(await ui.find({ key: "start:model" })).toBeDefined();
-  await click("edit-launch");
   await click("sandbox:grok:off");
-  expect(await ui.find({ key: "start:model" })).toBeUndefined();
-  await click("choose-model");
   expect(await ui.find({ key: "start:model" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /outside the project/ })).toBeDefined();
   await click("ack-access");
   expect(sent).toHaveLength(0);
+  await clock.advance(450);
   await click("start:model");
   expect(sent).toEqual([{ op: "create", agent: "grok", alias: "", cwd: "/project", server, permission: "always-approve", sandbox: "off" }]);
   await ui.unmount();
 });
 
 for (const writable of [true, false]) test("Choose model first · live writable offer " + writable, async ($, on) => {
-  const { ui, sent, sessions, messages, focus, click } = await setup($, on);
+  const { ui, sent, sessions, messages, focus, click, clock } = await setup($, on);
   const task = "Hold this until I choose a model";
   await ui.redraw({ ...pane.props, scroll: { offset: 0, bodyRows: 17 } });
   await click("new");
@@ -254,6 +282,7 @@ for (const writable of [true, false]) test("Choose model first · live writable 
   sessions.push({ id: "fixture", instance: next, revision: next + ":1", agent: "grok", status: "done", canSend: true,
     cwd: "/project", sandbox: "workspace", transcript: "/transcript", current: "", recent: [],
     settings: [{ id: "model", name: "Model", current: "a", writable, options: [{ value: "a", name: "Model A" }, { value: "b", name: "Model B" }] }] });
+  await clock.advance(450);
   await click("start:model");
   expect(sent).toEqual([{ op: "create", agent: "grok", cwd: "/project", alias: "", server, permission: "auto" }]);
   if (writable) {
@@ -422,6 +451,7 @@ test("a server with other access labels keeps the pane and locks that agent to i
   expect(await ui.find({ key: "permission:grok:always-approve" })).toBeUndefined();
   expect(await ui.find({ type: "Text", text: /older wording/ })).toBeDefined();
   await click("choose-model");
+  await clock.advance(450);
   await click("start:model");
   expect(sent).toEqual([{ op: "create", server, agent: "grok", permission: "auto", cwd: "/project", alias: "" }]);
   await ui.unmount();

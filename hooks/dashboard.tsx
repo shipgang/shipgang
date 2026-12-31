@@ -28,7 +28,7 @@ const TINY_MARGIN = 8;
 const SEARCH_WIDE = 68;
 const DOCK_CHROME = 5;
 const HOME_FOOTER = 1;
-const FULL_FOOTER = "   New agent   Find terminal Narrower pane ".length;
+const FULL_FOOTER = "   New agent   Find terminal  Narrower ".length;
 const INSTANCE_SUFFIX = 8;
 const SHORT_PAGER = 30;
 
@@ -203,10 +203,9 @@ export async function dashboard($: EngineInterface, e: Pane, view: View, manager
     {allSessions($, e, all, height, compact || height < DOCK_MIN, issue, !!peers.loading, open)}
   </Box>;
   const { rows } = screen.home(all);
-  const left = width < FULL_FOOTER ? 1 : 2;
-  const resizeLabel = ui.large ? "Narrower pane" : "Wider pane";
   const tight = width < FULL_FOOTER;
-  const resizeText = tight && ui.large ? "Narrower" : resizeLabel;
+  const left = tight ? 1 : 2;
+  const resizeText = ui.large ? "Narrower" : "Wider";
   const find = tight ? "Find" : "Find terminal";
   const empty = !rows.length && !issue && !banner;
   const warning = rows.find(item => item.warning)?.warning;
@@ -234,8 +233,8 @@ export async function dashboard($: EngineInterface, e: Pane, view: View, manager
         <Text bold>No agents yet.</Text>
         {height > SHORT && <Text>Ask Claude to hand a task to an agent{first ? ", or start one yourself:" : "."}</Text>}
       </Box>}
-      <Box justifyContent="space-between" flexWrap="wrap" columnGap={1} marginTop={gap}>
-        {first && <Button plain key="new" onPress={() => startForm($, manager, first)}><Text {...primaryAction}>{tight ? "New" : " New agent "}</Text></Button>}
+      <Box justifyContent="space-between" flexWrap="wrap" columnGap={2} marginTop={gap}>
+        {first && <Button plain key="new" autoFocus={empty || undefined} onPress={() => startForm($, manager, first)}><Text {...primaryAction}>{tight ? "New" : " New agent "}</Text></Button>}
         <Button plain key="peers" onPress={() => switchPage($, "peers", terminal)}><Text color={ink.focus}>{find}</Text></Button>
         <Button plain key="resize" onPress={() => resize($)}>{resizeText}</Button>
       </Box>

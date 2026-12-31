@@ -8,7 +8,7 @@ sidebar:
   order: 10
 ---
 
-Set up one agent to start. Use Claude Code **2.1.347 or newer** in a terminal and Node.js **22.18 or newer** (**22.19** for Pi). [Check platform support](/docs/limits/#platform-coverage).
+Set up one agent to start. Use Claude Code **2.1.354 or newer** in a terminal and Node.js **22.18 or newer** (**22.19** for Pi). [Check platform support](/docs/limits/#platform-coverage).
 
 ## Check what ShipGang can find
 

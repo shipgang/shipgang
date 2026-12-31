@@ -5,7 +5,7 @@ import { at, curlConfig, CURL, replyOf } from "./relay-net";
 export const PORT = 47621;
 export const PROBE_MS = 1500;
 export const PIN = /^[A-Za-z0-9+/]{43}=$/;
-export const JOIN_HOW = "/contacts join <address> <code> <pin>";
+export const JOIN_HOW = "/shipgang join <address> <code> <pin>";
 export type Found = { name: string; address: string };
 type Peer = { name: string; ip: string };
 
@@ -56,14 +56,14 @@ export async function findRelays($: EngineInterface): Promise<Found[] | string> 
   const peers = await tailscale($);
   if (peers === undefined) return "Tailscale is not running here, so nothing to look through.";
   const found = (await Promise.all(peers.map(async p => await helloPin($, "https://" + p.ip + ":" + PORT) ? p : undefined))).filter(p => !!p);
-  if (!found.length) return "No machine of this tailnet answers as a contacts relay on port " + PORT + ".";
+  if (!found.length) return "No machine of this tailnet answers as a relay on port " + PORT + ".";
   return found.map(p => ({ name: p.name, address: p.ip + ":" + PORT }));
 }
 
 export async function find($: EngineInterface) {
   const found = await findRelays($);
   if (typeof found === "string") return found + " Paste the line the relay printed: " + JOIN_HOW;
-  return "Relays on this tailnet:\n" + found.map(p => "  " + p.name + "  " + p.address + "   /contacts join " + p.name + " <code>").join("\n")
+  return "Relays on this tailnet:\n" + found.map(p => "  " + p.name + "  " + p.address + "   /shipgang join " + p.name + " <code>").join("\n")
     + "\nThe code is the one the relay machine shows.";
 }
 

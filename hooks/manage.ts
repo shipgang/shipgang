@@ -87,7 +87,8 @@ export async function manage($: EngineInterface, action: Management & { op: Excl
     if (form) {
       const view = await getView($);
       const entry = view.manager?.catalog.find(v => v.agent === form.agent);
-      if (!form.formId || !form.confirm || original || !view.shown || !view.manager || !entry
+      // Only a start needs its review; a default saves in one press, and elevated access gets its review from the form.
+      if (!form.formId || (!form.confirm && action.op !== "defaults") || original || !view.shown || !view.manager || !entry
         || launchKey(view.manager.server, entry) !== form.option || (await location($)).page !== "agents"
         || (entry.locked && (action.op === "defaults" || (action.op === "create" && action.permission !== entry.permission)))
         || !await changeLaunch($, form, pending)) return;

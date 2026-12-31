@@ -13,8 +13,9 @@ async function setup($: Engine, on: On, fromPeers = false) {
     agentReads: 0, copied: "", sends: [] as { argv: readonly string[]; stdin?: unknown }[], calls: [] as string[],
     native: [] as { id: string; cli: string; name: string; route?: string; pin?: string; mapped?: boolean }[],
     control: undefined as undefined | ((data: { op: string; text: string; id: string }) => object),
-    answer: "synthetic answer", waiting: [{ name: "frontend", id, cli: "custom-cli" }], fail: false,
-    agents: ["codex", "some-cli"], toasts: [] as string[], wait: undefined as Promise<void> | undefined,
+    answer: "synthetic answer", waiting: [{ name: "frontend", id, cli: "custom-cli" }], fail: false, scanFail: false,
+    agents: ["codex", "some-cli"], toasts: [] as string[], wait: undefined as Promise<void> | undefined, scanWait: undefined as Promise<void> | undefined,
+    claude: [] as { name: string; ref: string; status: string }[], listFail: false,
   };
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.panes", () => ({ value: [{ id: pane.requestId, title: "ShipGang", isFocused: true, isShown: true, isPlaced: true }] }));
@@ -24,7 +25,7 @@ async function setup($: Engine, on: On, fromPeers = false) {
   on("session.id", () => ({ value: id }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("command.register", () => ({ value: { command: "shipgang" } }));
-  on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
+  on("tool.call", { tool: "ListAgents" }, () => ({ result: state.listFail ? {} : { listing: "", sections: [{ kind: "sessions", rows: state.claude, total: state.claude.length }] } }));
   on("mcp.call", { tool: "agent_list" }, (_, e) => { state.agentReads++; return { value: { content: [], isError: false, structuredContent: {
     panelProtocol: "intent-v1", ...(!!e.args.manager && { manager: { protocol: "manager-v1", server: id, catalog: [], history: [] } }),
     sessions: state.agents.map(agent => ({ id: agent, instance: agent + "-instance", alias: "build-" + agent, agent, status: "done",
@@ -35,7 +36,9 @@ async function setup($: Engine, on: On, fromPeers = false) {
     state.calls.push(op);
     const result = (value: object) => ({ value: { exitCode: 0, stdout: JSON.stringify(value), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
     if (op === "control" && state.control) return result(state.control(JSON.parse(String(e.init?.stdin))));
-    if (op === "running") return result({ sessions: e.argv[3] === "auto" ? state.native : [], unavailable: [] });
+    if (op === "running" && state.scanWait) { const wait = state.scanWait; state.scanWait = undefined; await wait; }
+    if (op === "running") return state.scanFail ? { value: { exitCode: 1, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }
+      : result({ sessions: e.argv[3] === "auto" ? state.native : [], unavailable: [] });
     if (op === "list") return result({ waiting: state.waiting });
     if (op !== "ask") throw new Error("unexpected " + op);
     state.sends.push({ argv: e.argv, stdin: e.init?.stdin });
@@ -145,7 +148,6 @@ test("Connect once: re-open after pin rotation, recover a lost send receipt from
   await ui.press({ key: "live-exit" });
   await ui.press({ key: first });
   expect(await ui.find({ key: "connect-peer" })).toBeDefined();
-  expect(await ui.find({ key: "find-orca" })).toBeUndefined();
   await ui.redraw(small);
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
   await ui.press({ key: "connect-peer" });
@@ -234,8 +236,9 @@ test("empty list offers an invitation, never shares automatically and refreshes 
   await ui.unmount();
 });
 
-test("detected terminals show on Peers before sharing and follow native renames, not namesakes", async ($, on) => {
-  const { ui, state } = await setup($, on);
+test("detected terminals show on Peers before sharing and follow native renames, not namesakes; the open list rescans itself", async ($, on) => {
+  const { ui, state, clock } = await setup($, on);
+  const scans = () => state.calls.filter(op => op === "running").length;
   const other = "98765432-4444-4444-9999-222222222222";
   state.native = [{ id, cli: "agy", name: "Build" }, { id: other, cli: "future-cli", name: "Build" }];
   await ui.press({ key: "live-exit" });
@@ -245,19 +248,48 @@ test("detected terminals show on Peers before sharing and follow native renames,
   await ui.input({ key: "filter", text: "AGY", kind: "change" });
   expect(await ui.find({ key: "inspect:future-cli:" + other })).toBeUndefined();
   state.native[0]!.name = "Important plan";
-  await ui.press({ key: "refresh" });
+  await clock.advance(6000);
   expect((await ui.find({ key: button }))?.text).toContain("Important plan");
   await ui.input({ key: "filter", text: "AGY important", kind: "change" });
   await ui.press({ key: button });
   expect(await ui.find({ key: "live-send" })).toBeUndefined();
   await ui.press({ key: "inspect-copy-id" });
   expect(state.copied).toBe(id);
+  const before = scans();
+  await clock.advance(6000);
+  expect(scans()).toBe(before);
   state.native[0]!.name = "Final plan";
   await ui.press({ key: "inspect-refresh" });
   expect(await ui.find({ type: "Text", text: /Final plan/ })).toBeDefined();
+  expect(await ui.find({ key: "connect-peer" })).toBeDefined();
   state.native = [];
   await ui.press({ key: "inspect-refresh" });
-  expect(await ui.find({ key: "inspect-invite" })).toBeUndefined();
+  expect(await ui.find({ key: "connect-peer" })).toBeUndefined();
+  await ui.press({ key: "inspect-back" });
+  state.native = [{ id, cli: "agy", name: "Important plan" }];
+  state.claude = [{ name: "agy important notes", ref: "abc123", status: "idle" }];
+  await clock.advance(6000);
+  expect(await ui.find({ key: "choose:abc123" })).toBeDefined();
+  state.scanFail = true;
+  state.listFail = true;
+  await clock.advance(6000);
+  expect(await ui.find({ type: "Text", text: /Terminal discovery unavailable/ })).toBeDefined();
+  expect(await ui.find({ key: button })).toBeDefined();
+  expect(await ui.find({ key: "choose:abc123" })).toBeDefined();
+  state.listFail = false;
+  const failed = scans();
+  state.scanFail = false;
+  await clock.advance(12000);
+  expect(scans()).toBe(failed);
+  await ui.press({ key: "refresh" });
+  expect(scans()).toBe(failed + 1);
+  let release!: () => void;
+  state.scanWait = new Promise<void>(resolve => { release = resolve; });
+  await clock.advance(6000);
+  expect(scans()).toBe(failed + 2);
+  await ui.press({ key: "refresh" });
+  expect(scans()).toBe(failed + 3);
+  release();
   expect(state.sends).toHaveLength(0);
   await ui.unmount();
 });

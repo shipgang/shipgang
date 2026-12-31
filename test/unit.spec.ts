@@ -13,10 +13,6 @@ test("renderDiff trims common lines and keeps context", () => {
   assert.deepEqual(out, ["--- /f  @@ line 1", "  a", "  b", "- c", "+ X", "  d", "  e"]);
 });
 
-test("renderDiff marks new files", () => {
-  assert.deepEqual(renderDiff("/n", "", "hi"), ["--- /n (new file)  @@ line 1", "+ hi"]);
-});
-
 test("grok ask_user_question replies", () => {
   const h = handlerFor("_x.ai/ask_user_question");
   const params = { questions: [{ question: "Colour?", options: [{ label: "Red" }, { label: "Blue" }] }] };

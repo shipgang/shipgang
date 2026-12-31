@@ -6,6 +6,7 @@ import { openLive } from "./live-chat";
 import { backFromPeer, bodyRows, cardRows, matchingRunning, runningDetail, runningRows, pairButton, sessionTag, terminalCard } from "./running";
 import { livePage } from "./live-peers";
 import { openSettings, settingsPage } from "./auto-settings";
+import type { AutoCLI } from "../shared/auto-connect";
 import { appsPage } from "./apps";
 import { deliver, draft } from "./outbox";
 import { permissionLines } from "./composer";
@@ -18,6 +19,7 @@ const MIN_HEADER = 40;
 const TOOLS_WIDTH = "Pair by copy ›  Ask once  Setup".length;
 const MIN_ROWS = 5;
 const MIN_COLUMNS = 24;
+const OPEN_HINT = "Open a CLI in another terminal. It shows here.";
 type Pane = RenderInput<"Pane">;
 
 const searchKey = (cli: string | undefined, filter: string) => JSON.stringify([cli, filter]);
@@ -98,15 +100,20 @@ export async function searchPeers($: EngineInterface, terminal: boolean) {
   await loadPeers($, terminal);
 }
 
+async function reviewRule($: EngineInterface, cli: string) {
+  await navigate($, { inspect: undefined });
+  await openSettings($, undefined, cli as AutoCLI, true);
+}
+
 export async function peersPage($: EngineInterface, e: Pane, terminal: boolean, waiting: number) {
   const { Box, Button, Text, Input } = $.ui.resolve(e);
   const { peer, filter, apps, appsAlias, live, inspect, settings, setupCli } = await location($);
   if (terminal && settings) return settingsPage($, e, settings);
-  if (terminal && inspect) return runningDetail($, e, inspect, await members($));
+  if (terminal && inspect) return runningDetail($, e, inspect, await members($), cli => reviewRule($, cli));
   if (terminal && live) return livePage($, e);
   if (terminal && apps) return appsPage($, e, apps, appsAlias);
   if (peer) return compose($, e, peer);
-  const { items, loading, notice, running, scanIssue } = await members($);
+  const { items, loading, notice, running, scanIssue, rulesOff } = await members($);
   const { width, inset } = paneGrid(e);
   const rows = e.props.scroll.bodyRows;
   const back = <Button plain key="agents" onPress={async () => {
@@ -157,10 +164,10 @@ export async function peersPage($: EngineInterface, e: Pane, terminal: boolean, 
     {!!issue && (!tight || !keys.length || !pages || keys.length === 1) && <Text color="warning" wrap="truncate-end">{tight ? "Partial · check terminal" : issue}</Text>}
     {!keys.length && <Box flexDirection="column" paddingX={inset}>
       {loading ? <Text dimColor>Finding sessions…</Text> : !issue && <Text>{needle ? "No matches" : claudeOnly ? "No other Claude sessions" : narrow ? "No other terminals" : "No other terminals found."}</Text>}
-      {!loading && !setupCli && terminal && !needle && !issue && space >= 2 && <Text dimColor>{width >= "Open a CLI in another terminal, then Refresh.".length ? "Open a CLI in another terminal, then Refresh." : "Open a CLI, then Refresh"}</Text>}
-      {!loading && standalone && <Box flexDirection="column"><Text dimColor>Open CLI, then Refresh</Text>{pairButton($, e)}</Box>}
+      {!loading && !setupCli && terminal && !needle && !issue && space >= 2 && <Text dimColor>{width >= OPEN_HINT.length ? OPEN_HINT : "Open a CLI · it shows here"}</Text>}
+      {!loading && standalone && <Box flexDirection="column"><Text dimColor>Open CLI · it shows here</Text>{pairButton($, e)}</Box>}
     </Box>}
-    {runningRows($, e, terminals.slice(start, end))}
+    {runningRows($, e, terminals.slice(start, end), rulesOff ?? [], cli => reviewRule($, cli))}
     {end > terminals.length && <Box flexDirection="column" paddingX={inset}>
       {matches.slice(localStart, end - terminals.length).map(p => terminalCard($, e, {
         key: "choose:" + p.ref, title: p.name, cli: "Claude", source: "Native", ref: "[" + p.ref + "]",

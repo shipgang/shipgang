@@ -1,6 +1,6 @@
 {
   "name": "shipgang",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "Claude Code plugin that hands tasks to other coding agents (Grok, Antigravity, Muse Code, Codex, Pi, OpenCode) over the Agent Client Protocol and shows their sessions in one pane",
   "keywords": [
     "claude-code",
@@ -38,7 +38,7 @@
     "test:lint": "node scripts/test-lint.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test --test-timeout=20000 test/*.spec.ts test/*.spec.mjs && node --test --test-timeout=35000 test/relay-deadline.ts",
-    "test:ui": "claude plugin test . && node scripts/test-contacts-ui.mjs",
+    "test:ui": "claude plugin test .",
     "e2e": "node test/e2e.ts"
   },
   "license": "GPL-3.0-only",

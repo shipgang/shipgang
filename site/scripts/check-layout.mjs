@@ -26,6 +26,7 @@ const replayState = page => page.evaluate(() => {
 try {
   chrome = await browser();
   const list = await pages();
+  const withReplay = [];
   for (const mode of MODES) {
     for (const width of WIDTHS) {
       const context = await chrome.newContext({ viewport: { width, height: 800 }, javaScriptEnabled: mode.javaScriptEnabled, reducedMotion: mode.reducedMotion, colorScheme: "light" });
@@ -88,6 +89,7 @@ try {
         for (const frame of look.cut) problems.push(`${where(path)}: terminal frame cut off without a scroll stop: ${frame}`);
         if (!look.font) problems.push(`${where(path)}: terminal frames are not in the ShipGang Term font`);
         const replay = await replayState(page);
+        if (replay && width === 1440 && mode.javaScriptEnabled && mode.reducedMotion === "no-preference") withReplay.push(path);
         if (replay && (!mode.javaScriptEnabled || mode.reducedMotion === "reduce")) {
           await page.waitForTimeout(1500);
           const later = await replayState(page);
@@ -101,13 +103,8 @@ try {
   }
 
   // With scripts and motion the replay plays: the pane leaves the finished list within one round.
-  const withReplay = [];
   {
     const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } });
-    for (const path of list) {
-      await page.goto(server.url + path, { waitUntil: "load" });
-      if (await page.locator(".sg-replay").count()) withReplay.push(path);
-    }
     for (const path of withReplay) {
       await page.goto(server.url + path, { waitUntil: "load" });
       await page.locator(".sg-replay").scrollIntoViewIfNeeded();

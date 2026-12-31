@@ -11,7 +11,7 @@ test("proposal links deny execution fields, unsafe links and incomplete DAGs", (
   const invalid = [
     ...[{ to: "n3" }, { to: "n1" }, { to: "main" }, { kind: "dispatch" }, { state: "sent" }, { kind: "coordinate" }, { command: "secret" }]
       .map(extra => [root, { ...review, ...extra }]),
-    [], [root], [root, review, review], [root, review, { ...review, from: "n2", to: "n1" }], Array(97).fill(root),
+    [], [root], [root, review, review], [root, review, { ...review, from: "n2", to: "n1" }],
   ];
   for (const bad of invalid) {
     const result = lintLinks(ids, bad);

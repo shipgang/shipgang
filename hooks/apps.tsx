@@ -47,20 +47,23 @@ async function requests($: EngineInterface) {
   return { offers: offers.sort((a, b) => a.expires - b.expires), warning: truncated ? "Partial request list" : undefined };
 }
 
-async function load($: EngineInterface, active: Screen, notice?: Notice) {
+async function load($: EngineInterface, active: Screen, notice?: Notice, look = false) {
   // Leave room in a 10s press for tool setup, socket readiness and teardown.
   const budget = notice ? POST_CHANGE_MS : SCAN_MS;
   const snapshot = await readWithDeadline($, grants($), budget).catch(() => undefined);
-  const paired = snapshot && !snapshot.local && (snapshot.alias || active.offers);
-  const found: Pick<Screen, "warning" | "offers"> = paired
+  const paired = snapshot && !snapshot.local && (snapshot.alias || active.offers || look);
+  let found: Pick<Screen, "warning" | "offers"> = paired
     ? await readWithDeadline($, requests($), budget).catch(() => ({ offers: [], warning: UNAVAILABLE })) : {};
+  if (look && !snapshot?.alias && !found.offers?.length) found = { warning: found.warning };
+
   const warning = snapshot ? found.warning : "Grants unknown. Refresh or check /shipgang channels.";
   await show($, active.token, { snapshot, ...found, warning, notice });
 }
 
-export async function openApps($: EngineInterface, token?: string, paired = false) {
-  const active = await show($, token, { busy: "Checking local apps…", offers: paired ? [] : undefined });
-  if (active) await load($, active);
+// "look" opens on the waiting requests when there are any, else on the choice of audience.
+export async function openApps($: EngineInterface, token?: string, mode: "look" | "paired" | "choose" = "look") {
+  const active = await show($, token, { busy: "Checking local apps…", offers: mode === "paired" ? [] : undefined });
+  if (active) await load($, active, undefined, mode === "look");
 }
 
 function blocked(snapshot: Snapshot, choice: Choice, now: number) {
@@ -89,6 +92,8 @@ async function apply($: EngineInterface, view: Screen, snapshot: Snapshot, choic
 }
 
 type Pane = RenderInput<"Pane">;
+type Line = { text: string; highlight?: boolean; warn?: boolean; key?: boolean };
+const WIDE_FOOTER = 36;
 function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, choice: Choice, now: number, rows: number) {
   const { Box, Button, Text } = $.ui.resolve(e);
   const { width, inset } = paneGrid(e);
@@ -106,17 +111,18 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
   const layout = [e.props.placement, width, rows, issue].join(":");
   if (view.layout !== layout) { view.layout = layout; view.step = 0; view.since = now; }
   const code = offer && matchCode(offer.code);
-  const identity = allOff ? [{ text: scope, highlight: true }] : [
+  // The key lines say who, where and what it may do; the confirm shows from the page where they end.
+  const identity: Line[] = allOff ? [{ text: scope, highlight: true }] : [
     ...(enable ? [{ text: "Any app on your OS account can ask.", warn: true }] : []),
     { text: (local ? "Access    " : "App       ") + app, highlight: true }, { text: "Alias     @" + alias },
     { text: "Session   " + (local && !enable ? snapshot.sessionId : snapshot.sessionId.slice(0, REF_LENGTH) + " · here") },
     ...(code ? [{ text: "Match     " + code, highlight: true }, { text: "Cancel if codes differ." }] : []),
   ];
-  const policy = issue ? [{ text: issue, warn: true }] : enable || offer ? [
-    ...(remember ? [{ text: "New & resumed terminal chats share" }, { text: "across projects until you turn it off." }] : []),
-    { text: "May start paid turns.", warn: true },
-    { text: "Apps can ask for project work or files." },
-    { text: remember ? "Apps can steer Claude within its rights." : "Your tool permissions still apply." },
+  const policy: Line[] = issue ? [{ text: issue, warn: true }] : enable || offer ? [
+    ...(remember ? [{ text: "New & resumed terminal chats share", key: true }, { text: "across projects until you turn it off.", key: true }] : []),
+    { text: "May start paid turns.", warn: true, key: true },
+    { text: "Apps can ask for project work or files.", key: true },
+    { text: remember ? "Apps can steer Claude within its rights." : "Your tool permissions still apply.", key: true },
     { text: "Replies go straight to the app." },
     ...(remember ? [] : [{ text: enable ? "Ends with this session." : "Re-pair after restart." }]),
   ] : [
@@ -124,7 +130,7 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
       : local && snapshot.pref.automatic ? [{ text: "New chats (even /clear) still share." }] : []),
     { text: "Stops new questions." }, { text: "Drops pending replies." }, { text: "Work already sent can still run." },
   ];
-  const lines = [...identity, ...policy].flatMap(({ text, ...style }, i) => {
+  const lines = [...identity.map(line => ({ ...line, key: true })), ...policy].flatMap(({ text, ...style }, i) => {
     const chunks = [];
     while (text.length > size) {
       const space = text.lastIndexOf(" ", size);
@@ -140,36 +146,30 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
   const step = view.step ?? 0;
   const since = view.since;
   const pages = Math.ceil(lines.length / limit);
-  const summary = step === pages;
-  const more = step < pages - 1 || (pages > 1 && !issue && !summary);
+  const more = step < pages - 1;
+  const ready = !issue && step >= Math.floor(lines.findLastIndex(line => line.key) / limit);
+  const arrows = width < WIDE_FOOTER;
   const back = async () => { await show($, view.token, { ...view, choice: undefined, step: 0, layout: undefined }); };
   const go = async (page: number) => { await show($, view.token, { ...view, step: page, since: await $.clock.now() }); };
   return <Box flexDirection="column" paddingX={inset}>
     <Box flexDirection="column" {...(inset ? panel : {})} borderColor={ink.focus}>
-      {!!inset && <Text color={ink.focus} bold>{title}</Text>}
-      {summary && <Box flexDirection="column">
-        {enable && alias && alias.length + 1 <= size && <Text color="warning">Any app on this account</Text>}
-        <Text bold color={ink.focus}>{app.slice(0, size)}</Text>
-        {app.length > size && <Text bold color={ink.focus}>{app.slice(size)}</Text>}
-        {code && <Text bold>Match     {code}</Text>}
-        {local && !allOff && <Text bold>@{alias}</Text>}
-      </Box>}
-      {!summary && lines.slice(step * limit, (step + 1) * limit).map((line, index) =>
+      {!!inset && <Box justifyContent="space-between"><Text color={ink.focus} bold>{title}</Text>{pages > 1 && <Text dimColor>{"Page " + (step + 1) + " of " + pages}</Text>}</Box>}
+      {lines.slice(step * limit, (step + 1) * limit).map((line, index) =>
         <Box key={String(index)} marginTop={gap && (index === 0 && spacious || line.i === identity.length && lines[step * limit + index - 1]?.i !== line.i) ? 1 : 0}>
           <Text bold={"highlight" in line} color={"highlight" in line ? ink.focus : "warn" in line ? "warning" : undefined}>{line.text}</Text>
         </Box>)}
     </Box>
     <Box marginTop={spacious ? 1 : 0} justifyContent="space-between">
       <Button plain key="apps-cancel" onPress={back}>Cancel</Button>
-      {step > 0 && more && <Button plain key="apps-previous" onPress={() => go(step - 1)}>‹ Prev</Button>}
-      {more ? <Button plain key="apps-more" onPress={() => go(step + 1)}>Next ›</Button>
-        : issue ? <Button plain key="apps-reload" onPress={() => openApps($, view.token)}>Refresh</Button>
-        : <Button plain key={allOff ? "local-stop-all" : remember ? "local-save" : local ? enable ? "local-share" : "local-stop" : offer ? "apps-pair" : "apps-revoke"} onPress={() => {
+      {step > 0 && <Button plain key="apps-previous" onPress={() => go(step - 1)}>{arrows ? "‹" : "‹ Prev"}</Button>}
+      {!inset && pages > 1 && <Text dimColor>{step + 1}/{pages}</Text>}
+      {more && <Button plain key="apps-more" onPress={() => go(step + 1)}>{arrows ? "›" : "Next ›"}</Button>}
+      {issue ? !more && <Button plain key="apps-reload" onPress={() => openApps($, view.token)}>Refresh</Button>
+        : ready && <Button plain key={allOff ? "local-stop-all" : remember ? "local-save" : local ? enable ? "local-share" : "local-stop" : offer ? "apps-pair" : "apps-revoke"} onPress={() => {
           if (view.layout === layout && view.step === step && view.since === since) return confirm($, view, snapshot, choice);
         }}>
           {offer || enable ? <Text {...primaryAction}>{remember ? " Enable " : enable ? " Share " : " Pair app "}</Text> : <Text color="error" bold>{allOff ? "Stop all" : local ? "Stop here" : " Revoke "}</Text>}
         </Button>}
-      {step > 0 && !more && <Button plain key="apps-previous" onPress={() => go(step - 1)}>‹ Prev</Button>}
     </Box>
   </Box>;
 }
@@ -240,7 +240,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
         <Text>{width < LONG_ROW ? "Replies go to the app." : "Replies go straight to the app."}</Text>
         {auto && full && <Text color="warning">New and resumed chats share by default.</Text>}
         <Box key="paired-card" justifyContent="space-between" hover={{ backgroundColor: ink.surface }} marginTop={roomy ? 1 : 0}>
-          <Button key="apps-paired" plain onPress={() => openApps($, token, true)}><Box flexDirection="column">
+          <Button key="apps-paired" plain onPress={() => openApps($, token, "paired")}><Box flexDirection="column">
             <Text color={ink.focus} bold>{packed ? "Pair one app" : "Pair one app ›"}</Text>
             {roomy && <Text dimColor>Review the app and matching code.</Text>}
           </Box></Button>
@@ -278,9 +278,9 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
   }
   return <Box flexDirection="column" paddingX={inset}>
     <Box justifyContent="space-between">
-      <Button plain key="apps-back" onPress={view?.offers && !snapshot?.alias ? () => openApps($, token) : back}>{view?.offers && !snapshot?.alias ? "‹ Apps" : "‹ Settings"}</Button>
+      <Button plain key="apps-back" onPress={view?.offers && !snapshot?.alias ? () => openApps($, token, "choose") : back}>{view?.offers && !snapshot?.alias ? "‹ Apps" : "‹ Settings"}</Button>
       <Text bold color={ink.accent}>{roomy ? view?.offers ? "App pairing" : "Sharing" : "Apps"}</Text>
-      {!view?.busy && <Button plain key="apps-refresh" onPress={() => openApps($, token, !!view?.offers)}>Refresh</Button>}
+      {!view?.busy && <Button plain key="apps-refresh" onPress={() => openApps($, token, view?.offers ? "paired" : "look")}>Refresh</Button>}
     </Box>
     {auto && !stale && <Button key="local-disable-all" plain onPress={() => choose({ kind: "all-off" })}><Text color="error">Stop all Local ›</Text></Button>}
     {view?.busy && <Text dimColor>{view.busy}</Text>}

@@ -1,9 +1,9 @@
 import { openBoard } from "./board-entry";
 import { expect, mock, test, type Engine } from "claude-code/testing";
-import { paneAt } from "./dock-rows";
+import { dockRows, paneAt } from "./dock-rows";
 import { beginTeamPermission, leavePermission, teamPermissionFrame, teamStep, teamVisible } from "../hooks/permission-state";
 import { fingerprint } from "../hooks/outbox";
-import type { On, RenderNode } from "claude-code";
+import type { On } from "claude-code";
 import type { TeamControl, TeamQuery, TeamRun, TeamSnapshot, TeamSummary, TeamTask, TeamWorker } from "../types";
 
 const pane = paneAt(36, 5, "inline");
@@ -346,13 +346,13 @@ test("Team results and truncation remain visible during both user review decisio
   state.run = { ...run, result: { text: "Reviewed output\n  tests passed", truncated: true, stop: "end_turn" } };
   await ui.redraw({ ...pane.props, bodyColumns: 48, placement: "dock", scroll: { offset: 0, bodyRows: 24 } });
   await click("task:4");
-  for (const key of ["accept", "reject"]) {
-    await click(key);
+  for (const key of ["", "reject"]) {
+    if (key) await click(key);
     expect((await ui.find({ type: "Text", text: /Reviewed output/ }))?.text).toBe("Reviewed output\n  tests passed");
     expect(await ui.find({ type: "Text", text: /truncated/ })).toBeDefined();
     expect(await ui.find({ type: "Text", text: /log path/ })).toBeDefined();
     expect(await ui.find({ type: "Text", text: /fixture-model/ })).toBeUndefined();
-    await click("discard");
+    if (key) await click("discard");
   }
   expect(state.controls).toHaveLength(0);
   await ui.unmount();
@@ -408,14 +408,6 @@ test("loss of Team tools expires review; only a new plain prompt can be dispatch
   await ui.unmount();
 });
 
-function renderedHeight(node: RenderNode): number {
-  if (typeof node === "string" || node.type !== "Box") return 1;
-  const { children = [], props = {} } = node;
-  const h = children.map(renderedHeight);
-  return Number(props.marginTop ?? 0) + Number(props.marginBottom ?? 0) + (props.flexDirection === "column"
-    ? h.reduce((a, b) => a + b, 0) : Math.max(0, ...h));
-}
-
 for (const reject of [true, false]) test("Team permission at 24 columns keeps Next off every action · reject " + reject, async ($, on) => {
   const { ui, click, state, active, find, clock } = await setup($, on);
   active({ kind: "permission", text: "Read ".repeat(20), id: requestId, choices: reject ? ["allow", "reject"] : ["allow"] });
@@ -424,7 +416,7 @@ for (const reject of [true, false]) test("Team permission at 24 columns keeps Ne
   await click("task:4");
   await click("answer");
   for (;;) {
-    expect(renderedHeight(await ui.drawn()) <= bodyRows).toBe(true);
+    expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(bodyRows);
     const nav = (await find("permission-nav"))!;
     expect(nav.text.startsWith("Reject")).toBe(reject);
     expect(nav.text).not.toContain("Allow");

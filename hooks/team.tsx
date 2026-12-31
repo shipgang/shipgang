@@ -3,7 +3,7 @@ import { clipLabel, ink, labelCells, marker, spacious } from "./appearance";
 import { planning } from "./team-goal";
 import type { TeamEvent, TeamState, TeamTab, TeamTask, TeamTopic, TeamUI } from "../types";
 import { apply, board, boardReviews, change, checkReceipt, dismissUnknown, findOriginal, getTeam, go, openTask, recoverBoard, refreshTeam, visitRuns } from "./team-state";
-import { chooser, form, numberOf, start, taskNumbers } from "./team-forms";
+import { acceptsQuietly, chooser, form, numberOf, start, taskNumbers } from "./team-forms";
 import { leaveTeamPermission } from "./permission-state";
 import { workerId, workerTask, workers } from "./team-workers";
 import { claims, claimTask } from "./team-claims";
@@ -132,7 +132,8 @@ function actions($: EngineInterface, e: Pane, ui: TeamUI, t: TeamTask) {
     {state === "ready" && !t.missing.length && <Button key="team-submit" onPress={() => start($, ui, "submit", revision)}>Add evidence</Button>}
     {review && <Box width="100%" justifyContent="space-between">
       <Button key="team-reject" onPress={() => start($, ui, "reject", revision)}>Reject</Button>
-      {!!t.evidence.trim() && !t.missing.length && <Button key="team-accept" onPress={() => start($, ui, "accept", revision)}>Accept</Button>}
+      {!!t.evidence.trim() && !t.missing.length && <Button key="team-accept" onPress={() => ui.snapshot?.current && acceptsQuietly(ui.snapshot.current)
+        ? apply($, ui, { op: "accept", id }) : start($, ui, "accept", revision)}>Accept</Button>}
     </Box>}
     {state === "done" && <Button key="team-reopen" onPress={() => start($, ui, "reopen", revision)}>Reopen</Button>}
     {(state === "ready" || state === "waiting") && <Button key="team-block" onPress={() => start($, ui, "block", revision)}>Block</Button>}

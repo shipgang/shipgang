@@ -4,7 +4,8 @@ import { changeManager, getManager } from "./controls";
 import type { AgentRow, Manager, PanelProtocol, ReadIssue, View } from "../types";
 import { active, badge, PANE, SERVER } from "./model";
 import { readIssue, readWithDeadline, singleRead } from "./deadline";
-import { location } from "./peers";
+import { location, rescan } from "./peers";
+import { refreshMachines } from "./machine-state";
 import { leavePermission, reconcileStops } from "./permission-state";
 import { MAP_MS, mapRow, readMap } from "./map-data";
 import { getView, selectAgent, selectedId, setView } from "./state";
@@ -16,6 +17,7 @@ const readOpenTabs = singleRead();
 const RAISE_MS = 350;
 const PANEL_PROTOCOL: PanelProtocol = "intent-v1";
 const REFRESH_MS = 2000;
+const SCAN_TICKS = 3;
 const DOCK_WIDTH = 48;
 const INLINE_HEIGHT = 14;
 const WIDE_DOCK = 82;
@@ -214,7 +216,11 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
 export function watch($: EngineInterface) {
   timer?.cancel();
   retryTicks = skipped = 0;
+  let ticks = 0;
   timer = $.clock.every(REFRESH_MS, () => {
+    // Machines reads its relay, not the ACP server, so it keeps refreshing while agent_list backs off.
+    void getView($).then(async view => view.shown && (await location($)).page === "machines" ? refreshMachines($) : undefined).catch(() => undefined);
+    if (++ticks % SCAN_TICKS === 0) void getView($).then(view => view.shown ? rescan($) : undefined).catch(() => undefined);
     if (skipped) { skipped--; return; }
     if (readPanes.pending()) return;
     if (readList.pending()) return location($).then(nav => nav.page === "team" && !nav.board ? refresh($, true) : undefined);

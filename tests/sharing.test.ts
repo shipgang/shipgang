@@ -13,10 +13,7 @@ function fixture(on: On) {
   on("session.end", (_, e) => ({ sessionId: e.sessionId }));
   on("ui.panes", () => ({ value: [] }));
   on("session.id", () => ({ value: sessionId }));
-  on("env.get", (_, e) => {
-    expect(e.name).toBe("CLAUDE_CODE_MESSAGING_SOCKET");
-    return { value: "uds:" + state.socket };
-  });
+  on("env.get", { name: "CLAUDE_CODE_MESSAGING_SOCKET" }, () => ({ value: "uds:" + state.socket }));
   on("process.run", (_, e) => {
     const action = e.argv[2];
     state.calls.push(action + ":" + e.init?.stdin);

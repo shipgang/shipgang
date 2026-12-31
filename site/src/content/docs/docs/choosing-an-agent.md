@@ -9,7 +9,7 @@ For a second opinion, choose [Grok or Codex in read-only mode](/docs/access/#cho
 
 ## Change one launch
 
-In **Sessions → New agent**, choose the CLI, then open **Advanced**. Check the project and any **Sandbox** and **Permission** choices. Grok lets you choose both where it can write and when it asks. [Compare the defaults](/docs/access/).
+In **Sessions → New agent**, choose the CLI. **Advanced** holds the project and the model. Choose the access on the review: check any **Sandbox** and **Permission** choices there, or choose **Access** in a compact pane. Grok lets you choose both where it can write and when it asks. [Compare the defaults](/docs/access/).
 
 **▲** marks elevated access. Check the whole policy, even on an unmarked row. Only select **I reviewed access** if you’re comfortable with what the agent can do. Reusing a session’s settings doesn’t copy its model or conversation.
 
@@ -28,6 +28,6 @@ Pick a model if the chooser opens, or look for **Details → Change**. If **Chan
 
 ## Save access for future launches
 
-Return to the Sessions list. Open **Settings → Launch defaults**, select a built-in profile, change its access, then choose **Review default… → Save default**. This affects future ordinary launches, including workers and `agent_new`, not running sessions or [restricted roles](/docs/plan-roles/).
+Return to the Sessions list. Open **Settings → Launch defaults**, select a built-in profile, change its access, then choose **Save default**. Elevated access asks you to review it first: **Review default… → Save default**. This affects future ordinary launches, including workers and `agent_new`, not running sessions or [restricted roles](/docs/plan-roles/).
 
 If an agent isn’t listed, check for a [custom profile](/docs/configuration/). Pi and OpenCode don’t have ShipGang permission selectors.

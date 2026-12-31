@@ -38,6 +38,12 @@ function nextTask(c: TeamSummary, id?: number) {
   return b && activeBatch(b) && b.ids[b.spent - 1] === id ? b.ids[b.spent] : undefined;
 }
 
+// Accept keeps its review only while it can start, hold or stop batch turns.
+export function acceptsQuietly(c: TeamSummary) {
+  const b = c.batch;
+  return c.mode === "owner" && c.remaining !== 0 && (!b || !activeBatch(b));
+}
+
 export async function start($: EngineInterface, ui: TeamUI, kind: Kind, taskRevision?: number, replyTo?: number) {
   const current = ui.snapshot?.current;
   const t = kind === "edit" ? ui.snapshot?.tasks.find(t => t.id === ui.query.id) : undefined;

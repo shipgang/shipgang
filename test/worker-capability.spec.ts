@@ -2,22 +2,17 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, before, test, type TestContext } from "node:test";
+import { test, type TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { TeamRun, WorkerCall, WorkerOp } from "../types/index.d.ts";
 import { openChannel, type WorkerChannel } from "../src/mcp/worker-channel.ts";
-// @ts-expect-error plain JS build script
-import { bundle } from "../scripts/build.mjs";
 
-const out = mkdtempSync(join(tmpdir(), "worker cap "));
-const worker = join(out, "worker.mjs");
-before(() => bundle(out));
-after(() => rmSync(out, { recursive: true, force: true }));
+// The committed bundle; bundle.spec.ts checks it matches src.
+const worker = join(import.meta.dirname, "../dist/worker.mjs");
 
 function run(): TeamRun {
   return { id: 1, epoch: 1, instance: randomUUID(), attempt: 1, generation: 1, promptId: randomUUID(),

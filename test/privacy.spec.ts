@@ -549,13 +549,6 @@ test("MCP failures redact exception messages and structured data", async () => {
   assert.doesNotMatch(JSON.stringify(result), /canary|abcdefghijklmnop/);
 });
 
-test("turns don't inspect repository state or claim to know what changed", async t => {
-  const { turn, read } = fixture(t);
-  turn.finish("end_turn");
-  assert.match(read(), /Review the workspace/);
-  assert.doesNotMatch(read(), /git status|files changed this turn/);
-});
-
 test("lower-case config keys and npm tokens are masked; code and prose using those names are not", () => {
   const secrets = ["wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "npm_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "hunter2hunter2", "pa55word!"];
   const out = redact(["aws_secret_access_key = " + secrets[0], "//registry.npmjs.org/:_authToken=" + secrets[1],

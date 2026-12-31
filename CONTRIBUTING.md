@@ -4,7 +4,7 @@ For a bug, include a small example, expected and actual results, your OS and the
 
 ## Check a fresh clone
 
-Use Node.js 24.7.0 and put Claude Code 2.1.347 on `PATH` to match [CI](.github/workflows/release.yml). CI installs the CLI separately in `$RUNNER_TEMP/host`. The tests also need system Python 3: `/usr/bin/python3` on Linux, or Python from Command Line Tools or Xcode on macOS.
+Use Node.js 24.7.0 and put Claude Code 2.1.354 on `PATH` to match [CI](.github/workflows/release.yml). CI installs the CLI separately in `$RUNNER_TEMP/host`. The tests also need system Python 3: `/usr/bin/python3` on Linux, or Python from Command Line Tools or Xcode on macOS.
 
 From the repository root:
 

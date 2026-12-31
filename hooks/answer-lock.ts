@@ -93,9 +93,9 @@ export function answerLock(on: On) {
     if (!locked || e.agentId !== undefined || next.origin.plugin !== "engine") return next(e);
     const tool: string = e.tool;
     if (tool === TOOL || tool === SEARCH || tool === "ToolSearch") return next(e);
-    // A contacts message in the same turn holds its own lock, under which its tool only answers that message.
+    // A contact's message in the same turn holds its own lock, under which its tool only answers that message.
     if (tool === CONTACTS || tool === CONTACTS_SEARCH) {
-      return (await $.state.get({ plugin: "shipgang-contacts", key: "reading" })).value === true ? next(e) : { deny: BLOCKED };
+      return (await $.state.get({ plugin: "shipgang", key: "reading" })).value === true ? next(e) : { deny: BLOCKED };
     }
     if (e.tool !== "Read") return { deny: BLOCKED };
     return await readable($, e.file_path) ? next(e) : { deny: PRIVATE };

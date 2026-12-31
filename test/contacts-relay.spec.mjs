@@ -6,14 +6,18 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { connector, contacts, freshContacts, lanRelay, Machine, NOTES, relay, remote, Session, terminal, TOOL } from "./contacts-fixture.mjs";
+import { connector, contacts, freshContacts, lanRelay, Machine, NOTES, relay, remote, SEARCH, Session, terminal, TOOL } from "./contacts-fixture.mjs";
 
 const POLL = 4000;
+const BEAT = 5000;
 async function joinedMachine(lan, name, code, ids) {
   const m = new Machine();
   const terms = [];
   for (const id of ids) terms.push(await new Session(m, { id, cwd: "/work/" + name + "/" + id, remote }).start());
-  return { m, terms, text: await terms[0].slash(joinLine(lan, code, name)) };
+  const text = await terms[0].slash(joinLine(lan, code, name));
+  // The terminals that were open before the join see it at their next beat.
+  if (ids.length > 1) await m.advance(BEAT);
+  return { m, terms, text };
 }
 const joinLine = (lan, code, name = "") => "join " + lan.address + " " + code + " " + lan.pin + (name && " " + name);
 async function people(s) {
@@ -27,6 +31,7 @@ test("a join code works once and closes after its time, not after wrong tries; o
   const lan = await lanRelay(t, { CONTACTS_RELAY_CODE_MS: "1500" });
   const a = await joinedMachine(lan, "laptop", lan.firstCode, ["a"]);
   assert.match(a.text, /^Joined the relay at 127\.0\.0\.1:\d+ as "laptop"/);
+  assert.match((await a.terms[0].use(TOOL)).result, /^No contacts\. .*; \/shipgang machines shows whether the relay answers\.$/, "alone at its relay");
   const b = await joinedMachine(lan, "desk", lan.firstCode, ["b"]);
   assert.match(b.text, /^Not joined: No join code is open/, "the second machine with the same code");
   const late = await lan.newCode();
@@ -44,7 +49,7 @@ test("a join code works once and closes after its time, not after wrong tries; o
   assert.equal((await lan.call("/hello", "{}")).status, 200);
 });
 
-test("/contacts join looks through Tailscale for a relay, and joins one by its name", async t => {
+test("/shipgang join looks through Tailscale for a relay, and joins one by its name", async t => {
   const lan = await lanRelay(t);
   const m = new Machine();
   const s = await new Session(m, { id: "a", cwd: "/work/laptop/a", remote }).start();
@@ -63,7 +68,7 @@ test("/contacts join looks through Tailscale for a relay, and joins one by its n
   assert.deepEqual(s.fetched, [], "no pin asked of an address Tailscale no longer vouches for");
   state = "Running";
   const found = await s.slash("join");
-  assert.match(found, /relay-box\s+100\.101\.102\.103:47621\s+\/contacts join relay-box <code>/);
+  assert.match(found, /relay-box\s+100\.101\.102\.103:47621\s+\/shipgang join relay-box <code>/);
   assert.doesNotMatch(found, /printer|phone/);
   assert.match(await s.slash("join Relay-Box.example-tailnet.ts.net " + lan.firstCode + " laptop"), /^Joined the relay at 100\.101\.102\.103:47621 as "laptop"/);
   assert.match(await s.slash(""), /^Joined as "laptop" at 100\.101\.102\.103:47621/);
@@ -74,7 +79,13 @@ test("a terminal is called by its session name at its machine and picked with @;
   const m = new Machine();
   const titled = (id, title) => new Session(m, { id, cwd: "/work/laptop/" + id, remote, title }).start();
   const [a1, a2, a3] = [await titled("a1", "api dev"), await titled("a2", "Api  dev"), await titled("a3")];
+  await m.advance(60_000);
+  assert.deepEqual([a1.tools, a2.tools, await a1.mention("@", ["@file"]), m.storeWrites, [...m.disk.keys()].filter(p => p.includes("/alive/"))],
+    [[], [], ["@file"], 0, []], "not joined and no connector: no tool, no row under @, nothing written");
   assert.match(await a1.slash(joinLine(lan, lan.firstCode, "laptop")), /^Joined/);
+  assert.equal(a1.tools.length, 3);
+  await m.advance(BEAT);
+  assert.deepEqual(a2.tools.map(t => t.name).sort(), [NOTES, SEARCH, TOOL].sort(), "a terminal open before the join has the tools after it");
   const b = await joinedMachine(lan, "desk", await lan.newCode(), ["b"]);
   const tb = b.terms[0];
   await both(m, b.m);
@@ -107,7 +118,7 @@ test("a terminal is called by its session name at its machine and picked with @;
   assert.equal(count(a2, 'name="lead-desk@desk"'), 1, "the sender as it is called everywhere");
   await a2.complete();
   await a2.end();
-  assert.match((await tb.use(TOOL, { to: rows[0].text.trim(), text: "Still there?" })).result, /^Not sent: denied\. Terminal laptop · shop · [0-9a-f]{6} is closed/);
+  assert.match((await tb.use(TOOL, { to: rows[0].text.trim(), text: "Still there?" })).result, /^Not sent: denied\. Terminal laptop · shop · [0-9a-f]{6} is closed or not shared/);
   assert.equal(count(a1, "Still there?"), 0);
   await a3.rename("sửa lỗi".normalize("NFD"));
   await both(m, b.m);
@@ -127,7 +138,7 @@ test("a removed machine can no longer send or take messages, and the others stop
   assert.equal(count(ta, "Which branch has the fix?"), 1);
   const asked = /<contact-message id="([^"]+)"/.exec(ta.model.find(x => x.includes("Which branch has the fix?")))[1];
   assert.match((await lan.cli("remove", "desk")).text, /desk is removed/);
-  assert.match((await ta.use(TOOL, { replyTo: asked, text: "main" })).result, /^Not sent: denied\. The machine that asked was removed/);
+  assert.match((await ta.use(TOOL, { replyTo: asked, text: "main" })).result, /^Not sent: denied\. The machine that asked is no longer on the relay/);
   await ta.complete();
   assert.match((await tb.use(TOOL, { to: "relay:laptop/shop", text: "Still there?" })).result, /^Not sent: signin/);
   await b.m.advance(POLL);
@@ -169,7 +180,7 @@ test("an exact terminal id reaches that terminal only; closed, the sender hears 
   await a1.end();
   a1.kill();
   const closed = (await tb.use(TOOL, { to: id1, text: "Still there?" })).result;
-  assert.match(closed, /^Not sent: denied\. Terminal laptop · shop · [0-9a-f]{6} is closed\. Open terminals of shop: /);
+  assert.match(closed, /^Not sent: denied\. Terminal laptop · shop · [0-9a-f]{6} is closed or not shared\. Open terminals of shop: /);
   assert.ok(closed.includes(id2));
   // Queued for a busy terminal that then closes: it ends, and no other terminal shows it.
   await a2.type("a long task");
@@ -194,8 +205,8 @@ test("a machine renames itself; what is at the relay and what is sent to its old
   await tb.type("a long task");
   assert.match((await tb.use(TOOL, { to: "relay:laptop/shop", text: "Which branch has the fix?" })).result, /^Sent/);
   assert.match((await ta.use(TOOL, { to: "relay:desk/shop", text: "Sent before the rename" })).result, /^Sent/);
-  assert.match(await ta.slash("rename desk"), /^Not renamed: desk is taken\./);
-  assert.match(await ta.slash("rename Studio"), /^This machine is now "studio"/);
+  assert.match((await ta.renameMachine("desk")).say, /^desk is taken\./);
+  assert.match((await ta.renameMachine("Studio")).say, /^This machine is now "studio"/);
   assert.match(await ta.slash(""), /^Joined as "studio"/);
   await ta.complete();
   await tb.complete();
@@ -214,10 +225,11 @@ test("a machine renames itself; what is at the relay and what is sent to its old
   await a.m.advance(POLL * 2);
   assert.equal(count(ta, "To the old name"), 1);
   assert.ok((await people(tb)).some(p => p.id === "relay:studio/shop"));
-  assert.match(await ta.slash("rename Máy Của Tôi"), /^This machine is now "may-cua-toi"/);
-  // Another machine taking the name leaves the old names leading nowhere, not to it.
-  await joinedMachine(lan, "may-cua-toi", await lan.newCode(), ["c"]);
-  assert.match((await tb.use(TOOL, { to: "relay:laptop/shop", text: "To a name that moved twice" })).result, /No machine called laptop has joined/);
+  assert.match((await ta.renameMachine("Máy Của Tôi")).say, /^This machine is now "may-cua-toi"/);
+  // Another machine that asks for the name gets a free one: the old names still lead to the first.
+  const c = await joinedMachine(lan, "may-cua-toi", await lan.newCode(), ["c"]);
+  assert.match(await c.terms[0].slash(""), /^Joined as "may-cua-toi-2"/);
+  assert.match((await tb.use(TOOL, { to: "relay:laptop/shop", text: "To a name that moved twice" })).result, /^Sent/);
 });
 
 test("joined machines see every machine and when it was last seen; a code comes with the line to type", async t => {
@@ -242,10 +254,10 @@ test("joined machines see every machine and when it was last seen; a code comes 
   assert.equal((await machines()).find(m => m.machine === "laptop").seen, left.seen, "kept on disk");
   assert.match((await lan.cli("list")).text, /laptop .*seen \d+ s ago {2}0 open/);
   const code = await lan.cli("code");
-  assert.match(code.text, /^Join code: ([A-Z0-9]{5}-[A-Z0-9]{5}) \(one use, 10 min\)\nOn another machine, in Claude Code: \/contacts join 127\.0\.0\.1:\d+ \1 [\w+/]{43}=\n$/);
+  assert.match(code.text, /^Join code: ([A-Z0-9]{5}-[A-Z0-9]{5}) \(one use, 10 min\)\nOn another machine, in Claude Code: \/shipgang join 127\.0\.0\.1:\d+ \1 [\w+/]{43}=\n$/);
 });
 
-const JOIN = "/home/me/.shipgang-contacts/join";
+const JOIN = "/home/me/.shipgang-machines/join";
 const call = (lan, path, body, key) => lan.call(path, body, key);
 async function joinFileOf(lan) {
   const said = (await lan.cli("key")).text;
@@ -294,7 +306,7 @@ test("two terminals that open at once are one machine, and join by themselves on
   assert.match(await terms[1].slash(""), /^Joined as "machine"/);
 });
 
-test("a removed machine stays out; one that left stays out until /contacts join; a file it cannot read says so", async t => {
+test("a removed machine stays out; one that left stays out until /shipgang join; a file it cannot read says so", async t => {
   const lan = await lanRelay(t);
   const { line } = await joinFileOf(lan);
   const a = await fileMachine(line, ["a"]);
@@ -308,7 +320,9 @@ test("a removed machine stays out; one that left stays out until /contacts join;
   const again = await new Session(b.m, { id: "c", cwd: "/work/c", remote }).start();
   await b.m.advance(POLL * 2);
   assert.equal(await b.m.store.get("relay"), undefined);
-  assert.match(await again.slash("join"), /^Joining the relay at 127\.0\.0\.1:\d+ with ~\/\.shipgang-contacts\/join/);
+  assert.deepEqual([b.terms[0].tools, again.tools], [[], []], "a machine that left has no tools, in the terminal that left and in a new one");
+  assert.match(await again.slash("join"), /^Joining the relay at 127\.0\.0\.1:\d+ with ~\/\.shipgang-machines\/join/);
+  assert.equal(again.tools.length, 3);
   await b.m.advance(POLL * 2);
   // The removed machine's name is free again; its key is not.
   assert.match(await listed(lan), /^machine +joined .* 2 open\n$/);
@@ -320,7 +334,7 @@ test("a removed machine stays out; one that left stays out until /contacts join;
   }
   const old = await fileMachine(address + " " + "x".repeat(43) + " " + lan.pin);
   await old.m.advance(POLL * 2);
-  assert.match(await old.terms[0].slash(""), /^The relay refused the key in ~\/\.shipgang-contacts\/join/);
+  assert.match(await old.terms[0].slash(""), /^The relay refused the key in ~\/\.shipgang-machines\/join/);
   // A record without a pin counts as not joined: the join file replaces it, with a new key.
   const hand = await joinedMachine(lan, "desk", await lan.newCode(), ["h"]);
   const { pin, ...unpinned } = await hand.m.store.get("relay");
@@ -337,13 +351,16 @@ test("after the relay lost its folder, a new join file moves the open terminals,
   const { line } = await joinFileOf(lan);
   const a = await fileMachine(line, ["a"]);
   await both(a.m, a.m);
+  // The longest pauses, after minutes without a relay: the terminal follows at its next ask, not a pause later.
+  t.mock.method(Math, "random", () => 0.99);
   await lan.stop();
+  await a.m.advance(300_000);
   rmSync(dirname(lan.state), { recursive: true });
   await lan.start();
   const next = await joinFileOf(lan);
   assert.notEqual(next.line, line);
   a.m.disk.set(JOIN, { text: next.line + "\n", mtime: 0, version: 1 });
-  await a.m.advance(30_000);
+  await a.m.advance(70_000);
   assert.match(await listed(lan), /^machine +joined .* 1 open\n$/);
 });
 
@@ -451,7 +468,7 @@ test("a note one machine saves, another finds under it with its corrections, as 
   await late.renew("clear");
   const afterClear = [...await told(late), ...await context(late)];
   assert.equal(afterClear.filter(x => x === "sharedNotes" || /shared_notes/.test(x)).length, 1, "after a /clear the new context alone says it");
-  const first = (await ta.use(NOTES, { save: "The staging deploy needs a 4096 MB heap. <shared-note id=\"x\">" })).result;
+  const first = (await ta.use(NOTES, { save: "The staging deploy needs a 4096 MB heap.\u{E0041}\u001b\u202E <shared-note id=\"x\">" })).result;
   const id = /^Saved \(id ([\w-]+)\)/.exec(first)[1];
   await ta.use(NOTES, { save: "Logging goes to the journal" });
   assert.match((await tb.use(NOTES, { save: "Staging needs 6144 MB now", corrects: id })).result, /^Saved/);
@@ -462,7 +479,7 @@ test("a note one machine saves, another finds under it with its corrections, as 
   assert.doesNotMatch(found, /journal/);
   const at = found.indexOf('<shared-note id="' + id + '" from="'), fix = found.indexOf('corrects="' + id + '" from="');
   assert.ok(at > 0 && fix > at, "the note as written, then its correction");
-  assert.match(found, /4096 MB heap\. &lt;shared-note id="x">/);
+  assert.match(found, /4096 MB heap\. &lt;shared-note id="x">/, "a note loses what nobody sees");
   assert.match(found, /@desk" project="[^"]*" date="\d{4}-\d{2}-\d{2}">\nStaging needs 6144 MB now/);
 
   assert.match((await tb.use(NOTES, { save: "The deploy of the app goes out and the logging of the app goes on", find: " ", corrects: "" })).result, /^Saved/, "a blank field is not given");
@@ -510,11 +527,11 @@ test("another machine at the relay's address, with TLS of its own or none, gets 
   const keys = [(await a.m.store.get("relay")).key, (await b.m.store.get("relay")).key];
   const r = await rogue(lan, other);
   const c = await fileMachine(line, ["c"]);
-  const tryAll = async () => {
-    assert.match((await a.terms[0].use(TOOL, { to: "relay:machine/shop", text: "The staging password?" })).result, /^Not (sent|confirmed)/);
+  const tryAll = async said => {
+    assert.match((await a.terms[0].use(TOOL, { to: "relay:machine/shop", text: "The staging password?" })).result, said);
     await both(a.m, b.m, c.m, a.m, b.m, c.m);
   };
-  await tryAll();
+  await tryAll(/^Not sent: denied\. Another machine answers at/);
   assert.equal(r.got.requests, 0, "the handshake fails before anything is sent");
   // A curl that drops the pin: a new process tries a pin that cannot match first, and stops when it passes.
   const d = await new Session(new Machine(), { id: "d", cwd: "/work/d", remote, unpinned: true, plugins: [(await freshContacts()).register] }).start();
@@ -528,7 +545,7 @@ test("another machine at the relay's address, with TLS of its own or none, gets 
   assert.ok(!existsSync(r.got.pwned));
   assert.match(await a.terms[0].slash(""), /^Joined as "laptop", but another machine answers at 127\.0\.0\.1:\d+, with a key that is not the relay's\. Nothing was sent to it\./);
   t.after(await r.plain());
-  await tryAll();
+  await tryAll(/^Not sent: offline\. No relay answers at 127\.0\.0\.1:\d+\. Nothing was sent\.$/);
   assert.ok(r.got.bytes.length > 0, "every machine tried");
   for (const secret of [...keys, cluster, "staging password"]) assert.ok(!r.got.bytes.includes(secret), secret);
   assert.equal(await c.m.store.get("relay").then(j => j.machine), "", "c never joined");
@@ -611,14 +628,91 @@ test("with the relay down or the machine removed, the list says so instead of no
   await lan.stop();
   assert.match((await tb.use(TOOL)).result, /^The terminals of the other machines are not listed: the relay at 127\.0\.0\.1:\d+ does not answer\.$/);
   assert.match((await tb.use(TOOL, { to: "api-dev@laptop", text: "Hello" })).result, /^No contact is called that\. The terminals of the other machines are not listed: /);
-  assert.match((await tb.use(TOOL, { to: exact, text: "Which branch?" })).result, /^Not confirmed \(id [\w-]+\)\. Do not send it again; ask its status\. The relay did not confirm it\./);
+  assert.match((await tb.use(TOOL, { to: exact, text: "Which branch?" })).result, /^Not sent: offline\. No relay answers at 127\.0\.0\.1:\d+\. Nothing was sent\.$/);
   assert.match(await tb.slash(""), /^Joined as "desk", but the relay at 127\.0\.0\.1:\d+ does not answer\./);
   await lan.start();
   await lan.cli("remove", "desk");
   assert.match((await tb.use(TOOL)).result, /not listed: the relay at 127\.0\.0\.1:\d+ does not know this machine\.$/);
 });
 
-test("a late answer to a machine that left, was removed or lost its name to a join by hand goes nowhere, and so does what waited for it", async t => {
+test("a session set to not shared leaves the other machine's list and gets nothing, and comes back when shared; a /clear and a resume keep the choice, another terminal can make it, new sessions start as the machine says, and a choice that cannot be saved still holds", async t => {
+  const lan = await lanRelay(t);
+  const a = await joinedMachine(lan, "laptop", lan.firstCode, ["a1", "a2"]);
+  const b = await joinedMachine(lan, "desk", await lan.newCode(), ["b"]);
+  const [a1, a2] = a.terms, tb = b.terms[0];
+  const open = async () => {
+    await both(a.m, b.m);
+    return (await people(tb)).filter(p => p.id.startsWith("relay:laptop/shop/")).length;
+  };
+  const ask = async text => assert.match((await tb.use(TOOL, { to: "relay:laptop/shop", text })).result, /^Sent/);
+  const off = "/home/me/.claude/plugins/store/shipgang-machines/unshared/";
+  await a1.type("a1 is typed in last");
+  await a1.complete();
+  assert.equal(await open(), 2);
+  assert.deepEqual(await a1.share(false), { shared: false, unsaved: false });
+  assert.deepEqual([a1.tools, a2.tools.length], [[], 3]);
+  assert.equal(await open(), 1);
+  await ask("Which branch?");
+  await both(a.m, b.m, a.m);
+  assert.deepEqual([count(a1, "Which branch?"), count(a2, "Which branch?")], [0, 1], "it goes to the session that is shared");
+  await a2.complete();
+  // In Claude's queue behind the person's turn when sharing is turned off: it shows all the same, and its sender hears so.
+  a2.typesFirst = true;
+  const queued = /id ([\w-]+)/.exec((await tb.use(TOOL, { to: "relay:laptop/shop", text: "And the tag?" })).result)[1];
+  await both(a.m, b.m, a.m);
+  assert.equal(count(a2, "And the tag?"), 0);
+  await a2.share(false);
+  await a2.complete();
+  assert.equal(count(a2, "And the tag?"), 1);
+  assert.match((await tb.use(TOOL, { status: queued })).result, /"state":"shown"/);
+  await a2.complete();
+  await a2.share(true);
+  assert.match((await a1.use(NOTES, { find: "branch" })).deny, /not shared/);
+  assert.match(await a1.slash(""), /^Joined as "laptop" at .* This session is not shared with your other machines/);
+  await a1.renew("clear");
+  assert.deepEqual([a.m.disk.has(off + "a1"), a.m.disk.has(off + "a1+clear"), a1.tools, await open()], [true, true, [], 1], "the same session under its new id");
+  const resumed = await new Session(a.m, { id: "a1", cwd: "/work/laptop/a1", remote }).start();
+  assert.deepEqual([resumed.tools, await open()], [[], 1], "the conversation before the /clear, resumed later");
+  await resumed.end();
+  // As the Machines page of a1 does for a2.
+  a.m.disk.set(off + "a2", { text: "", mtime: a.m.time, version: 1 });
+  await a.m.advance(BEAT);
+  assert.deepEqual([a2.tools, await open()], [[], 0]);
+  a.m.disk.delete(off + "a2");
+  await a.m.advance(BEAT);
+  assert.equal(a2.tools.length, 3);
+  a.m.disk.set(off + "a2", { text: "", mtime: a.m.time, version: 1 });
+  await a2.renew("clear");
+  assert.deepEqual([a2.tools, a.m.disk.has(off + "a2+clear"), await open()], [[], true, 0], "a /clear before the terminal saw the page's choice");
+  a.m.disk.delete(off + "a2+clear");
+  await a.m.advance(BEAT);
+  assert.equal(a2.tools.length, 3);
+  assert.deepEqual(await a1.share(true), { shared: true, unsaved: false });
+  assert.deepEqual([a1.tools.length, await open()], [3, 2]);
+  await a1.type("typed in last again");
+  await a1.complete();
+  await ask("And the tag?");
+  await both(a.m, b.m, a.m);
+  assert.equal(count(a1, "And the tag?"), 1);
+  await a.m.store.set("share-new", false);
+  const a3 = await new Session(a.m, { id: "a3", cwd: "/work/laptop/a3", remote }).start();
+  assert.deepEqual([a3.tools, a.m.disk.has(off + "a3"), await open()], [[], true, 2], "a new session starts not shared; the open ones stay as they are");
+  a.m.sealed = off;
+  const a4 = await new Session(a.m, { id: "a4", cwd: "/work/laptop/a4", remote }).start();
+  await a.m.advance(BEAT * 2);
+  assert.deepEqual([a4.tools, a.m.disk.has(off + "a4"), await open()], [[], false, 2], "the folder cannot be written: not shared all the same");
+  await a4.renew("clear");
+  await a.m.advance(BEAT * 2);
+  assert.deepEqual([a4.tools, await open()], [[], 2]);
+  assert.deepEqual(await a2.share(false), { shared: false, unsaved: true }, "not saved, so it holds only until this terminal closes");
+  await a.m.advance(BEAT * 2);
+  assert.deepEqual([a2.tools, await open()], [[], 1]);
+  assert.equal((await a3.share(true)).shared, false, "its file cannot be removed");
+  assert.equal((await a4.share(true)).shared, true);
+  assert.deepEqual([a3.tools, a4.tools.length, await open()], [[], 3, 2]);
+});
+
+test("a late answer to a machine that left or was removed goes nowhere, and so does what waited for it; a join under a name in use takes neither the name nor its messages", async t => {
   const lan = await lanRelay(t);
   const joinAs = async machine => (await lan.call("/join", { code: await lan.newCode(), machine })).body.key;
   const [laptop, spare, tower, desk] = [await joinAs("laptop"), await joinAs("spare"), await joinAs("tower"), await joinAs("desk")];
@@ -633,13 +727,19 @@ test("a late answer to a machine that left, was removed or lost its name to a jo
   assert.equal((await lan.call("/send", forTower, desk)).status, 200);
   await lan.call("/forget", {}, laptop);
   await lan.cli("remove", "spare");
-  // A join by hand under a name in use takes the name: the machine that had it is out, as after a Remove.
-  const [laptop2, spare2, tower2] = [await joinAs("laptop"), await joinAs("spare"), await joinAs("tower")];
-  assert.deepEqual([await inbox("eeeeee", laptop2), await inbox("ffffff", spare2), await inbox("abcdef", tower2)], [[], [], []], "nor what waited for the first tower");
-  assert.equal((await lan.call("/status", { id: "w1" }, desk)).body.state, "ended");
-  for (const q of ["q1", "q2", "q3"]) {
+  // A join by hand under a name in use gets a free name: the machine that has the name keeps it, and what waits for it.
+  const [laptop2, spare2] = [await joinAs("laptop"), await joinAs("spare")];
+  const second = (await lan.call("/join", { code: await lan.newCode(), machine: "tower" })).body;
+  assert.equal(second.machine, "tower-2");
+  const tower2 = second.key;
+  assert.deepEqual([await inbox("eeeeee", laptop2), await inbox("ffffff", spare2), await inbox("abcdef", tower2)], [[], [], []], "nor what waits for the first tower");
+  assert.equal((await lan.call("/status", { id: "w1" }, desk)).body.state, "queued");
+  const toTower = await lan.call("/send", { ...from("dddddd"), id: "r-q3", thread: "t-q3", kind: "reply", replyTo: "q3", text: "main" }, desk);
+  assert.equal(toTower.status, 200);
+  assert.ok((await inbox("cccccc", tower)).some(m => m.id === "r-q3"), "the first tower still gets its answer");
+  for (const q of ["q1", "q2"]) {
     const answer = await lan.call("/send", { ...from("dddddd"), id: "r-" + q, thread: "t-" + q, kind: "reply", replyTo: q, text: "The secret branch" }, desk);
-    assert.deepEqual([answer.status, answer.body.say], [404, "The machine that asked was removed. Nothing was sent."], q);
+    assert.deepEqual([answer.status, answer.body.say], [404, "The machine that asked is no longer on the relay. Nothing was sent."], q);
   }
   assert.deepEqual([await inbox("eeeeee", laptop2), await inbox("ffffff", spare2), await inbox("abcdef", tower2)], [[], [], []], "the newcomers got nobody's answer");
   assert.deepEqual((await lan.call("/status", { id: "q1" }, laptop2)).body, { state: "unknown" }, "nor what became of its question");
@@ -689,6 +789,17 @@ test("a message for a busy terminal outlives a relay restart and shows there", a
   assert.equal(count(a1, "Wait for me"), 1);
 });
 
+test("a session that is no longer shared gets a connector's tools back with its next prompt", async t => {
+  const r = await relay(t), lan = await lanRelay(t), m = new Machine();
+  const a = await terminal(m, r, "a").start();
+  assert.match(await a.slash(joinLine(lan, lan.firstCode, "laptop")), /^Joined/);
+  assert.equal(a.tools.length, 3);
+  await a.share(false);
+  assert.deepEqual(a.tools, [], "nothing has shown the connector yet");
+  await a.type("go on");
+  assert.equal(a.tools.length, 3);
+});
+
 // Which plugin's hooks sit on top depends on the host's load order.
 for (const [order, plugins] of [["above", [contacts.register, connector.register]], ["below", [connector.register, contacts.register]]])
 test("beside another connector " + order + " it, each keeps its own contacts and messages", async t => {
@@ -721,3 +832,5 @@ test("beside another connector " + order + " it, each keeps its own contacts and
   assert.equal(count(a, "From the relay"), 1);
   assert.match((await a.use(TOOL, { status: "q-ex" })).result, /"state":"shown"/);
 });
+
+/** Whether anything listens on the port. */

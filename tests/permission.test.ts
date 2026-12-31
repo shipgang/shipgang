@@ -1,7 +1,7 @@
 import { expect, mock, test, type Engine } from "claude-code/testing";
 import { paneAt } from "./dock-rows";
 import { advance, leavePermission, permissionFrame, visible } from "../hooks/permission-state";
-import { drawn, moveRing, ringOnButton } from "../hooks/form-focus";
+import { drawn, enterAction, focusField, moveRing, onEnter, ringOnButton } from "../hooks/form-focus";
 import type { On } from "claude-code";
 import type { AgentRow } from "../types";
 
@@ -32,6 +32,8 @@ async function open($: Engine, on: On, choices: ("allow" | "reject")[], text = c
 }
 
 test("a five-row pane exposes the entire permission in order before Allow once", async ($, on) => {
+  const focus: string[] = [];
+  on("ui.focus", { plugin: "*" }, (_, e) => { if (e.element) focus.push(e.element); return {}; });
   const { ui, sent, clock } = await open($, on, ["allow", "reject"]);
   expect(await ui.find({ key: "allow:req" })).toBeUndefined();
   expect(await ui.find({ key: "reject:req" })).toBeDefined();
@@ -61,6 +63,7 @@ test("a five-row pane exposes the entire permission in order before Allow once",
   expect(allow?.text).toBe("Allow once");
   expect(allow?.props.hotkey).toBeUndefined();
   await ui.press({ key: "prev:req" });
+  expect(focus).toEqual(Array(pages.length + 1).fill("row:session"));
   expect(await ui.find({ key: "allow:req" })).toBeUndefined();
   expect((await ui.find({ key: "permission-text" }))?.text.replaceAll("\n", "")).toBe(pages.at(-2));
   await ui.press({ key: "next:req" });
@@ -90,6 +93,7 @@ test("narrow dock keeps Reject accessible without siblings or a synthesized Allo
   expect((await ui.find({ key: "permission-text" }))?.text.replaceAll("\n", "")).toContain("[truncated]");
   await ui.press({ key: "reject:req" });
   expect(sent).toEqual([{ intent, session: "session", revision: "one:1", request: "req", message: "reject" }]);
+  expect(await ui.find({ type: "Text", text: /Stale request/ })).toBeDefined();
   await ui.press({ key: "row:session" });
   expect(await ui.find({ key: "row:other" })).toBeDefined();
   await ui.unmount();
@@ -106,13 +110,13 @@ test("Reject still works before review when the pane cannot fit a single line", 
   await ui.unmount();
 });
 
-test("progress does not carry over to changed page boundaries, content, revision or request", async ($, on) => {
+test("progress does not carry over to changed page boundaries, content, project, revision or request", async ($, on) => {
   const { ui, row, pending, sent, clock } = await open($, on, ["allow"], "a".repeat(90));
   await ui.press({ key: "review:req" });
   await ui.press({ key: "next:req" });
   expect(await ui.find({ key: "allow:req" })).toBeDefined();
   await ui.redraw({ ...pane.props, bodyColumns: 40 });
-  for (const change of [() => { pending.text = "b".repeat(90); }, () => { row.revision = "one:2"; }, () => { pending.id = "new"; }]) {
+  for (const change of [() => { pending.text = "b".repeat(90); }, () => { row.cwd = "/else"; }, () => { row.revision = "one:2"; }, () => { pending.id = "new"; }]) {
     expect(await ui.find({ key: "allow:req" })).toBeUndefined();
     expect(await ui.find({ key: "reject:req" })).toBeUndefined();
     await ui.press({ key: "review:req" });
@@ -286,7 +290,7 @@ test("one question's choices fill the reply without sending or replacing typed t
   await ui.unmount();
 });
 
-test("Return reaches Allow once only while focus has stayed on it since it was drawn", () => {
+test("Return reaches only the focused button, including after Edit returns to the task", async () => {
   const frame = (...keys: string[]) => ({ type: "Box", props: {}, children: keys.map(key => ({ type: "Button", props: { key }, children: [] })) });
   for (const allow of ["allow:req", "team-allow"]) {
     moveRing(allow);
@@ -296,31 +300,18 @@ test("Return reaches Allow once only while focus has stayed on it since it was d
     drawn(frame("reject:req", allow));
     expect(ringOnButton()).toBe(false);
   }
-});
-
-test("Review, Next and Prev leave focus on the back button so Allow once never inherits it", async ($, on) => {
-  const focus: string[] = [];
-  on("ui.focus", { plugin: "*" }, (_, e) => { if (e.element) focus.push(e.element); return {}; });
-  const { ui } = await open($, on, ["allow", "reject"]);
-  await ui.press({ key: "review:req" });
-  await ui.press({ key: "next:req" });
-  await ui.press({ key: "prev:req" });
-  expect(focus).toEqual(["row:session", "row:session", "row:session"]);
-  await ui.unmount();
-});
-
-test("changing the project cancels the last page even with the same ID and revision", async ($, on) => {
-  const { ui, row, clock, sent } = await open($, on, ["allow", "reject"], "Read ".repeat(18));
-  await ui.press({ key: "review:req" });
-  await ui.press({ key: "next:req" });
-  expect(await ui.find({ key: "allow:req" })).toBeDefined();
-  row.cwd = "/another-project";
-  await clock.advance(2000);
-  expect(await ui.find({ key: "allow:req" })).toBeUndefined();
-  expect(await ui.find({ key: "review:req" })).toBeDefined();
-  await ui.press({ key: "reject:req" });
-  expect(sent).toEqual([{ intent, session: "session", revision: "one:1", request: "req", message: "reject" }]);
-  await ui.unmount();
+  const engine = {
+    state: { get: async () => ({ version: 0 }) },
+    ui: { open: async () => ({ isPlaced: true }), focus: async () => ({}) },
+  } as unknown as Parameters<typeof focusField>[0];
+  const review = () => {};
+  moveRing("back");
+  drawn(frame("back", "start:direct"));
+  onEnter("new-prompt", review);
+  drawn([frame("back"), { type: "Input", props: { key: "new-prompt" } }]);
+  await focusField(engine, "new-prompt");
+  expect(ringOnButton()).toBe(false);
+  expect(enterAction()).toBe(review);
 });
 
 test("question pages keep the provider text and bind replies to the displayed request", async ($, on) => {

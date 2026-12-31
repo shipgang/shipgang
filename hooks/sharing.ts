@@ -37,7 +37,7 @@ async function revoke($: EngineInterface, target: TrackedShare) {
 async function change($: EngineInterface, alias?: string) {
   const previous: TrackedShare | null = await read($, active);
   if (alias === undefined) {
-    if (!previous) return "No tracked share. Check the registry before assuming sharing is off.";
+    if (!previous) return "No tracked share. Check the registry before assuming sharing is off. A session shared with your other machines is turned off by its tick on the Machines page (/shipgang machines).";
     return await revoke($, previous) ? "External relay sharing off."
       : "No matching share. Check the registry for other instances.";
   }

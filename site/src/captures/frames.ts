@@ -45,8 +45,14 @@ export const frames = {
     pane: {
       title: "ShipGang Sessions tab",
       description:
-        "The Sessions tab shows 2 asks and four sessions. Reword declined-card message, grok, Answer. Fix expiry month check, opencode, Permission. Both are marked on the left. Retry payment client, codex, Running. Changelog for 1.4.1, agy, Done. Below them: New agent, Find terminal and Wider pane.",
+        "Sessions is selected beside Machines, Board and Settings. It shows 2 asks and four sessions. Reword declined-card message, grok, Answer. Fix expiry month check, opencode, Permission. Both are marked on the left. Retry payment client, codex, Running. Changelog for 1.4.1, agy, Done. Below them: New agent, Find terminal and Wider pane.",
     },
+  },
+  machines: {
+    view: "pane",
+    title: "ShipGang Machines tab on the host",
+    description:
+      "The host studio is connected. Three of its four sessions are shared: checkout, api-dev and db-migrate. The notes session is not shared. New sessions start shared. The other machine, laptop, shares a checkout session. Rename, Stop hosting, Remove and Add a machine are available.",
   },
   "chat-result": {
     title: "Claude Code's detailed transcript after delegating",
@@ -99,7 +105,7 @@ export const frames = {
     view: "pane",
     title: "ShipGang New agent form",
     description:
-      "The New agent form with an empty task. grok is selected among the CLIs grok, agy, muse, codex, pi, opencode and grok-ws. Delivery is set to Send as written, with Claude adds context as the other choice. Access is workspace and auto, with auto-review. Advanced and Review before sending are offered.",
+      "The New agent form with an empty task. grok is selected among the CLIs grok, agy, opencode, muse, codex, pi and grok-ws. Delivery is set to Send as written, with Claude adds context as the other choice. Access is workspace and auto, with auto-review. Advanced and Review before sending are offered.",
   },
   watch: watch,
   // At 48 columns for narrow screens. Claude Code squeezes a call's arguments into a strip at this width, so the

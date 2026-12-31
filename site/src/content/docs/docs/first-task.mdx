@@ -17,8 +17,7 @@ You’ll need [ShipGang installed](/docs/install/), a trusted project with a `RE
 ## Set up a read-only session
 
 1. Enter `/shipgang` in Claude Code. Click **Sessions → New agent** and select **codex**.
-2. Open **Advanced**. Check the full path under **Project**. Under **Permission**, choose `read-only`. The built-in default is full access. [Missing read-only?](/docs/first-task/#if-the-controls-look-different)
-3. Click **Done** if the settings opened separately. Click **Task** and paste this request:
+2. Click **Task** and paste this request:
 
 ```text wrap
 Read README.md. Which command does it recommend for running the tests? Quote the relevant line. If there's no command, say so. Don't run anything or edit files.
@@ -28,9 +27,9 @@ Read README.md. Which command does it recommend for running the tests? Quote the
 
 Keep **Send as written** selected to send only your task. **Claude adds context** asks Claude to write a brief first.
 
-Press Enter in **Task** or click **Review before sending**. Check the project, task and recipient. Use **Show full task** and **Next** if needed. If **Access** doesn’t say `read-only`, choose **Edit** on the first page.
+Press Enter in **Task** or click **Review before sending**. Check the full path under **Project**, the task and the recipient. Under **Permission**, choose `read-only`: the built-in default is full access. In a compact pane, choose **Access**, pick `read-only`, then **Done**. Use **Show full task** and **Next** if needed. [Missing read-only?](/docs/first-task/#if-the-controls-look-different)
 
-<Terminal frame="first-task-review" caption="Sample data. Check that the project is yours and Access says read-only. The task hasn’t been sent yet." />
+<Terminal frame="first-task-review" caption="Sample data. Check that the project is yours and read-only is marked under Permission. The task hasn’t been sent yet." />
 
 :::caution[Sending a task can cost money]
 If delivery is uncertain, [check the session](/docs/troubleshooting/#did-my-task-start) first. Sending again could start a second paid task.

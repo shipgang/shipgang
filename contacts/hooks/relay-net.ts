@@ -16,9 +16,19 @@ export type Reply = { status: number; body?: unknown };
 /** `terminal` lasts as long as this process, so a contact id still reaches it after a /clear. */
 /** `refused`: the relay turned down this session's join with the file, so it does not ask again every few seconds.
  * `wake` ends the wait of the loop, `ask` is the curl that waits for the relay.
- * `unlisted`: why the last list had none of the relay's terminals. */
+ * `unlisted`: why the last list had none of the relay's terminals.
+ * `child`: the relay this session runs for a machine that hosts; `ready` is false when it ended before it listened.
+ * `hostSaid`: why the last one it started ended. `hostWait`: after starts that could not run, how long the last pause is and
+ * when it ends. */
 export type Relay = { terminal: string; removed: boolean; refused?: boolean; stop?: () => void; wake?: () => void;
-  ask?: AsyncGenerator<unknown, unknown>; unlisted?: string };
+  ask?: AsyncGenerator<unknown, unknown>; unlisted?: string; child?: { stop: () => void; ready: Promise<boolean> }; hostSaid?: string;
+  hostWait?: { ms: number; until: number } };
+
+/** Ends the wait at once: the relay addresses messages by the session id and title the ask carries. */
+export function kick(relay: Relay) {
+  relay.wake?.();
+  void relay.ask?.return(undefined).catch(() => undefined);
+}
 
 /** A record without a pin counts as not joined: it sends nothing, and a join replaces it. */
 export async function joined($: EngineInterface) {
@@ -26,8 +36,10 @@ export async function joined($: EngineInterface) {
   return j?.key && j.pin ? j : undefined;
 }
 export const at = (base: string) => base.replace(/^https?:\/\//, "");
-const failed = (why: Failure) => Object.assign(new Error(why), { why });
+const failed = (why: Failure, unsent = false) => Object.assign(new Error(why), { why, unsent });
 export const failure = (error: unknown): Failure => (error as { why?: Failure } | undefined)?.why ?? "down";
+/** Nothing answered at that address, so the request never left this machine. */
+export const unsent = (error: unknown) => (error as { unsent?: boolean } | undefined)?.unsent === true;
 
 // A line break would start a curl option of the relay's choosing, such as output to a file.
 function quoted(s: string) {
@@ -50,8 +62,8 @@ export function curlConfig(base: string, pin: string | undefined, key: string, p
 }
 export const CURL = ["curl", "-q", "-K", "-"];
 export function replyOf(code: number | null | undefined, stdout: string): Reply {
-  // 90: the relay's key is not the pinned one. 35 and the like: no TLS there at all.
-  if (code !== 0) throw failed(code === 90 ? "other" : code === 127 ? "curl" : "down");
+  // 90: the relay's key is not the pinned one. 7 and 35: no connection or no TLS there, before any request.
+  if (code !== 0) throw failed(code === 90 ? "other" : code === 127 ? "curl" : "down", code === 7 || code === 35);
   const cut = stdout.lastIndexOf("\n");
   let parsed: unknown;
   // Not the relay's JSON: no answer, so a 200 from something else is never read as "saved" or "sent".
@@ -86,10 +98,12 @@ export async function post($: EngineInterface, to: To, key: string, path: string
 }
 
 /** The ask the relay holds until a message comes. A spawned curl, so a terminal that closes or moves on leaves none behind. */
-export async function ask($: EngineInterface, j: Joined, body: object, relay: Relay): Promise<Reply> {
+export async function ask($: EngineInterface, j: Joined, body: object, relay: Relay, isWanted: () => boolean): Promise<Reply | undefined> {
   let out = "";
   let stream;
   await pins($, j);
+  // Nothing ends the wait above: a session set to not shared during it must not ask after its leave.
+  if (!isWanted()) return undefined;
   try {
     stream = $.process.spawn({ argv: CURL, input: curlConfig(j.base, j.pin, j.key, "/inbox", body, ASK_MS) });
     relay.ask = stream;

@@ -11,7 +11,7 @@ import type { TeamResult, TeamRun } from "../types/index.d.ts";
 
 // Opt-in, outside npm test: fills a private 1 MiB tmpfs, never a bind mount, volume or host temp directory. From the
 // repository root:
-//   tar -cf - package.json src/team src/platform/lock.ts src/messaging/home.ts src/mcp/team-run.ts test/team-enospc.ts |
+//   tar -cf - package.json src/team src/platform/lock.ts src/platform/errno.ts src/messaging/home.ts src/mcp/team-run.ts test/team-enospc.ts |
 //     docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
 //       --user=1000:1000 --tmpfs /tmp:rw,nosuid,nodev,size=16m,mode=1777 \
 //       --tmpfs /team-enospc:rw,nosuid,nodev,size=1m,uid=1000,gid=1000,mode=0700 \

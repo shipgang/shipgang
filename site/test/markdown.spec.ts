@@ -51,7 +51,4 @@ test("<Install notice=\"soon\" /> follows the release state, and an unknown noti
   const page = (body: string) => toMarkdown({ id: "docs/x", body, data: { title: "T", description: "D" } });
   const out = page('Before.\n\n<Install notice="soon" />\n');
   assert.ok(out.endsWith(`Before.\n\n${installNotice()}`.trimEnd() + "\n"));
-  assert.throws(() => page('<Install notice="later" />'), /not a notice/);
-  assert.ok(page('<Install plugin="shipgang-contacts" />').endsWith(installMarkdown(undefined, "shipgang-contacts") + "\n"));
-  assert.throws(() => page('<Install plugin="other" />'), /not a plugin/);
-});
+  assert.throws(() => page('<Install notice="later" />'), /not a notice/);});

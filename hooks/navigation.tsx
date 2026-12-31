@@ -1,6 +1,7 @@
 import type { EngineInterface, RenderInput } from "claude-code";
 import type { Navigation } from "../types";
-import { managerSnapshot, refresh } from "./activity";
+import { managerSnapshot, place, refresh, watch } from "./activity";
+import { prepareMachines } from "./machine-state";
 import { ink, paneGrid, spacious } from "./appearance";
 import { openApps } from "./apps";
 import { openSettings } from "./auto-settings";
@@ -19,7 +20,19 @@ type Alerts = { attention: number; reviews?: number };
 const INLINE_ROWS = 5;
 const MIN_HEADER = 24;
 
+export async function openMachines($: EngineInterface, focus: boolean) {
+  await prepareMachines($);
+  await navigate($, { page: "machines", peer: "", filter: "" });
+  const pane = await place($, focus);
+  if (pane.isPlaced) {
+    watch($);
+    await refresh($);
+  }
+  return pane.isPlaced;
+}
+
 export async function switchPage($: EngineInterface, page: Page, terminal = false) {
+  if (page === "machines") { await openMachines($, true); return; }
   if (page === "team") return boardPage($);
   await navigate($, { page, peer: "", filter: "" });
   if (page === "peers") return searchPeers($, terminal);
@@ -84,11 +97,13 @@ export function navigation($: EngineInterface, e: Pane, nav: Navigation, alerts:
   const tab = (key: Page, label: string, active: boolean): Tab => ({ key, text: (active ? "› " : "") + label, active,
     open: active ? undefined : () => switchPage($, key, terminal) });
   const sessions = tab("agents", "Sessions", page === "agents");
+  const machines = tab("machines", "Machines", page === "machines");
   const team = tab("team", "Board", page === "team");
   const settings = tab("settings", "Settings", page === "settings");
   team.alert = alert;
   const tabs: Tab[] = [sessions];
   if (waiting) tabs.push({ key: "session-asks", text: " · " + waiting + (waiting === 1 ? " ask" : " asks"), alert: true, attach: true });
+  if (e.surface === "terminal") tabs.push(machines);
   tabs.push(team, settings);
   if (alerts.reviews) team.text += " " + alerts.reviews + (alerts.reviews === 1 ? " review" : " reviews");
   if (alerts.attention) team.text += "!";
@@ -98,12 +113,13 @@ export function navigation($: EngineInterface, e: Pane, nav: Navigation, alerts:
   if (crowded() && alert) team.text = (team.active ? "› " : "") + "Board!";
   if (crowded() && waiting) {
     tabs.splice(1, 1);
-    sessions.text += " " + waiting;
+    sessions.text += "!";
     sessions.alert = true;
   }
   if (crowded()) for (const t of tabs) t.text = t.text.replace("› ", "›");
   if (crowded()) settings.text = settings.active ? "›Setup" : "Setup";
   if (crowded()) sessions.text = sessions.text.replace("Sessions", "Home");
+  if (crowded()) machines.text = machines.text.replace("Machines", "PCs");
   if (crowded() && width < MIN_HEADER) tabs.splice(1);
   const gap = length() + gaps() * 2 <= width ? 2 : 1;
   const draw = (t: Tab) => t.open ? <Button plain key={t.key} onPress={t.open}>

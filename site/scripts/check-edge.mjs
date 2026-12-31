@@ -42,13 +42,12 @@ try {
     expect(`${path} answers 404`, response.status === 404, String(response.status));
     if (!path.endsWith(".png")) expect(`${path} shows the 404 page`, (await response.text()).includes("Page not found"));
   }
-  const asset = (await (await get(server, "/")).text()).match(/\/_astro\/[^"']+\.css/)?.[0];
+  const asset = (await home.text()).match(/\/_astro\/[^"']+\.css/)?.[0];
   if (asset) {
     const response = await get(server, asset);
     expect(`${asset} cached for a year`, /max-age=31536000.*immutable/.test(response.headers.get("cache-control") ?? ""), response.headers.get("cache-control"));
   }
-  const html = await get(server, "/");
-  expect("HTML is revalidated", !/immutable/.test(html.headers.get("cache-control") ?? ""));
+  expect("HTML is revalidated", !/immutable/.test(home.headers.get("cache-control") ?? ""));
   const robots = await get(server, "/robots.txt");
   expect("robots.txt names the sitemap", robots.status === 200 && (await robots.text()).includes("Sitemap: https://shipgang.dev/sitemap-index.xml"));
   for (const path of ["/sitemap-index.xml", "/llms.txt", "/llms-full.txt", "/llms-small.txt", "/favicon.svg", "/social.png"]) {

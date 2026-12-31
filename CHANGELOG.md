@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.6.5] - 2026-12-31
+
+ShipGang now needs Claude Code 2.1.354 or newer, and it is one plugin: messages between your machines are part of it. If you have the old `shipgang-contacts` plugin, uninstall it in your shell: `claude plugin list` shows its full name, `shipgang-contacts@<marketplace>`, for `claude plugin uninstall`. It no longer loads and stays listed as failed until you do. Connect your machines again: choose **Host here** in the **Machines** tab on one, and paste the line it gives on the others. Their files now live in `~/.shipgang-machines`, and nothing is taken over from the old folder.
+
+### Added
+
+- **Machines** is a tab of the pane. **Host here** makes this machine the one the others connect to, for as long as a Claude Code session is open on it, with no command to run in a shell. **Copy** gives the line to paste on the next machine. A relay started in a shell still works, for a host that stays on without Claude.
+- Choose which sessions your other machines see: a checkbox for each open session in the Machines tab. A session that is not shared is not listed on the other machines, gets nothing from them, and has no tools for your machines and no notes. A project’s connector keeps working.
+- **New sessions** in the Machines tab sets whether a session starts shared.
+- Choose an agent’s access on the review screen of **New agent**, without going back to the form.
+
+### Changed
+
+- `/shipgang machines`, `/shipgang join` and `/shipgang leave` replace `/contacts`. Rename a machine in the Machines tab.
+- Fewer presses: a launch default that is not elevated saves in one press, and so does accepting a Team result when no batch runs. App access opens on the requests that wait. **Find terminal** offers Auto-connect beside the invitation and looks for new terminals by itself.
+- A machine that joins under a name another machine has gets a free one, such as `laptop-2`.
+- A machine that is not connected and has no connector is offered no tools for your machines, and `@` lists no sessions. An open session gets them about 5 seconds after the machine joins, and loses them when it leaves. With a connector, Claude gets them with the first prompt after the connector has someone to message, or with its first message.
+- Connector authors: depend on `shipgang` instead of `shipgang-contacts`, use the tool `mcp__shipgang__message_contact`, and import the types from ShipGang’s `types/index.d.ts`. A connector that still depends on `shipgang-contacts` does not load.
+
+### Fixed
+
+- Hidden characters and control codes are taken out of messages and shared notes from another machine or a connector, so Claude reads only what you can see.
+- A session that is asked about its project finds code by several words, best matches first. It used to look for the whole phrase, and often answered nothing.
+- A machine joined by hand and then removed asked the relay every 4 seconds for good. It now asks once a minute.
+- After a new join file, a terminal asks the new relay at once instead of waiting out a long pause.
+- A message that found no connection or no TLS at the relay’s address says “Not sent” instead of “Not confirmed”.
+- A find in the shared notes shows at most about 20,000 characters and says how many notes it left out.
+
 ## [0.6.4] - 2026-12-30
 
 `shipgang-contacts` is now 0.2.0 and needs a fresh start: update the plugin on every machine, delete `~/.shipgang-contacts` on the relay machine, start the relay and join the machines again.

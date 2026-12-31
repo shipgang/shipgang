@@ -62,10 +62,6 @@ test("Board puts review first, opens a server-wide review filter and restores th
   expect(state.queries.at(-1)).toEqual({ tab: "board", state: "in_review" });
   expect(await ui.findAll({ key: "team-filter:all" })).toHaveLength(1);
   await press("team-task:22");
-  await press("team-accept");
-  expect(await ui.find({ type: "Text", text: /2 direct dependents: #24, #25/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /does not start another task/ })).toBeDefined();
-  await press("team-discard");
   await press("team-back");
   await press("team-next");
   expect(state.queries.at(-1)).toEqual({ tab: "board", state: "in_review", offset: 1 });
@@ -79,12 +75,9 @@ test("Board puts review first, opens a server-wide review filter and restores th
 test("Accept stays closed on missing evidence or prerequisites, including after refreshing an open review", async ($, on) => {
   const { ui, press, find, state, row } = await setup($, on);
   await press("team-task:22");
-  await press("team-accept");
-  expect(await find("team-confirm-accept")).toBeDefined();
+  expect(await find("team-accept")).toBeDefined();
   row.missing = [3];
   await press("team-refresh");
-  expect(await find("team-confirm-accept")).toBeUndefined();
-  await press("team-discard");
   expect(await find("team-accept")).toBeUndefined();
   row.missing = [];
   row.evidence = "   ";

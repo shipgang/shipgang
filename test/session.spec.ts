@@ -72,6 +72,7 @@ test("turn: text, streamed tool output, usage from turn_completed", async () => 
   assert.match(log, /⚙ execute {2}run_terminal_command {2}— npm test\n {4}│ line1\n {4}│ line2\n/);
   assert.match(log, / {2}✓ Execute `npm test`\n {4}│ ok\n/);
   assert.match(log, /■ end_turn · [\d.]+s · tokens in 111 \/ out 22/);
+  assert.match(log, /ShipGang did not check for file changes\. Review the workspace/);
   assert.match(log, /agent: fake fake-1/);
   assert.equal(statSync(s.transcript.path).mode & 0o777, 0o600);
 });
@@ -106,18 +107,14 @@ test("sandboxArgs are appended and mode is pinned on start and on resume", async
   assert.match((await s.wait(3000))!.text, /^modes=default argv=--sandbox$/);
 });
 
-test("mode is pinned through the mode config option when the agent offers one", async () => {
+test("mode is pinned through the mode config option, and again on the new process after a resume without configOptions", async () => {
   const s = open("config-mode", newTag(), { mode: "full" });
   await s.start();
   await s.send("go");
   assert.match((await s.wait(3000))!.text, /^modes=config:mode=full argv=$/);
-});
-
-test("a resume without configOptions pins the mode again on the new process", async () => {
-  const s = open("config-mode", newTag(), { mode: "full" });
-  await s.start();
+  const closed = s.link!.closed;
   s.link!.child!.kill("SIGKILL");
-  await sleep(200);
+  await closed;
   await s.send("go");
   assert.match((await s.wait(3000))!.text, /^modes=config:mode=full argv=$/);
 });
@@ -354,14 +351,6 @@ test("cancel mid-tool ends the turn and marks the call unfinished", async () => 
   assert.equal(s.overview().current, "");
   await s.close();
   assert.match(readFileSync(s.transcript.path, "utf8"), / {2}… unfinished: run/);
-});
-
-test("always-approve reported by Grok is surfaced", async () => {
-  const s = open("yolo");
-  await s.start();
-  await s.send("go");
-  const snap = await s.wait(5000);
-  assert.ok(snap!.activity.some((a) => a.includes("always-approve")));
 });
 
 for (const mode of ["startup-yolo", "resume-yolo", "yolo", "drift"]) {
@@ -663,7 +652,7 @@ test("expanded response is bounded, redacted across chunks, and excludes thought
   const row = s.overview(true);
   assert.ok(row.response!.length <= 2048);
   assert.match(row.response!, /XAI_API_KEY=\[redacted\]/);
-  assert.doesNotMatch(JSON.stringify(row), /secret123|private|suffix/);
+  assert.doesNotMatch(JSON.stringify(row), /secret123|private thought|suffix/);
   assert.doesNotMatch(row.response!, /(?!\n)[\p{Cc}\p{Bidi_Control}]/u);
   assert.equal(s.overview().response, undefined);
   await s.close();

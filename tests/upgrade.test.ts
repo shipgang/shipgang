@@ -144,16 +144,13 @@ test("a user command without plugin metadata also keeps its name", async ($, on)
   expect(result.text).toBe("User command");
 });
 
-test("/shipgang graph answers like any argument the command does not know, and opens nothing", async ($, on) => {
+test("an unknown /shipgang argument shows usage and opens nothing", async ($, on) => {
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("command.register", () => ({ value: { command: "shipgang" } }));
   let opened = 0;
   on("ui.open", () => { opened++; return { value: { isPlaced: true } }; });
   await $.session.start(start);
-  const run = (args: string) => $.command.run({ command: "shipgang", args, origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
-  const unknown = await run("no-such-view");
+  const unknown = await $.command.run({ command: "shipgang", args: "no-such-view", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   expect(unknown.text).toContain("Usage: /shipgang");
-  expect(unknown.text).not.toContain("graph");
-  expect((await run("graph")).text).toBe(unknown.text);
   expect(opened).toBe(0);
 });
