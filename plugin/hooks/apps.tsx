@@ -1,9 +1,11 @@
 import type { EngineInterface, RenderInput } from "claude-code";
-import { isOffer, matchCode, MAX_APPS, MAX_OFFERS, NAME, type PairOffer } from "../shared/channel";
+import { MAX_APPS } from "../shared/channel";
 import { clipLabel, ink, paneGrid, panel, primaryAction } from "./appearance";
-import { channelRevision, grants, updateGrant, type LocalChange } from "./channel";
+import { askedCount, channelRevision, grants, stopHere, updateGrant, type AppChange, type LocalChange, type Request } from "./channel";
+import { suggestName } from "./channel-take";
+import { NO_AT, validName } from "./channel-tools";
 import { readWithDeadline } from "./deadline";
-import { localName } from "./local-default";
+import { baseName } from "./own-name";
 import { appView, editAlias } from "./peers";
 import { ALLOW_DWELL_MS } from "./permission-state";
 
@@ -16,14 +18,19 @@ const LONG_ROW = 40;
 const HELP_ROWS = 10;
 const REVIEW_CHROME = 5;
 const LIST_HELP = 5;
-const UNAVAILABLE = "Scan failed · refresh";
-type Choice = PairOffer | string | LocalChange;
-const localAction = (choice: Choice): choice is LocalChange => typeof choice === "object" && "kind" in choice;
+const NAME_LENGTH = 100;
+const STOP_WIDTH = 12;
+type Choice = AppChange | LocalChange;
+const localAction = (choice: Choice): choice is LocalChange => choice.kind === "local" || choice.kind === "off" || choice.kind === "all-off";
+type Item = { kind: "request"; request: Request } | { kind: "paired"; app: string; alias: string; held: boolean } | { kind: "listen"; alias: string } | { kind: "kept"; alias: string };
+// By what a row is for, not where it is: a row that comes in above must not move a press onto another app.
+const rowKey = (item: Item) => item.kind === "request" ? "request:" + item.request.id
+  : item.kind + ":" + JSON.stringify(item.kind === "paired" ? [item.alias, item.app] : [item.alias]);
 type Snapshot = Awaited<ReturnType<typeof grants>>;
 type Notice = { ok: boolean; message: string };
 type Screen = {
-  token: string; busy?: string; snapshot?: Snapshot; offers?: PairOffer[]; warning?: string; notice?: Notice;
-  audience?: boolean; offset?: number; choice?: Choice; step?: number; layout?: string; since?: number;
+  token: string; busy?: string; snapshot?: Snapshot; list?: boolean; warning?: string; notice?: Notice;
+  audience?: boolean; offset?: number; choice?: Choice; step?: number; layout?: string; since?: number; suggested?: string;
 };
 // A persisted navigation token cannot restore a pairing decision after a reload.
 let screen: Screen | undefined;
@@ -38,40 +45,32 @@ async function show($: EngineInterface, previous: string | undefined, values: Om
   } finally { switching = false; }
 }
 
-async function requests($: EngineInterface) {
-  const cwd = $.plugin.root;
-  const result = await $.process.run(["node", cwd + "/dist/channel.mjs", "discover"], { cwd, timeoutMs: SCAN_MS });
-  if (result.exitCode || result.isStdoutTruncated) throw new Error(UNAVAILABLE);
-  const { offers, truncated } = JSON.parse(result.stdout);
-  if (!Array.isArray(offers) || offers.length > MAX_OFFERS || !offers.every(isOffer)) throw new Error(UNAVAILABLE);
-  return { offers: offers.sort((a, b) => a.expires - b.expires), warning: truncated ? "Partial request list" : undefined };
-}
-
 async function load($: EngineInterface, active: Screen, notice?: Notice, look = false) {
   // Leave room in a 10s press for tool setup, socket readiness and teardown.
-  const budget = notice ? POST_CHANGE_MS : SCAN_MS;
-  const snapshot = await readWithDeadline($, grants($), budget).catch(() => undefined);
-  const paired = snapshot && !snapshot.local && (snapshot.alias || active.offers || look);
-  let found: Pick<Screen, "warning" | "offers"> = paired
-    ? await readWithDeadline($, requests($), budget).catch(() => ({ offers: [], warning: UNAVAILABLE })) : {};
-  if (look && !snapshot?.alias && !found.offers?.length) found = { warning: found.warning };
-
-  const warning = snapshot ? found.warning : "Grants unknown. Refresh or check /shipgang channels.";
-  await show($, active.token, { snapshot, ...found, warning, notice });
+  const wait = notice ? POST_CHANGE_MS : SCAN_MS;
+  const [snapshot, suggested] = await Promise.all([readWithDeadline($, grants($), wait).catch(() => undefined),
+    readWithDeadline($, suggestName($), wait).catch(() => undefined)]);
+  const warning = snapshot ? undefined : "Grants unknown. Refresh or check /shipgang channels.";
+  const pairing = !!snapshot && !snapshot.local && (!!snapshot.alias || look && snapshot.remembered.length > 0);
+  await show($, active.token, { snapshot, list: active.list || pairing || undefined, warning, notice, suggested });
 }
 
-// "look" opens on the waiting requests when there are any, else on the choice of audience.
 export async function openApps($: EngineInterface, token?: string, mode: "look" | "paired" | "choose" = "look") {
-  const active = await show($, token, { busy: "Checking local apps…", offers: mode === "paired" ? [] : undefined });
+  const active = await show($, token, { busy: "Checking local apps…", list: mode === "paired" || undefined });
   if (active) await load($, active, undefined, mode === "look");
 }
 
 function blocked(snapshot: Snapshot, choice: Choice, now: number) {
-  if (localAction(choice) || typeof choice === "string") return;
-  if (choice.expires <= now) return "Expired. Start a new request in the app.";
-  if (snapshot.apps.includes(choice.app)) return "Already paired. Revoke the old grant first.";
-  if (snapshot.alias && snapshot.alias !== choice.alias) return "Ask the app to use @" + snapshot.alias + " instead.";
+  if (choice.kind !== "allow") return;
+  const { request } = choice;
+  if (request.expires <= now) return "Expired. Start a new request in the app.";
+  if (snapshot.apps.includes(request.app)) return "Already paired. Revoke the old grant first.";
   if (snapshot.apps.length >= MAX_APPS) return "App limit reached. Revoke one first.";
+}
+
+function revokeBlocked(snapshot: Snapshot, choice: Choice) {
+  if (choice.kind !== "revoke") return;
+  if (snapshot.remembered.some(r => r.name === choice.alias && r.held)) return "@" + choice.alias + " is listening in another session. Revoke it there.";
 }
 
 async function confirm($: EngineInterface, view: Screen, snapshot: Snapshot, choice: Choice) {
@@ -81,12 +80,21 @@ async function confirm($: EngineInterface, view: Screen, snapshot: Snapshot, cho
   await apply($, view, snapshot, choice);
 }
 
+// Revoke and Stop here take one press, with no review: pairing again or turning Local on again undoes either.
+async function act($: EngineInterface, view: Screen, snapshot: Snapshot, choice: Choice) {
+  const issue = revokeBlocked(snapshot, choice);
+  if (issue) { await show($, view.token, { ...view, notice: { ok: false, message: issue } }); return; }
+  if (snapshot.version !== channelRevision()) return openApps($, view.token);
+  await apply($, view, snapshot, choice);
+}
+
 async function apply($: EngineInterface, view: Screen, snapshot: Snapshot, choice: Choice) {
-  const busy = localAction(choice) ? "Updating sharing…" : typeof choice === "string" ? "Revoking access…" : "Pairing app…";
-  const active = await show($, view.token, { busy, offers: view.offers });
+  const busy = localAction(choice) ? "Updating sharing…" : choice.kind === "revoke" ? "Revoking access…" : choice.kind === "forget" ? "Forgetting…" : choice.kind === "listen" ? "Starting to listen…" : "Pairing app…";
+  const active = await show($, view.token, { busy, list: view.list });
   if (!active) return;
   const result = await updateGrant($, snapshot, choice);
-  const message = !result.ok || localAction(choice) ? result.message : typeof choice === "string" ? "Revoked " + choice : "Paired · return to " + choice.app;
+  const message = !result.ok || localAction(choice) || choice.kind === "listen" ? result.message
+    : choice.kind === "revoke" ? "Revoked " + choice.app + " · it can ask to pair again" : choice.kind === "allow" ? "Paired · return to " + choice.request.app : result.message;
   if (result.ok) $.ui.toast(message);
   await load($, active, localAction(choice) && result.ok ? undefined : { ok: result.ok, message });
 }
@@ -98,24 +106,23 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
   const { Box, Button, Text } = $.ui.resolve(e);
   const { width, inset } = paneGrid(e);
   const local = localAction(choice) ? choice : undefined;
-  const offer = typeof choice !== "string" && !localAction(choice) ? choice : undefined;
+  const offer = choice.kind === "allow" ? choice.request : undefined;
   const allOff = local?.kind === "all-off";
   const remember = local?.kind === "local" && local.remember;
   const scope = allOff ? "All Local sessions" : remember ? "This & future sessions" : "This session only";
-  const app = typeof choice === "string" ? choice : offer?.app ?? scope;
-  const alias = local?.kind === "local" ? local.alias : offer?.alias ?? snapshot.alias;
+  const app = offer?.app ?? scope;
+  const alias = local?.kind === "local" ? local.alias : snapshot.alias;
   const enable = local?.kind === "local";
-  const title = allOff ? "Stop all Local sharing?" : remember ? "Turn on Local automatically?" : enable ? "Share this session?" : local ? "Stop local sharing?" : offer ? "Pair with this session?" : "Revoke access?";
+  const title = allOff ? "Stop all Local sharing?" : remember ? "Turn on Local automatically?" : enable ? "Share this session?" : "Pair with this session?";
   const issue = blocked(snapshot, choice, now);
   const size = width - 4 * inset;
   const layout = [e.props.placement, width, rows, issue].join(":");
   if (view.layout !== layout) { view.layout = layout; view.step = 0; view.since = now; }
-  const code = offer && matchCode(offer.code);
-  // The key lines say who, where and what it may do; the confirm shows from the page where they end.
+  const code = offer?.code;
   const identity: Line[] = allOff ? [{ text: scope, highlight: true }] : [
     ...(enable ? [{ text: "Any app on your OS account can ask.", warn: true }] : []),
-    { text: (local ? "Access    " : "App       ") + app, highlight: true }, { text: "Alias     @" + alias },
-    { text: "Session   " + (local && !enable ? snapshot.sessionId : snapshot.sessionId.slice(0, REF_LENGTH) + " · here") },
+    { text: (local ? "Access    " : "App       ") + app, highlight: true }, { text: "Name      @" + alias },
+    { text: "Session   " + snapshot.sessionId.slice(0, REF_LENGTH) + " · here" },
     ...(code ? [{ text: "Match     " + code, highlight: true }, { text: "Cancel if codes differ." }] : []),
   ];
   const policy: Line[] = issue ? [{ text: issue, warn: true }] : enable || offer ? [
@@ -124,10 +131,9 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
     { text: "Apps can ask for project work or files.", key: true },
     { text: remember ? "Apps can steer Claude within its rights." : "Your tool permissions still apply.", key: true },
     { text: "Replies go straight to the app." },
-    ...(remember ? [] : [{ text: enable ? "Ends with this session." : "Re-pair after restart." }]),
+    ...(remember ? [] : enable ? [{ text: "Ends with this session." }] : [{ text: app + " may ask @" + alias + " in this project, also in later sessions.", key: true }]),
   ] : [
-    ...(allOff ? [{ text: "Turns off automatic sharing." }, { text: "Stops manual and automatic Local." }, { text: "Paired apps are not affected." }]
-      : local && snapshot.pref.automatic ? [{ text: "New chats (even /clear) still share." }] : []),
+    { text: "Turns off automatic sharing." }, { text: "Stops manual and automatic Local." }, { text: "Paired apps are not affected." },
     { text: "Stops new questions." }, { text: "Drops pending replies." }, { text: "Work already sent can still run." },
   ];
   const lines = [...identity.map(line => ({ ...line, key: true })), ...policy].flatMap(({ text, ...style }, i) => {
@@ -165,10 +171,10 @@ function review($: EngineInterface, e: Pane, view: Screen, snapshot: Snapshot, c
       {!inset && pages > 1 && <Text dimColor>{step + 1}/{pages}</Text>}
       {more && <Button plain key="apps-more" onPress={() => go(step + 1)}>{arrows ? "›" : "Next ›"}</Button>}
       {issue ? !more && <Button plain key="apps-reload" onPress={() => openApps($, view.token)}>Refresh</Button>
-        : ready && <Button plain key={allOff ? "local-stop-all" : remember ? "local-save" : local ? enable ? "local-share" : "local-stop" : offer ? "apps-pair" : "apps-revoke"} onPress={() => {
+        : ready && <Button plain key={allOff ? "local-stop-all" : remember ? "local-save" : enable ? "local-share" : "apps-pair"} onPress={() => {
           if (view.layout === layout && view.step === step && view.since === since) return confirm($, view, snapshot, choice);
         }}>
-          {offer || enable ? <Text {...primaryAction}>{remember ? " Enable " : enable ? " Share " : " Pair app "}</Text> : <Text color="error" bold>{allOff ? "Stop all" : local ? "Stop here" : " Revoke "}</Text>}
+          {offer || enable ? <Text {...primaryAction}>{remember ? " Enable " : enable ? " Share " : " Pair app "}</Text> : <Text color="error" bold>Stop all</Text>}
         </Button>}
     </Box>
   </Box>;
@@ -183,15 +189,20 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
   const snapshot = view?.snapshot;
   const stale = !view || snapshot && snapshot.version !== channelRevision();
   const back = async () => { await appView($, token); };
+  // A change made elsewhere, such as taking over a name, shows without a Refresh; a review open stays as it is.
+  if ((stale || snapshot?.seen !== askedCount()) && view && snapshot && !view.busy && !view.choice) $.clock.after(0, () => { void openApps($, token, view.list ? "paired" : "look"); });
   if (width < MIN_WIDTH || bodyRows < MIN_ROWS) {
     if (view) view.layout = undefined;
     return <Button plain key="apps-back" onPress={back}>‹ Needs 24 × 5</Button>;
   }
   if (!stale && snapshot && view?.choice) return review($, e, view, snapshot, view.choice, await $.clock.now(), rows);
-  const grants = snapshot?.apps ?? [];
-  const offers = view?.offers ?? [];
-  const items: (PairOffer | string)[] = [...grants, ...offers];
-  const roomy = width >= LONG_ROW && rows >= HELP_ROWS + (view?.offers ? 0 : 3);
+  const requests = snapshot?.requests ?? [];
+  const paired = [...(snapshot?.apps ?? []).map(app => ({ app, alias: snapshot?.alias ?? "", held: false })),
+    ...(snapshot?.remembered ?? []).flatMap(r => r.apps.map(app => ({ app, alias: r.name, held: r.held })))];
+  const free = snapshot && !snapshot.alias ? snapshot.remembered.filter(r => !r.held) : [];
+  const items: Item[] = [...requests.map(request => ({ kind: "request" as const, request })), ...paired.map(p => ({ kind: "paired" as const, ...p })),
+    ...free.map(r => ({ kind: "listen" as const, alias: r.name })), ...(snapshot?.kept ?? []).map(alias => ({ kind: "kept" as const, alias }))];
+  const roomy = width >= LONG_ROW && rows >= HELP_ROWS + (view?.list ? 0 : 3);
   const notice = view?.notice;
   const warning = stale ? "Apps changed · refresh" : view?.warning;
   const status = notice && !notice.ok && !stale ? "! " + notice.message : warning ?? (notice ? "✓ " + notice.message : "");
@@ -203,11 +214,17 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
   const offset = Math.min(view?.offset ?? 0, Math.max(0, items.length - 1));
   const page = async (start: number) => { if (view) await show($, token, { ...view, offset: start }); };
   const choose = async (choice: Choice) => { if (view) await show($, token, { ...view, notice: undefined, choice }); };
-  if (!stale && snapshot && view && !view.offers && !details) {
-    const { Input } = $.ui.resolve(e);
-    const alias = snapshot.alias || name || localName(snapshot.sessionId);
-    const valid = NAME.test(alias);
-    const setName = async (value: string) => { await editAlias($, token, value.slice(0, LONG_ROW)); };
+  const listen = async (alias: string) => { if (view && snapshot) await apply($, view, snapshot, { kind: "listen", alias }); };
+  const now = async (choice: Choice) => { if (view && snapshot) await act($, view, snapshot, choice); };
+  const pick = (item: Item) => item.kind === "listen" ? listen(item.alias) : item.kind === "kept" ? now({ kind: "forget", app: "", alias: item.alias })
+    : item.kind === "request" ? choose({ kind: "allow", request: item.request }) : now({ kind: "revoke", app: item.app, alias: item.alias });
+  const { Input } = $.ui.resolve(e);
+  const fallback = snapshot ? snapshot.alias || name || view?.suggested || baseName() : "";
+  const at = fallback.includes("@");
+  const valid = validName(fallback) && !at;
+  const setName = async (value: string) => { await editAlias($, token, value.slice(0, NAME_LENGTH)); };
+  if (!stale && snapshot && view && !view.list && !details) {
+    const alias = fallback;
     const sharing = snapshot.local ? auto ? "Sharing is on here and by default." : "Sharing is on here, off by default."
       : auto ? "Sharing is off here, on by default." : "Sharing is off here and by default.";
     const compact = (snapshot.local ? "On" : "Off") + " here · Auto " + (auto ? "on" : "off");
@@ -224,7 +241,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
     const bar = <Box paddingX={inset} flexDirection="column">
       <Box justifyContent="space-between">
         <Button plain key="apps-back" onPress={view.audience ? () => audience(false) : back}>
-          {full ? view.audience ? "‹ Apps" : "‹ Settings" : "‹"}
+          {full ? view.audience ? "‹ App access" : "‹ Settings" : "‹"}
         </Button>
         {full ? <Text bold>App access</Text> : statusButton}
       </Box>
@@ -267,9 +284,9 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
       </Box> : <Input key="local-name" label={paneGrid(e).field(valid ? "Name" : "Fix name")} value={name} placeholder={alias} rows={1}
         submitLabel="edit" onInput={setName} onSubmit={setName} />}
       <Box flexDirection="column" paddingX={inset} marginTop={roomy ? 1 : 0}>
-        {snapshot.local ? <Button key="local-disable" plain onPress={() => choose({ kind: "off" })}><Text bold color="error">Stop here ›</Text></Button>
+        {snapshot.local ? <Button key="local-disable" plain onPress={() => now({ kind: "off" })}><Text bold color="error">Stop here</Text></Button>
           : valid ? <Button key="local-review" plain onPress={() => choose({ kind: "local", alias })}><Text color={ink.focus}>This session only ›</Text></Button>
-          : <Text color="warning">Use 1–32: A-Z 0-9 . _ -</Text>}
+          : <Text color="warning">{at ? NO_AT : "Use one line of 1–100 characters"}</Text>}
         {auto ? stop : valid && <Button key="local-always" plain onPress={() => choose({ kind: "local", alias, remember: true })}>
           <Text color={ink.focus}>{snapshot.local ? "Share future chats ›" : "This & future sessions ›"}</Text>
         </Button>}
@@ -278,33 +295,47 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
   }
   return <Box flexDirection="column" paddingX={inset}>
     <Box justifyContent="space-between">
-      <Button plain key="apps-back" onPress={view?.offers && !snapshot?.alias ? () => openApps($, token, "choose") : back}>{view?.offers && !snapshot?.alias ? "‹ Apps" : "‹ Settings"}</Button>
-      <Text bold color={ink.accent}>{roomy ? view?.offers ? "App pairing" : "Sharing" : "Apps"}</Text>
-      {!view?.busy && <Button plain key="apps-refresh" onPress={() => openApps($, token, view?.offers ? "paired" : "look")}>Refresh</Button>}
+      <Button plain key="apps-back" onPress={view?.list && !snapshot?.alias ? () => openApps($, token, "choose") : back}>{view?.list && !snapshot?.alias ? "‹ App access" : "‹ Settings"}</Button>
+      <Text bold color={ink.accent}>{roomy ? view?.list ? "App pairing" : "Sharing" : "Apps"}</Text>
+      {!view?.busy && (stale || !!view?.warning || notice?.ok === false) && <Button plain key="apps-refresh" onPress={() => openApps($, token, view?.list ? "paired" : "look")}>Refresh</Button>}
     </Box>
     {auto && !stale && <Button key="local-disable-all" plain onPress={() => choose({ kind: "all-off" })}><Text color="error">Stop all Local ›</Text></Button>}
     {view?.busy && <Text dimColor>{view.busy}</Text>}
     {details ? <Box flexDirection="column">
       <Text color="warning">{status}</Text>
-      {snapshot && rows > 4 && <Button key="apps-list" plain onPress={async () => { await show($, token, { ...view, notice: undefined }); }}>{view?.offers ? "View apps ›" : "Back to sharing ›"}</Button>}
+      {snapshot && rows > 4 && <Button key="apps-list" plain onPress={async () => { await show($, token, { ...view, notice: undefined }); }}>{view?.list ? "View apps ›" : "Back to sharing ›"}</Button>}
     </Box> : showStatus && <Text color={!warning && notice?.ok ? ink.running : "warning"}>{clipLabel(status, width)}</Text>}
     {!details && !stale && snapshot && <Box flexDirection="column" marginTop={roomy ? 1 : 0}>
-      {roomy && <Text dimColor>{grants.length} paired  ·  {warning ? "partial scan" : offers.length + (offers.length === 1 ? " request" : " requests")}</Text>}
+      {snapshot.alias ? <Box justifyContent="space-between">
+        <Text color={snapshot.waiting ? "warning" : ink.running}>{clipLabel(snapshot.waiting ? "Waiting for @" + snapshot.alias + " · another session has it" : "Listening as @" + snapshot.alias, width - STOP_WIDTH - 2 * inset)}</Text>
+        <Button plain key="apps-stop" onPress={async () => {
+          // Busy, so the requests the stop declines do not reload the page halfway through it.
+          const active = await show($, token, { busy: "Stopping…", list: true });
+          if (!active) return;
+          await stopHere($).catch(() => false);
+          await openApps($, active.token, "paired");
+        }}><Text bold color="error">Stop here</Text></Button>
+      </Box> : <Box flexDirection="column">
+        <Input key="pair-name" label={paneGrid(e).field(valid ? "Name" : "Fix name")} value={name} placeholder={fallback} rows={1}
+          submitLabel="edit" onInput={setName} onSubmit={setName} />
+        {at && <Text color="warning">{NO_AT}</Text>}
+        {valid && <Button key="pair-listen" plain onPress={() => listen(fallback)}><Text color={ink.focus} bold>{clipLabel("Listen as @" + fallback + " ›", width - 2 * inset)}</Text></Button>}
+      </Box>}
+      {roomy && <Text dimColor>{paired.length} paired  ·  {requests.length + (requests.length === 1 ? " request" : " requests")}</Text>}
       <Box flexDirection="column" {...(inset ? panel : {})} borderColor={ink.focus}>
-        {!items.length && listRows >= 3 && <Text bold>{warning ? "Requests unknown" : "No apps paired"}</Text>}
-        {!items.length && <Text>{warning ? "Check ShipGang setup" : "Start pairing in the app"}</Text>}
-        {!items.length && listRows >= 2 && <Text dimColor>then click Refresh.</Text>}
-        {items.slice(offset, offset + limit).map((item, i) => {
-          const paired = typeof item === "string";
-          const name = paired ? item : item.app;
-          const suffix = roomy ? paired ? "@" + snapshot.alias : matchCode(item.code) : "";
-          const title = paired ? "Paired   " : "Request  ";
+        {!items.length && listRows >= 3 && <Text bold>No apps paired</Text>}
+        {!items.length && <Text>{snapshot.alias ? "Start pairing in the app" : "Listen first, then pair in the app"}</Text>}
+        {!items.length && listRows >= 2 && <Text dimColor>Its request shows here.</Text>}
+        {items.slice(offset, offset + limit).map(item => {
+          const title = item.kind === "request" ? "Request  " : item.kind === "paired" ? "Paired   " : item.kind === "kept" ? "Kept     " : "Listen   ";
+          const name = item.kind === "request" ? item.request.app : item.kind === "paired" ? item.app : item.kind === "kept" ? "@" + item.alias : "as @" + item.alias;
+          const suffix = !roomy ? "" : item.kind === "request" ? item.request.code : item.kind === "paired" ? "@" + item.alias + (item.held ? " · elsewhere" : "") : item.kind === "kept" ? "forget" : "";
           const cells = width - 4 * inset - title.length - 2;
-          const right = clipLabel(suffix, paired ? Math.floor(cells / 2) : suffix.length);
+          const right = clipLabel(suffix, item.kind === "request" ? suffix.length : Math.floor(cells / 2));
           const left = cells - right.length;
           const label = clipLabel(name, left - 1);
-          return <Box key={"app-row:" + (i + offset)} hover={{ backgroundColor: ink.surface }}><Button key={"app:" + (i + offset)} plain onPress={() => choose(item)}>
-            <Text color={paired ? ink.running : ink.focus}>{title}</Text><Text bold>{label.padEnd(left)}</Text><Text dimColor>{right} ›</Text>
+          return <Box key={"row-" + rowKey(item)} hover={{ backgroundColor: ink.surface }}><Button key={rowKey(item)} plain onPress={() => pick(item)}>
+            <Text color={item.kind === "paired" ? ink.running : ink.focus}>{title}</Text><Text bold>{label.padEnd(left)}</Text><Text dimColor>{right} ›</Text>
           </Button></Box>;
         })}
       </Box>
@@ -315,6 +346,7 @@ export async function appsPage($: EngineInterface, e: Pane, token: string, name 
       </Box>}
       {roomy && <Box flexDirection="column" marginTop={1}>
         <Text dimColor>{items.length ? "Select an app to pair or revoke access." : "Requests appear here for 5 minutes."}</Text>
+        {!!free.length && <Text dimColor>Listen as a name to take its paired apps.</Text>}
         <Text dimColor>Replies go straight to the app.</Text>
       </Box>}
     </Box>}

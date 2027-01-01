@@ -10,7 +10,7 @@ export type Page = {
   joined?: Joined; machines?: (Machine & { sessions?: string[] })[]; reach?: Reach; host: boolean; now: number; leaving?: boolean;
   confirm?: string; rename?: string; renameError?: string; add?: string; addError?: string; copied?: boolean; notice?: string;
   local?: { rows: SessionHere[]; defaultOn: boolean }; more?: boolean; picked?: boolean;
-  joinForm?: boolean; hosting?: boolean; failed?: string;
+  joinForm?: boolean; hosting?: boolean; failed?: string; ssh?: string; sshing?: boolean; sshSaid?: string;
   service: Hosting; stopping?: boolean;
   address: string; code: string; joinError?: string; joining?: boolean; found?: Found[] | string; finding?: boolean;
 };
@@ -20,7 +20,7 @@ export function initMachines(session: Terminal) { ctx = session; }
 
 export async function prepareMachines($: EngineInterface) {
   Object.assign(page, { joinForm: false, more: false, copied: false, confirm: undefined, rename: undefined, renameError: undefined,
-    add: undefined, addError: undefined, notice: undefined, joinError: undefined, failed: undefined });
+    add: undefined, addError: undefined, notice: undefined, joinError: undefined, failed: undefined, sshSaid: undefined });
   const j = await joined($).catch(() => undefined);
   if (j?.base !== page.joined?.base || j?.key !== page.joined?.key) Object.assign(page, { machines: undefined, reach: undefined, host: false });
   page.joined = j;
@@ -69,14 +69,13 @@ async function refreshHost($: EngineInterface, { here, lock, relay }: Terminal) 
   $.ui.invalidate("ui.render");
 }
 
-async function load($: EngineInterface, { lock, relay }: Terminal, probe: boolean) {
+async function load($: EngineInterface, { here, lock, relay }: Terminal, probe: boolean) {
   const was = await joined($);
   if (!was) return Object.assign(page, { joined: undefined, machines: undefined, reach: undefined, host: false });
   const [got] = await Promise.all([machinesOf($, was), refreshShares($)]);
-  // It keeps the name the relay knows this machine by.
   const j = await joined($);
   if (!j || j.key !== was.key || j.base !== was.base) return;
-  // A message's turn reads nothing of this machine but its project, and the relay's state file is not that.
+  // A contact turn may not read the relay’s state outside the project.
   if (probe && !lock.locked) page.host = await relayHere($, j).catch(() => false);
   page.joined = j;
   if (got === "removed") relay.removed = true;
@@ -84,7 +83,7 @@ async function load($: EngineInterface, { lock, relay }: Terminal, probe: boolea
   page.reach = Array.isArray(got) ? "ok" : got;
   if (!Array.isArray(got)) { page.machines = undefined; return; }
   const others = got.filter(m => m.machine !== j.machine);
-  const names = new Map((others.some(m => m.terminals) ? await sharedOn($, j, relay) : []).map(m => [m.machine, m.sessions]));
+  const names = new Map((others.some(m => m.terminals) ? await sharedOn($, here, j, relay) : []).map(m => [m.machine, m.sessions]));
   page.machines = others.sort((a, b) => Number(!a.terminals) - Number(!b.terminals) || a.machine.localeCompare(b.machine))
     .map(m => ({ ...m, sessions: names.get(m.machine) }));
 }

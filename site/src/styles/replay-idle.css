@@ -1,0 +1,209 @@
+/* Both strips have 21 frames. Keep the logo in frame zero for calls and the still. */
+@media (prefers-reduced-motion: no-preference) {
+  .sg-replay[data-scene] .sg-replay__stage {
+    --point: 50% 5%;
+    --shock: 50% 10%;
+    --laugh: 50% 15%;
+    --kick: 50% 50%;
+    --grab: 50% 55%;
+    --dizzy: 50% 60%;
+    --carry: 50% 65%;
+    --facepalm: 50% 90%;
+    --look: 50% 95%;
+    --time: 5.6s;
+    --cue: var(--time) steps(1);
+    --px: var(--pixel);
+    .sg-replay__display { visibility: hidden; }
+    .sg-replay__lane { position: relative; }
+    .sg-worker { transform-origin: calc(var(--pivot) * var(--px)) center; }
+    [data-agent="agy"] { --pivot: 16; }
+    [data-agent="muse"] { --pivot: 18; }
+    [data-agent="codex"] { --pivot: 22; --dir: 1; }
+    [data-agent="grok"] { --pivot: 15; --dir: -1; }
+  }
+  .sg-replay__lane::after, .sg-replay__prop::before {
+    position: absolute;
+    width: calc(24 * var(--px));
+    height: calc(16 * var(--px));
+    image-rendering: pixelated;
+    background: url("../assets/crew/antics.png") 0 0 / 100% auto no-repeat;
+  }
+  .sg-replay__lane::after {
+    content: "";
+    top: calc(-13 * var(--px));
+    left: calc(50% - 12 * var(--px));
+  }
+  .sg-replay[data-scene] .sg-replay__prop {
+    display: block;
+    position: absolute;
+    inset: calc(14 * var(--px)) 0 auto;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .sg-replay__prop::before { content: ""; left: calc(-12 * var(--px)); }
+  @keyframes sg-feet { from { object-position: 50% 20%; } to { object-position: 50% 40%; } }
+  @keyframes sg-shake { 50% { translate: 0 calc(-3 * var(--px)); } }
+  @keyframes sg-laugh { from { object-position: var(--laugh); } }
+  @keyframes sg-ha { from { background-position-y: 15%; } }
+
+  /* The beetle ducks under the collision and flies away while both hunters see stars. */
+  .sg-replay[data-scene="bug"] {
+    .sg-replay__prop {
+      animation: sg-bug var(--time) linear;
+      &::before { animation: sg-wings .16s steps(2) infinite, sg-escape var(--cue); }
+    }
+    [data-agent="agy"] .sg-worker { animation: sg-blame var(--cue); }
+    [data-agent="muse"] {
+      .sg-worker { animation: sg-laugh calc(.35 * var(--time)) steps(1) calc(.50 * var(--time)); }
+      .sg-replay__pose { animation: sg-shake calc(.05 * var(--time)) steps(2) calc(.50 * var(--time)) 7; }
+      .sg-replay__lane::after { animation: sg-ha calc(.35 * var(--time)) steps(1) calc(.50 * var(--time)); }
+    }
+    [data-agent="codex"], [data-agent="grok"] {
+      .sg-replay__lane { animation: sg-lunge var(--time) linear; }
+      .sg-worker {
+        animation: sg-hunt var(--cue), sg-feet calc(.06 * var(--time)) steps(4) calc(.28 * var(--time)) 2;
+      }
+      .sg-replay__lane::after { animation: sg-stars var(--cue), sg-orbit calc(.1 * var(--time)) steps(4) calc(.46 * var(--time)) 3; }
+    }
+  }
+  @keyframes sg-bug {
+    0% { translate: -6%; }
+    12% { translate: 38%; }
+    20% { translate: 58%; }
+    28%, 41% { translate: 75%; }
+    50% { translate: 76%; }
+    58% { translate: 72%; }
+    69%, 75% { translate: 87.5%; }
+    85%, 100% { translate: 110%; }
+  }
+  @keyframes sg-wings { from { background-position-y: 75%; } to { background-position-y: 85%; } }
+  @keyframes sg-escape {
+    0%, 42% { translate: 0 calc(31 * var(--px)); animation-timing-function: steps(14); }
+    56% { translate: 0 calc(-10 * var(--px)); animation-timing-function: steps(5); }
+    69%, 74% { translate: 0 var(--px); animation-timing-function: steps(6); }
+    83% { translate: 0 calc(-13 * var(--px)); }
+  }
+  @keyframes sg-lunge {
+    28%, 50% { translate: 0; }
+    40%, 42% { translate: calc(var(--dir) * (50% - 13 * var(--px))); }
+    46% { translate: calc(var(--dir) * (21% - 8 * var(--px))) calc(-5 * var(--px)); }
+  }
+  @keyframes sg-hunt {
+    21% { object-position: var(--shock); scale: var(--dir) 1; }
+    40% { object-position: var(--grab); }
+    44% { object-position: var(--dizzy); }
+    81% { object-position: 50% 45%; }
+    90% { object-position: bottom; scale: 1; }
+  }
+  @keyframes sg-stars {
+    21% { background-position-y: 5%; }
+    28% { background-position-y: 0; }
+    40% { background-position-y: 40%; translate: calc(13 * var(--dir) * var(--px)) calc(23 * var(--px)); }
+    44% { background-position-y: 0; translate: 0 calc(8 * var(--px)); }
+  }
+  @keyframes sg-orbit {
+    from { background-position-y: 20%; }
+    to { background-position-y: 40%; }
+  }
+  @keyframes sg-blame {
+    9% { object-position: var(--point); }
+    43% { object-position: var(--shock); }
+    54% { object-position: var(--facepalm); }
+    88% { object-position: bottom; }
+  }
+
+  /* One touch each. Antigravity misses and brings back a much bigger ball. */
+  .sg-replay[data-scene="ball"] {
+    .sg-replay__prop {
+      animation: sg-ball var(--time) linear;
+      &::before { animation: sg-spin .36s steps(3) infinite, sg-bounce var(--time) linear; }
+    }
+    [data-agent="grok"] { --pass: .04; }
+    [data-agent="codex"] { --pass: .17; }
+    [data-agent="muse"] { --pass: .30; }
+    .sg-replay__hand:not([data-agent="agy"]) {
+      .sg-worker { animation: sg-double-take var(--cue), sg-kick calc(.08 * var(--time)) steps(1) calc(var(--pass) * var(--time)); }
+      .sg-replay__lane::after { animation: sg-question var(--cue); }
+    }
+    [data-agent="agy"] {
+      .sg-replay__lane { animation: sg-chase-ball var(--time) linear; }
+      .sg-worker {
+        animation: sg-slip var(--cue), sg-feet calc(.05 * var(--time)) steps(4) calc(.59 * var(--time)) 2,
+          sg-feet calc(.055 * var(--time)) steps(4) calc(.74 * var(--time)) 2;
+      }
+      .sg-replay__lane::after { animation: sg-oops var(--cue); }
+    }
+  }
+  @keyframes sg-spin { from { background-position-y: 85%; } to { background-position-y: 100%; } }
+  @keyframes sg-ball {
+    0%, 7% { translate: 84%; }
+    46% { translate: 9%; }
+    58%, 74% { translate: -16%; }
+    85%, 100% { translate: 12.5%; }
+  }
+  @keyframes sg-bounce {
+    0%, 7%, 20%, 33%, 46%, 58% { translate: 0 calc(27 * var(--px)); scale: 1; }
+    13.5%, 26.5%, 39.5% { translate: 0 calc(-5 * var(--px)); }
+    52% { translate: 0 calc(24 * var(--px)); }
+    70%, 92% { translate: calc(15 * var(--px)) calc(16 * var(--px)); scale: 2; }
+    99%, 100% { translate: calc(30 * var(--px)) calc(-40 * var(--px)); scale: 2; }
+  }
+  @keyframes sg-kick {
+    0% { scale: -1 1; object-position: var(--kick); }
+  }
+  @keyframes sg-double-take {
+    72% { object-position: var(--look); scale: -1 1; }
+    81% { object-position: var(--shock); }
+    95% { object-position: bottom; scale: 1; }
+  }
+  @keyframes sg-question { 81% { background-position-y: 10%; } 95% { background-position-y: 0; } }
+  @keyframes sg-slip {
+    39% { object-position: var(--kick); }
+    45% { object-position: var(--dizzy); }
+    56% { object-position: var(--look); scale: -1 1; }
+    72% { object-position: var(--carry); scale: 1; }
+    94% { object-position: 50% 40%; }
+    98% { object-position: bottom; }
+  }
+  @keyframes sg-oops { 45% { background-position-y: 45%; } 58% { background-position-y: 0; } }
+  @keyframes sg-chase-ball {
+    43%, 52%, 59%, 85% { translate: 0; }
+    46% { translate: -5% calc(-4 * var(--px)); }
+    69%, 74% { translate: -114%; }
+  }
+
+  /* Everyone freezes on the cut. Codex takes two more beats to notice. */
+  .sg-replay[data-scene="beat"] {
+    .sg-replay__prop { display: none; }
+    .sg-replay__hand {
+      --start: calc(.14 * var(--time));
+      --dance: calc(.13 * var(--time)) steps(2) var(--start) 4;
+      .sg-worker { animation: sg-freeze var(--cue), sg-groove var(--dance); }
+      .sg-replay__lane::after { animation: sg-silence var(--cue), sg-notes var(--dance); }
+      .sg-replay__pose { animation: sg-shake calc(.065 * var(--time)) steps(3) var(--start) 8; }
+    }
+    [data-agent="muse"] {
+      .sg-worker { animation: sg-radio var(--cue), sg-bass var(--dance); }
+    }
+    [data-agent="grok"] .sg-worker { animation: sg-stare var(--cue), sg-groove var(--dance); }
+    [data-agent="codex"] {
+      --start: calc(.205 * var(--time));
+      --dance: calc(.13 * var(--time)) steps(2) var(--start) 5;
+      .sg-worker { animation: sg-embarrassed var(--cue), sg-groove var(--dance); }
+      .sg-replay__pose { animation-iteration-count: 10; }
+      .sg-replay__lane::after { animation: sg-sweat var(--cue), sg-notes var(--dance); }
+    }
+  }
+  @keyframes sg-radio { 3% { object-position: 50% 80%; } 66% { object-position: var(--look); } 96% { object-position: bottom; } }
+  @keyframes sg-bass { from { object-position: 50% 80%; } to { object-position: 50% 90%; } }
+  @keyframes sg-groove { from { object-position: 50% 70%; } to { object-position: 50% 80%; } }
+  @keyframes sg-notes { from { background-position-y: 55%; } to { background-position-y: 65%; } }
+  @keyframes sg-freeze { 66% { object-position: var(--look); } 96% { object-position: bottom; } }
+  @keyframes sg-stare { 66% { object-position: var(--look); scale: -1 1; } 96% { object-position: bottom; scale: 1; } }
+  @keyframes sg-silence { 69% { background-position-y: 50%; } 94% { background-position-y: 0; } }
+  @keyframes sg-embarrassed { 85% { object-position: var(--facepalm); } 98% { object-position: bottom; } }
+  @keyframes sg-sweat { 85% { background-position-y: 45%; } 98% { background-position-y: 0; } }
+  @container sg-replay (max-width: 38rem) {
+    .sg-replay[data-scene] .sg-replay__stage { --time: 4.6s; }
+  }
+}

@@ -1,32 +1,27 @@
 ---
 title: "What is ShipGang?"
 description: "Hand a task to another coding agent from Claude Code, follow its work, and decide what to do with the result."
-sidebar:
-  order: 1
 ---
 
 import Install from "../../../components/release/Install.astro";
 
 <Install notice="soon" />
 
-ShipGang is a free Claude Code plugin. Ask Codex for a second opinion on a failing test and follow its work in the same terminal. Your [agent providers can still charge you](/docs/costs/).
+ShipGang is a free Claude Code plugin. It starts other coding agents, such as Codex for a second opinion on a failing test, and shows their work in a pane beside the chat. Your [agent providers can still charge you](/docs/costs/).
 
-[Check availability and setup](/docs/install/), [walk through a read-only task](/docs/first-task/) or read the [common questions](/docs/questions/). You need only one configured agent.
+[Install ShipGang](/docs/install/), then [send your first task](/docs/first-task/). Delegating needs one [configured agent](/docs/agents/); [asking Claude from your app](/docs/sdk/) and [connecting two machines](/docs/machines/) need none.
 
-## Which tool fits the job?
+**Antigravity, Muse Code and Codex start with full access.** Check [what each agent can touch](/docs/access/) and [what leaves your machine](/docs/privacy/) first.
 
-- Use a [Claude Code subagent](https://code.claude.com/docs/en/sub-agents) for a separate Claude task with its own context.
-- Use [`codex exec`](https://developers.openai.com/codex/noninteractive/) to run Codex from a script.
-- Use **ShipGang** to start and follow conversations with Grok, Antigravity, Muse Code, Codex, Pi or OpenCode inside Claude Code. The plugin talks to them through the Agent Client Protocol (ACP).
+## When to use ShipGang
 
-## Before you send
+- A [Claude Code subagent](https://code.claude.com/docs/en/sub-agents) runs a separate Claude task with its own context.
+- [`codex exec`](https://developers.openai.com/codex/noninteractive/) runs Codex from a script.
+- **ShipGang** starts and follows conversations with Grok, Antigravity, Muse Code, Codex, Pi or OpenCode inside Claude Code, through the Agent Client Protocol (ACP).
 
-Enter `/shipgang` and choose **Sessions → New agent** to check the project and permissions yourself. Claude can also [delegate from chat](/docs/mcp-tools/#control-what-claude-can-do) without showing that form.
+## What you can do
 
-**Antigravity, Muse Code and Codex can write outside the project, run commands and use the network without asking by default.** Check [agent access](/docs/access/) and [what leaves your machine](/docs/privacy/).
-
-## Already working on something?
-
-- [Find an open terminal](/docs/terminals/) to continue a conversation you started elsewhere. Check the name and session reference before messaging it.
+- Follow, answer and stop agents in the [`/shipgang` pane](/docs/pane/), or have Claude [delegate from chat](/docs/mcp-tools/#control-what-claude-can-do).
 - [Plan roles](/docs/plan-roles/) to compare two fixes in separate working copies.
-- [Create a board](/docs/board/) to track tasks and dependencies. You can assign work to dedicated agent sessions called workers or track it yourself.
+- Track dependent tasks on a [board](/docs/board/), and give them to workers, agent sessions kept for board tasks.
+- [Find an open terminal](/docs/terminals/) to continue a conversation started elsewhere.

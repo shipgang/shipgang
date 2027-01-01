@@ -5,10 +5,10 @@ import { autoCLIs, type AutoRequest, type AutoResult } from "../../plugin/shared
 import { autoPolicy, safeHelper } from "./auto-policy.ts";
 import { instructionTargets } from "./instruction-targets.ts";
 import { managedInstructions } from "./managed-instructions.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 
 function request(value: unknown): AutoRequest | undefined {
-  if (!record(value)) return;
+  if (!isRecord(value)) return;
   const { op, action, token } = value;
   const keys = Object.keys(value).length;
   if (op === "list" && keys === 1) return { op };

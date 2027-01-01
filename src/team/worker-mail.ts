@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { RunMessage, TeamActor, TeamEvent, TeamRun, TeamTask, WorkerOp } from "../../plugin/types/index.d.ts";
 
-// Journal installs and decorates mail; depend only on its write port here.
 type Journal = { emit(kind: string, task: TeamTask): number };
 type Meta = Pick<TeamRun, "epoch">;
 type MailOp = Exclude<WorkerOp, { op: "claim" | "renew_claim" | "release_claim" }>;

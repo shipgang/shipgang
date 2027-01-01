@@ -53,7 +53,6 @@ function prepare({ toolCall, options = [] }: Params) {
   const tooLarge = body.length > MAX_INPUT || input === TOO_LARGE || title === TOO_LARGE;
   const hidden = title === HIDDEN || input === HIDDEN || incomplete(body);
   const complete = !tooLarge && !hidden && !missing;
-  // Only the shown text changes: an input that is just the title's own command is printed once.
   const echo = complete && toolCall?.title === title && content === undefined && locations === undefined
     && !!raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).join() === "command"
     && (raw as Record<string, unknown>).command === title;

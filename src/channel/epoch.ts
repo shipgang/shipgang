@@ -58,7 +58,7 @@ export async function localEpoch(dir: string, revoke?: string) {
   } finally { await lock.close(); }
 }
 
-// File events only accelerate idle cleanup. Requests and the child heartbeat independently recheck.
+// Requests and the heartbeat must recheck; file watchers can miss events.
 export function watchEpoch(dir: string, check: () => void) {
   const watcher = watch(join(dir, FILE), { persistent: false }, check);
   watcher.on("error", check);

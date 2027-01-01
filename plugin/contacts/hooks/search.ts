@@ -16,16 +16,14 @@ export const SEARCH_SPEC = {
 
 export const validQuery = (query: unknown): query is string => typeof query === "string" && !!query.trim() && query.length <= MAX_QUERY;
 
-// Claude Code has no search of its own that only reads: Bash could change files, so the turn has this instead.
-// One search for a contact's message and an app's: the files are read in a process of its own, not in Claude Code's.
+// Contact turns cannot use Bash for search: it can write files.
 export async function searchProject($: EngineInterface, query: string) {
   const root = (await $.fs.stat(await $.session.cwd(), { resolve: true })).realPath;
   const cwd = $.plugin.root;
   const run = await $.process.run(["node", cwd + "/dist/channel.mjs", "find"], { cwd, stdin: JSON.stringify({ root, query }), timeoutMs: SEARCH_MS });
   if (run.exitCode !== 0 || run.isStdoutTruncated) throw new Error("Search unavailable");
   const { matches, files, partial }: { matches: { path: string; text?: string }[]; files: string[]; partial: boolean } = JSON.parse(run.stdout);
-  // The search runs outside the person's Read rules, so a file is asked about before it shows: only those about to,
-  // and a refused one leaves its room to the next.
+  // The helper bypasses host Read rules, so check each result before showing it.
   const allowed = new Map<string, Promise<boolean>>();
   const mayRead = (path: string) => {
     if (!allowed.has(path)) allowed.set(path, $.tool.check({ tool: "Read", input: { file_path: root + "/" + path } }).then(r => r.decision === "allow", () => false));

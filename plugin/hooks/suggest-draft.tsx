@@ -296,7 +296,6 @@ export async function proposed($: EngineInterface, e: Pane, p: Planner, view: Vi
     </Box>;
   }
 
-  // Budget controls and a multiline brief first. Page long rosters around the selected seat.
   const lines = notes ? permissionLines(notes, width, true) : [];
   const available = rows - FIXED_ROWS - (vendors || options ? 1 : 0);
   const overflow = lines.length > available - MIN_BRIEF_ROWS - 1;

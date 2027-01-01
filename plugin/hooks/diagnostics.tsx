@@ -27,7 +27,7 @@ export async function showDiagnostics($: EngineInterface, open: boolean) {
   const next = open ? { page: 0, token: crypto.randomUUID() } : null;
   await update($, screen, () => next);
   if (!next) return;
-  // The server's own refusal goes to its log, which the pane cannot show.
+  // The pane cannot read the server log, where Node startup refusals go.
   const run = await $.process.run(["node", "-p", "process.versions.node"], { cwd: $.plugin.root, timeoutMs: VERSION_MS }).catch(() => undefined);
   const node = run?.exitCode === 0 && /^\d+\.\d+\.\d+$/.test(run.stdout.trim()) ? nodeProblem(run.stdout.trim()) : undefined;
   if (node) await update($, screen, now => now?.token === next.token ? { ...now, node } : now);
@@ -79,8 +79,7 @@ export async function report($: EngineInterface, e: Pane, view: View, ui: Diagno
     ...(issue ? [last ? "Last known: " + last.count + " · " + age + " ago" : "No successful read",
       issue === "waiting" ? "Wait for the host read." : "Retry the read first."]
       : [view.rows.length + " open · intent-v1", server ? "Manager: manager-v1" : "Manager unavailable"]),
-    "/reload-plugins updates UI only.",
-    "Finish active work first. Reconnecting in /mcp drops sessions.",
+    "Reconnect in /mcp starts the new server; finish active work first, as it drops sessions.",
   ].flatMap(s => permissionLines(s, width, true));
   const pages = Math.ceil(lines.length / size);
   const page = Math.min(ui.page, pages - 1);

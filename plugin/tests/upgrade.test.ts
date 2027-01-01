@@ -117,7 +117,8 @@ test("a background refresh cannot consume the hidden tab check for a composer co
     if (first) { first = false; reading(); await stalled; }
     return { value: [{ id: "shipgang", title: "ShipGang", isFocused: false, isPlaced: true, isShown: false }] };
   });
-  on("ui.open", (_, e) => { opens.push(!!e.focus); return { value: { isPlaced: true } }; });
+  // The composer's open comes while the background read still stalls; after it, /shipgang waits for the rows.
+  on("ui.open", (_, e) => { opens.push(!!e.focus); if (e.focus) release(); return { value: { isPlaced: true } }; });
   on("mcp.call", () => ({ value: { content: [], isError: true } }));
   const command = { command: "shipgang", args: "", presentation: { columns: 150, isFullscreen: true } } as const;
   await $.session.start(start);

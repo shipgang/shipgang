@@ -1,33 +1,29 @@
 ---
 title: "Choose an agent and its access"
-description: "Pick the agent, permission mode, sandbox and model for one task, or save access choices for later launches."
-sidebar:
-  order: 6
+description: "Pick the agent, access, delivery route and model for one task, or save access for later launches."
 ---
 
-For a second opinion, choose [Grok or Codex in read-only mode](/docs/access/#choose-access-for-a-review). For edits, [give each writer a separate working copy](/docs/limits/#boundaries-you-still-control) or run them one at a time.
+Choose the agent, access and model for one launch in **Sessions → New agent**, or save access for later launches in **Settings → Launch defaults**. For edits, [give each writer its own working copy](/docs/limits/#boundaries-you-still-control).
 
 ## Change one launch
 
-In **Sessions → New agent**, choose the CLI. **Advanced** holds the project and the model. Choose the access on the review: check any **Sandbox** and **Permission** choices there, or choose **Access** in a compact pane. Grok lets you choose both where it can write and when it asks. [Compare the defaults](/docs/access/).
+1. In **Sessions → New agent**, choose the agent under **To**. **Advanced** holds the project, a name and the model.
+2. Type the task and press Enter. Nothing is sent yet; going back to **Sessions** keeps the task.
+3. On **Review task**, choose the access under **SANDBOX** and **PERMISSION**, or under **Access** and **Done** in a small pane. Grok has both, Pi and OpenCode neither. [Compare the defaults](/docs/access/).
+4. Read the policy line under the choices, marked **▲** or not, and select **I reviewed access** only if you accept it.
+5. **Send as written** sends only your task, so include the question, constraints and expected output. **Claude adds context** has Claude brief the agent from this conversation, using both models.
+6. Choose **Send to** or **Ask Claude to brief** your agent.
 
-**▲** marks elevated access. Check the whole policy, even on an unmarked row. Only select **I reviewed access** if you’re comfortable with what the agent can do. Reusing a session’s settings doesn’t copy its model or conversation.
-
-Choose a delivery route:
-
-- **Send as written** (default) sends just your task to the agent. Include the question, constraints and expected output.
-- **Claude adds context** asks Claude to brief the agent using the current conversation. Both models may incur charges.
-
-Press Enter in **Task** or click **Review before sending**. Nothing is sent until you confirm. Going back to **Sessions** keeps your unsent task.
+For a second opinion, choose `read-only` under **SANDBOX** for Grok or **PERMISSION** for Codex. [Read-only differs](/docs/access/#choose-access-for-a-review) between them.
 
 ## Choose a model before sending
 
-Open **Advanced → Model → Open to choose**. Review the project and access, then confirm to open the agent without sending. Startup may cost money. Your task stays in **Chat**.
-
-Pick a model if the chooser opens, or look for **Details → Change**. If **Change** is missing, you can’t switch models here. Return to **Chat** and send when ready. To change launch permissions, start a new session.
+Under **Advanced**, choose **Open to choose** beside **Model**, check the project and access, and choose **Open … without sending**. Opening an agent may cost money; your task stays in **Chat**. Pick a model if the chooser opens, or use **Details → Change**. Without **Change**, the model is fixed.
 
 ## Save access for future launches
 
-Return to the Sessions list. Open **Settings → Launch defaults**, select a built-in profile, change its access, then choose **Save default**. Elevated access asks you to review it first: **Review default… → Save default**. This affects future ordinary launches, including workers and `agent_new`, not running sessions or [restricted roles](/docs/plan-roles/).
+Open **Settings → Launch defaults**, select a built-in agent, change its access and choose **Save default**, or **Review default… → Save default** for elevated access. It applies to later launches from **New agent**, to board workers and to agents Claude starts, not to running sessions or [plan roles](/docs/plan-roles/).
 
-If an agent isn’t listed, check for a [custom profile](/docs/configuration/). Pi and OpenCode don’t have ShipGang permission selectors.
+Claude can’t choose a mode for built-in Codex, which starts with full access. For Claude to start it read-only, open **Launch defaults → codex**, choose `read-only` and **Save default · codex · read-only**.
+
+A [custom profile](/docs/configuration/) has no saved access.

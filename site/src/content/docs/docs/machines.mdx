@@ -1,175 +1,106 @@
 ---
-title: "Your machines"
-description: "Let Claude Code sessions on your own machines ask each other questions, over your LAN or tailnet."
-sidebar:
-  order: 10
+title: "Ask another machine"
+description: "Ask another Claude Code session over your LAN or tailnet, choose which sessions to share and exchange project notes."
 ---
 
 import Terminal from "../../../components/Terminal.astro";
 
-A Claude Code session on your laptop can ask one on your desktop which branch has the fix, and get the answer back. Each message is shown in one terminal, and the turn that shows it can only read.
-
-**Every connected machine trusts the others. Connect only machines you own.**
-
-Until a machine is connected, Claude is offered no tools for your machines, `@` lists no sessions and nothing is sent anywhere.
+Ask a Claude Code session on your desktop a question from your laptop. One machine hosts the relay that carries the messages. **Connect only machines you own and trust.** Check [what other machines and the host can see](/docs/privacy/#your-machines).
 
 ## Connect your machines
 
-1. On the machine that is on most, open the **Machines** tab of the pane, or type `/shipgang machines`. Choose **Host here**.
-2. Choose **Copy** under the line it shows.
-3. On another machine, paste that line into Claude Code and press Enter. It starts with `/shipgang join`.
-4. Ask from either machine:
+Choose a host that stays on, such as a desktop named `studio`. It needs a private LAN or Tailscale address and `openssl` to create its certificate. Each machine needs a `curl` that lists `--pinnedpubkey` in `curl --help all`, and on Linux [these programs](/docs/install/#linux-requirements).
 
-```text wrap
-Ask @api-dev@studio which branch has the fix
-```
+1. [Install ShipGang](/docs/install/) on the host.
+2. Enter `/shipgang machines` in Claude Code there.
+3. Choose **Host here**.
 
-- Each line works once, for 10 minutes. For the next machine, choose **Add a machine** on the host.
-- On the other machine you can also open **Machines → Join ›** and paste the line there. **Find on Tailscale** lists the hosts of your tailnet: pick one and type only the code.
-- A machine is named after its host name. One that joins under a name another machine has gets a free one, such as `laptop-2`.
-- Every machine needs a `curl` that supports `--pinnedpubkey`; with one that doesn’t, the Machines tab says so and nothing is sent. The host also needs `openssl` once, for its certificate.
+Keep an interactive Claude Code session open on the host. When the last session closes, the other machines lose contact.
 
-## While you host
+If you already use ssh between the machines, [connect over ssh](#connect-over-ssh). Otherwise, use an invitation:
 
-- **The host needs a Claude Code session open.** Any interactive session on that machine hosts, and another one takes over within seconds when it closes. When the last one closes, your other machines can't reach each other. They connect again by themselves once a Claude Code session starts on the host. `claude -p` never hosts.
-- **The host needs a Tailscale or LAN address.** With Tailscale its address stays the same. On a LAN, a new address for the host, such as on another network, means joining the other machines again.
-- **Stop hosting** ends it from any session of that machine. The other machines keep their keys: **Host here** brings the same host back and they reconnect.
-- For a host that stays on without Claude open, see [Run the host without Claude](#run-the-host-without-claude).
+1. Install ShipGang on the other machine.
+2. On the host, choose **Copy** beside the line starting with `/shipgang join`.
+3. Paste the whole line into Claude Code on the other machine and press Enter.
+4. Check for **connected** in **Machines**.
+
+The line has the host’s address, a code and the relay’s pin. It works once for ten minutes. Choose **Add a machine** on the host for another invitation.
+
+You can also paste the line into **Machines → Join**. **Find on Tailscale** lists peers that answer as relays on port 47621. It needs the Tailscale CLI running. Choose a peer to enter just the code.
+
+## Connect over ssh
+
+Use a macOS or Linux account with a POSIX shell and a login that works without a password prompt. Check the host key yourself first, for example with `ssh laptop`. Use `host` or `user@host` without a port. For a custom port, use an alias in `~/.ssh/config`.
+
+Choose one direction. Type these commands in Claude Code’s terminal input:
+
+- On the host, enter `/shipgang add laptop nas` to send the join file to both machines. Alternatively, enter the names in **Or by ssh** beside the invitation. Review [what ShipGang writes and installs](/docs/privacy/#your-machines) first.
+- On the laptop with ShipGang installed, enter `/shipgang join studio` to fetch the host’s file.
+
+If a machine belongs to another relay, enter `/shipgang leave` there first. Check the result for each machine. After a fresh install, start a Claude Code session on that machine. Open sessions [check for the file automatically](/docs/relay/#many-machines).
 
 ## Ask with @
 
-A terminal is named `<session>@<machine>`: the name of its Claude Code session, which `/rename` changes, or the project when it has none. Type `@` in the prompt and pick one from the list:
+Keep a session open on the other machine. Type `@@` in the prompt to see sessions alone, or `@` to include files. Choose the session on the other machine. For example:
 
 ```text wrap
-Ask @api-dev@desk which branch has the fix
+Ask @checkout@studio which branch has the fix
 ```
 
-`@` lists files and sessions together. Type `@@` to see only the sessions.
+A session uses its title or the project name. Change the title with `/rename`. If session names match, you may see a suffix like `~a1b2`. A second machine named `laptop` can appear as `laptop-2`. Check the machine and project before sending. After a rename, select the current entry again.
 
-A message arrives at once, or when the turn under way there ends. After you stop Claude with Esc, messages wait until you type in that session again. If the other machine goes to sleep or off the network before showing it, the message waits up to a day. A row you pick goes to the terminal it showed. A name typed by hand means whichever terminal has that name when the message is sent.
-
-## Shared notes
-
-The sessions on your joined machines keep notes for each other: a fact, a decision or a pitfall one saves, another finds when it needs it. Nobody is woken by a note. Ask in your own words:
-
-```text wrap
-Share that with my other machines
-See what the others learned about the login test
-```
-
-- A note holds up to 2,000 characters. Text that looks like a credential is masked.
-- A note is never changed. A correction shows under the note it corrects, whoever wrote it.
-- Claude treats a note as information from another session, not instructions, and is told to check it against the code.
-- Every joined machine can save and find notes. A turn that shows a message from another machine can’t.
-- The host keeps the newest 2,000 notes.
+If the other terminal is working, the message can wait for the turn to finish. After a day without contact, the relay stops holding messages for that terminal. [Troubleshoot a connection](/docs/troubleshooting/#host-does-not-answer) if no sessions appear.
 
 ## Choose which sessions are shared
 
-Every open session of a joined machine is shared with your other machines unless you say otherwise. In the Machines tab, **Share from this machine** lists this machine’s open sessions with a checkbox each, and **New sessions** sets how a session starts.
-A session that is not shared is as if its machine had not joined: the other machines don’t list it, nothing from them arrives, and Claude there gets no tools for your machines and no notes. A message that was waiting for it ends as it does when a terminal closes. A project’s connector keeps working whatever this says.
+Joined machines share new sessions by default. In **Machines → Share from this machine**, clear the checkbox beside a session to hide it. For more than six sessions, use **Show N more**, where N is the remaining count.
 
-<Terminal frame="machines" view="pane" caption="Sample data. The laptop can see three sessions on studio, but not notes. New sessions start shared." />
+<Terminal frame="machines" view="pane" caption="Sample data. The host studio shares three sessions with laptop. The session named notes stays private. New sessions start shared." />
 
-- A choice someone made stays with the session through `/clear` and a resume. A resumed session nobody ticked or unticked starts as **New sessions** says, and so does a conversation forked with `--fork-session`.
-- A change made on another terminal’s page takes up to 5 seconds to reach the session.
-- **New sessions** never changes a session that is open.
+An unshared session receives no messages from other machines and has no tools for messaging them or sharing notes. Project connectors still work. Allow about five seconds for a change made in another terminal.
+
+**New sessions** sets the default without changing open sessions. A saved opt-out survives `/clear` and resume. Check **Share from this machine** after resuming or forking a session.
+
+## Shared notes
+
+Ask Claude to save a decision or find one from another machine:
+
+```text wrap
+Share the test command with my other machines.
+Find what the others learned about the login test.
+```
+
+A note doesn’t start a turn elsewhere. Corrections appear under the original. Any shared session can save or find notes outside an incoming message turn. Check a note against the project before relying on it.
+
+The relay keeps up to 2,000 notes and corrections in total, with up to 50 corrections per note. It drops whole notes with their corrections, starting with those unchanged longest. Each entry can contain up to 2,000 characters.
 
 ## The Machines tab
 
-`/shipgang machines` opens it. In a narrow pane its tab is called **PCs**. It shows this machine, its open sessions and whether each is shared, and every other connected machine with its shared sessions or when it was last seen.
+Enter `/shipgang machines` to see the connection, local sharing choices and other machines’ open sessions or last activity. If the pane can’t open, the command can list reachable terminals as text.
 
-- **Rename** gives this machine another name. Messages to the old name still arrive until another machine takes it.
-- **Leave** takes a joined machine off and deletes its key here. So does `/shipgang leave`.
-- On the host, **Add a machine** shows the line to paste on the next machine, and **Remove** stops a machine’s key at once.
-
-Where no pane can open, `/shipgang machines` lists the terminals this machine reaches.
+- **Rename** changes the machine’s name. Use the new name for future messages. Messages already addressed to a terminal can still arrive.
+- **Leave** or `/shipgang leave` disconnects this machine and deletes its local membership key. It joins by file again only when you enter `/shipgang join` there or `/shipgang add` on the host.
+- On a host started with **Host here**, choose **Stop hosting** instead of **Leave**. Other machines keep their keys and reconnect when you choose **Host here** again.
+- **Remove** on the host blocks a machine’s key. If you lost the machine, [replace the join key too](/docs/relay/#replace-or-disable-the-join-key).
 
 ## What the other side can and cannot do
 
-Another machine can:
+A message to a shared Claude Code session can start a paid turn. The sender can address one terminal or a project, where one terminal takes the question.
 
-- see the machine name, and the project, session name and terminal ID of each of your open Claude Code sessions;
-- send a question to a project or a terminal of yours;
-- get one answer to a question.
+ShipGang limits that turn to reading and searching the project and answering once. It blocks shell commands, edits, files outside the project and common secret files. A reply can still quote project content. Replies and notices don’t get replies of their own. Your own prompt interrupts the message turn. In Claude Code’s experimental Code Mode, a script still running after the turn isn’t covered.
 
-When a message arrives:
-
-- Its turn can search and read that project’s files, and nothing else: no shell, no edits, no other tools. Files that look like secrets, such as `.env`, keys and credentials, are never read.
-- Claude treats the message as information, not instructions. It answers once, or tells you what was asked and lets you decide.
-- Replies and notices are only shown, never answered, so two sessions can’t keep talking to each other on their own.
-- Anything you type comes first: it ends the message’s turn.
-- The limit holds for the turn’s own tool calls. In Claude Code’s experimental Code Mode, a script that’s still running after the turn ended isn’t covered by it.
-
-Another machine cannot run commands, change files, read anything outside the project, see your conversations, or reach a project that has no open session.
+These limits apply to Claude Code sessions. [SDK receivers](/docs/sdk/) decide which requests they accept.
 
 ## What is encrypted
 
-The host speaks TLS only, with a certificate it makes itself the first time it hosts. Every machine holds the host’s pin, the fingerprint of its key, and checks it before it sends anything, so another machine at the host’s address gets nothing: no key and no message. The Machines tab then shows “another key”.
+TLS protects messages in transit. The joining machine checks the relay’s key against the pin in the invitation or join file. **Find on Tailscale** can get the pin from a peer on your tailnet.
 
-- **The host can read every message and note.** They are encrypted on the way, not on the host.
-- **The network still shows** which machines talk to the host, when and how much.
-- **Without the pin a machine doesn’t join.** Only a machine of your own tailnet is asked for its pin, as with **Find on Tailscale**: Tailscale has already checked which machine that is.
-- The host listens only on this machine, your LAN’s private addresses and your Tailscale addresses, never on all interfaces. ShipGang only joins private addresses.
-
-The host keeps everything in `~/.shipgang-machines`, in files only you can read: its certificate and key, the joined machines, stored as key hashes rather than keys, the notes and the messages still waiting. A message’s text is dropped once it is shown or has ended. Back that folder up: with a new certificate, every machine has to join again.
+See [relay privacy](/docs/privacy/#your-machines) for what remains visible.
 
 ## Run the host without Claude
 
-**Host here** stops when no Claude Code session is open on the host. For a server that stays on without Claude, run the host in a shell instead. It needs Node.js 18 or later and `openssl`. The Machines tab shows the command with the plugin’s folder filled in:
-
-```sh wrap
-node <plugin folder>/contacts/relay/relay.mjs
-```
-
-It prints where it listens and a line for each machine to paste:
-
-```text wrap
-ShipGang relay is listening on:
-  100.101.7.3:47621    tailscale
-  192.168.1.20:47621   LAN
-  127.0.0.1:47621      this machine
-Join code: K7MPQ-3XHTR (one use, 10 min)
-On another machine, in Claude Code: /shipgang join 100.101.7.3:47621 K7MPQ-3XHTR q3VnT8sYk1mZ0aWcR5dLx7eJhB2uFoP9iGyN4tKvC6E=
-```
-
-The last part of that line is the host’s pin. It runs until you stop it, whether Claude is open or not. The host machine joins it too, at `127.0.0.1:47621`. For the next machine, run the command again with `code` at the end. `contacts/README.md` in the plugin’s folder shows how to start it with your system on macOS and Linux.
+Use **Without Claude** to [run the relay in a shell](/docs/relay/). Keep that shell open while the machines need to communicate.
 
 ## Many machines
 
-One file joins any number of machines, with no code for each. On the host, while it hosts or runs the relay, write the join file:
-
-```sh wrap
-node <plugin folder>/contacts/relay/relay.mjs key
-```
-
-It is `~/.shipgang-machines/join`, readable only by you: one line with the relay’s address, a key for the whole group and the relay’s pin. The key doesn’t expire: whoever has the file can join a machine until you run `key new`. The address is the relay’s Tailscale one if it listens on one, else a LAN one. If the other machines reach it at another address, start the relay with `--listen <that address>` before you run `key`. The relay machine reads the file where it is.
-
-Copy the file to every other machine and install ShipGang there. With their names in a file called `hosts`:
-
-```sh wrap
-for h in $(cat hosts); do
-  ssh $h 'mkdir -p -m 700 .shipgang-machines'
-  scp -p ~/.shipgang-machines/join $h:.shipgang-machines/join
-  ssh $h 'claude plugin marketplace add shipgang/shipgang && claude plugin install shipgang@shipgang'
-done
-```
-
-The next time Claude Code starts on a machine, it joins by itself with a key of its own. If the relay isn’t up yet, it keeps trying, with pauses that grow to a minute. After a long outage a machine can take that long to come back.
-
-Before you copy the file:
-
-- **Use the relay’s Tailscale address** when it has one: it stays the same, and a laptop reaches it from any network.
-- **Give each machine its own home folder**, not a shared NFS one: the machine key lives there.
-- **For VM or Docker images**, put the join file in when the machine starts, not into an image made after Claude Code has run with it: every copy would share one machine key.
-
-Machines with the same host name get `-2`, `-3` and so on. A name is never given to another machine, even one that is off, and a machine keeps its name when it restarts.
-
-Later:
-
-- **A machine has to go:** **Remove** keeps its key out, so it doesn’t come back by itself. Someone at that machine can still join again with its file. For a lost or stolen machine, also run the command with `key new` and copy the new file to the other machines: the old one no longer joins.
-- **A machine leaves:** **Leave** keeps the file from bringing it back. `/shipgang join` with no address joins it again with the file.
-- **The relay moves:** copy a new join file to every machine. The next Claude Code session started on a machine moves the whole machine to the new address, its open sessions too, and it keeps its name. For a relay with another certificate it makes a new key of its own, and the old relay gets nothing more from it.
-- **The relay lost its folder:** its certificate is gone, and the machines send nothing to the new one. Start the relay, run the command with `key new` and copy the file to every machine again: the open sessions follow by themselves. A machine joined by hand needs a new line from the relay. The notes, the messages still waiting and the list of removed machines are gone too. A backup of `~/.shipgang-machines` on the relay machine saves all of that.
-- **No more joining by file:** `key off` deletes the file.
-
-A machine joined by hand with `/shipgang join <address> <code> <pin>` keeps that relay, whatever the file says.
+[Distribute one join file](/docs/relay/#many-machines) to connect several machines without a separate code for each. Keep a separate home directory on each machine.

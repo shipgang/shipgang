@@ -8,7 +8,7 @@ const FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW 
 // Darwin sys/fcntl.h; Node accepts numeric open flags but doesn't export O_EXLOCK.
 const DARWIN_EXLOCK = 0x20;
 const LOCK_DELAY_MS = 10;
-// Several terminals opened at once on a slow machine take turns; half a second was too short for three.
+// Allow for concurrent terminal startup on slow machines.
 const LOCK_TIMEOUT_MS = 2000;
 const MS_PER_SECOND = 1000;
 

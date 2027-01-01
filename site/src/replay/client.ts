@@ -51,6 +51,19 @@ export function start(root: HTMLElement) {
     return s;
   }
   let t = 0, prev = 0, raf = 0, paused = false, visible = false, lastKey = "";
+  // Finish the current gag once typing starts. A new one could run into the first call.
+  const scenes = ["bug", "ball", "beat"] as const;
+  let scene = 0;
+  function playScene() {
+    if (scenes[scene] === "ball" && root.clientWidth <= 608) scene++;
+    root.dataset.scene = scenes[scene];
+    scene = (scene + 1) % scenes.length;
+  }
+  root.addEventListener("animationend", e => {
+    if (!["sg-bug", "sg-ball", "sg-embarrassed"].includes(e.animationName)) return;
+    if (t === 0) playScene();
+    else delete root.dataset.scene;
+  });
   function draw() {
     const s = stateAt(t);
     const key = JSON.stringify(s);
@@ -67,6 +80,7 @@ export function start(root: HTMLElement) {
     root.classList.toggle("is-pressing", s.press);
     root.dataset.view = s.view;
     root.dataset.lit = String(s.lit);
+    if (s.frame.startsWith("new-")) delete root.dataset.scene;
     place(s.crew);
   }
   // A jump (the first frame, a restart) shows its state at once, without the fade between steps.
@@ -81,6 +95,7 @@ export function start(root: HTMLElement) {
     prev = running ? now : 0;
     if (t >= data.loop) {
       t = 0;
+      playScene();
       screen.classList.add("is-cut");
       setTimeout(() => screen.classList.remove("is-cut"), 200);
     }
@@ -97,12 +112,14 @@ export function start(root: HTMLElement) {
     root.classList.remove("is-pressing");
     root.dataset.view = data.still.view;
     delete root.dataset.lit;
+    delete root.dataset.scene;
     place(data.still.crew);
     toggle.hidden = true;
     lastKey = "";
   }
   function play() {
     toggle.hidden = false;
+    playScene();
     t = 0; prev = 0; lastKey = "";
     jump();
     raf = requestAnimationFrame(frame);

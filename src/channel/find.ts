@@ -12,7 +12,6 @@ const MAX_BYTES = 1_048_576;
 const MAX_LIST = 16_777_216;
 const LINE = 200;
 const BATCH = 32;
-// Without Git's list: build output and dependencies, big and not what a question is about.
 const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", "target", "vendor", ".venv", "__pycache__", "coverage"]);
 // Room for hits in files the person's Read rules refuse, which the caller leaves out.
 const MAX_FOUND = 3 * MAX_SEARCH_LINES;
@@ -32,7 +31,7 @@ async function walk(root: string, late: () => boolean) {
   return files;
 }
 
-// Git leaves out what the project ignores. A repository's own config must not start a program here.
+// The repository can configure Git to execute a helper; disable fsmonitor.
 const listed = async (root: string) => promisify(execFile)("git", ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
   { cwd: root, maxBuffer: MAX_LIST, env: { ...process.env, GIT_ALLOW_PROTOCOL: "" } }).then(({ stdout }) => [...new Set(stdout.split("\0"))].filter(Boolean));
 
@@ -57,8 +56,6 @@ async function source(root: string, path: string) {
   return { path, text };
 }
 
-/** Finds the files of a project whose paths or lines hold these words, best first, without the ones that may hold secrets.
- * With no match, lists the files to Read instead. */
 export async function find(folder: string, query: string, deadline: number) {
   const root = await realpath(folder);
   const late = () => Date.now() >= deadline;
@@ -78,7 +75,7 @@ export async function find(folder: string, query: string, deadline: number) {
   for (let at = 0; at < files.length; at += BATCH) {
     if (late()) { partial = true; break; }
     const batch = await Promise.all(files.slice(at, at + BATCH).map(path => source(root, path)));
-    // Read in parallel, but collect in file order: among hits with as many words, the first found comes first.
+    // File order breaks ties even with parallel reads.
     for (const file of batch) {
       if (!file) continue;
       const { path, text } = file;
@@ -93,14 +90,12 @@ export async function find(folder: string, query: string, deadline: number) {
           if (s) mine.push({ path, text: n + 1 + ": " + redact(line).trim().slice(0, LINE), score: s });
         });
       }
-      // Each file keeps only its best lines.
       if (mine.length > PER_FILE) partial = true;
       hits.push(...mine.sort((a, b) => b.score - a.score).slice(0, PER_FILE));
     }
     if (hits.length > 2 * MAX_FOUND) { hits.sort((a, b) => b.score - a.score).length = MAX_FOUND; partial = true; }
   }
   const best = hits.sort((a, b) => b.score - a.score);
-  // For when nothing matches, or only in files the person refuses: the files to Read, near the top first.
   const toRead = readable.sort((a, b) => a.split("/").length - b.split("/").length).slice(0, MAX_FOUND);
   return { matches: best.slice(0, MAX_FOUND).map(({ path, text }) => (text === undefined ? { path } : { path, text })), files: toRead,
     partial: partial || late() || best.length > MAX_FOUND || (!best.length && readable.length > MAX_FOUND) };

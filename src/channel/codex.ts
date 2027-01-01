@@ -5,7 +5,7 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { UUID } from "../../plugin/shared/channel.ts";
 import { endpoint } from "../platform/ipc.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { changed, label, selected, type Candidate, type Target } from "./targets.ts";
 import { fingerprint, Unconfirmed } from "./wire.ts";
 
@@ -30,8 +30,8 @@ async function daemon<T>(fn: (rpc: Rpc, identity: string) => Promise<T>) {
   socket.on("message", data => {
     try {
       const msg = JSON.parse(data.toString());
-      if (!record(msg) || msg.id !== seq || msg.method !== undefined) return;
-      if (msg.error != null || !record(msg.result)) pending?.reject(changed());
+      if (!isRecord(msg) || msg.id !== seq || msg.method !== undefined) return;
+      if (msg.error != null || !isRecord(msg.result)) pending?.reject(changed());
       else pending?.resolve(msg.result);
     } catch { socket.terminate(); }
   });
@@ -44,7 +44,7 @@ async function daemon<T>(fn: (rpc: Rpc, identity: string) => Promise<T>) {
   };
   try {
     await opened.promise;
-    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.6.6" }, capabilities: { experimentalApi: true } });
+    await rpc("initialize", { clientInfo: { name: "shipgang", version: "0.7.0" }, capabilities: { experimentalApi: true } });
     socket.send(JSON.stringify({ method: "initialized" }));
     return await fn(rpc, identity);
   } finally { clearTimeout(timeout); socket.terminate(); }
@@ -59,8 +59,8 @@ async function loaded(rpc: Rpc, identity: string) {
   if (!Array.isArray(data) || nextCursor != null) throw changed();
   const rows: Candidate[] = [];
   for (const row of data) {
-    if (!record(row) || typeof row.id !== "string" || !ids.has(row.id) || row.source !== "cli" || row.parentThreadId || row.attachedToThreadId
-      || !record(row.status) || (row.status.type !== "idle" && row.status.type !== "active")) continue;
+    if (!isRecord(row) || typeof row.id !== "string" || !ids.has(row.id) || row.source !== "cli" || row.parentThreadId || row.attachedToThreadId
+      || !isRecord(row.status) || (row.status.type !== "idle" && row.status.type !== "active")) continue;
     rows.push({ cli: "codex", id: row.id, name: label(row.name), route: "queue", pin: fingerprint(identity, row.id), blocked: row.status.type !== "idle" });
   }
   return rows;
@@ -74,8 +74,8 @@ export function codexInvite(to: Target, text: string, offered: () => boolean) {
     const result = await rpc("thread/queue/add", { threadId: to.id, clientUserMessageId, input: [{ type: "text", text, text_elements: [] }] })
       .catch(() => { throw new Unconfirmed(); });
     const queued = result.queuedSubmission;
-    if (!record(queued) || queued.clientUserMessageId !== clientUserMessageId || typeof queued.id !== "string" || !queued.id.trim()
-      || !Array.isArray(queued.input) || queued.input.length !== 1 || !record(queued.input[0])
+    if (!isRecord(queued) || queued.clientUserMessageId !== clientUserMessageId || typeof queued.id !== "string" || !queued.id.trim()
+      || !Array.isArray(queued.input) || queued.input.length !== 1 || !isRecord(queued.input[0])
       || queued.input[0].type !== "text" || queued.input[0].text !== text) throw new Unconfirmed();
   });
 }

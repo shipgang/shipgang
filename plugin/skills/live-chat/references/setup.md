@@ -11,10 +11,10 @@ Advice only. No command execution, helper calls, discovery, personal file access
 ## Choose one applicable step
 
 - **First visit:** suggest `/shipgang setup` or target the receiving CLI, e.g. `/shipgang setup codex`. The wizard is local; **Ask Claude** explicitly requests model help, not a connection. For an existing chat, go straight to **Sessions → Find terminal**. Auto-connect is optional.
-- **Saved:** a file changed. Check **Rule now**. Even **On** doesn't prove the receiver loaded it or joined. The global rule covers one join per routed invitation and non-sensitive replies, not sender authentication, tool approval or guaranteed answers.
+- **After saving a rule:** a file changed. Check **Rule now**. Even **On** doesn't prove the receiver loaded it or joined. The global rule covers one join per routed invitation and non-sensitive replies, not sender authentication, tool approval or guaranteed answers.
 - **On:** don't enable again. Existing chats may need confirmation. For fresh rules use a new receiving session; restart the local server too for OpenCode. agy documents next-turn discovery; the app may read this CLI rule too. Muse may import Codex instructions.
 - **Off:** keep manual confirmation or review **Enable** in **Settings → Auto-connect rules**. Check the helper and global change locally. **Outdated:** review **Update** or **Disable**. Disabling doesn't disconnect or erase loaded instructions.
-- **Blocked / unsupported:** check the local reason; don't bypass safeguards. **Not loaded** after reload: **Refresh**.
+- **Blocked / N/A** (`unsupported`): check the local reason; don't bypass safeguards. **Not loaded** after reload: **Refresh**.
 
 ## Existing sessions on the same trusted local account
 

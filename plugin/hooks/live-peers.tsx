@@ -123,7 +123,7 @@ export async function livePage($: EngineInterface, e: Pane) {
       const { name, text } = inviteText($);
       const copied = await $.ui.copy({ text, surface: press.surface });
       if (copied.isCopied) await liveFilter($, name, 0, true);
-      $.ui.toast(copied.isCopied ? "Paste into the other CLI, then Refresh" : "Clipboard unavailable");
+      $.ui.toast(copied.isCopied ? "Paste into the other CLI · it shows here by itself" : "Clipboard unavailable");
     } catch { $.ui.toast("Could not copy invitation"); }
   }}><Text color={ink.focus} bold>{small ? "Invite" : "Copy invite"}</Text></Button>;
   const clear = <Button plain key="live-clear" onPress={() => liveFilter($, "")}>Clear</Button>;
@@ -135,15 +135,15 @@ export async function livePage($: EngineInterface, e: Pane) {
       </Button> : state.invited ? clear : invite}
       <Button key="live-refresh" plain dimColor onPress={() => refreshLive($)}>{state.scan ? "…" : "Refresh"}</Button>
     </Box>
-    {notes && <Text dimColor wrap="truncate-end">{state.invited ? "Paste once in the CLI, then Refresh." : "Ask a listener once or open an agent."}</Text>}
+    {notes && <Text dimColor wrap="truncate-end">{state.invited ? "Paste once in the CLI · it shows here by itself." : "Ask a listener once or open an agent."}</Text>}
     <Input key="live-search" value={state.filter} placeholder={small ? "Search…" : "CLI, name, ID or project"} submitLabel="filter"
       onInput={value => liveFilter($, value)} onSubmit={value => liveFilter($, value)} />
     {!!state.notice && (available > 4 || rows.length <= 1) && <Text color="warning">{state.notice}</Text>}
-    {!rows.length && !state.scan && !state.notice && (state.invited ? <Text>Paste once, then Refresh</Text>
+    {!rows.length && !state.scan && !state.notice && (state.invited ? <Text>Paste once in the other CLI</Text>
       : state.filter.trim() ? <Box gap={1}><Text>No matches</Text>{clear}</Box>
       : <Box flexDirection="column" paddingX={inset}>
         <Text bold>No reachable listeners</Text>
-        {!blocked && <Text dimColor>Invite → paste → Refresh</Text>}
+        {!blocked && <Text dimColor>Invite → paste in the other CLI</Text>}
       </Box>)}
     <Box flexDirection="column" paddingX={inset}>
       {rows.slice(start, end).map(row => terminalCard($, e, {

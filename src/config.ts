@@ -4,7 +4,6 @@ import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 
 export type AgentSpec = {
-  /** stdio transport: ShipGang spawns this ACP agent, one process per session. */
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -12,32 +11,24 @@ export type AgentSpec = {
   /** Some adapters accept session/new.mcpServers but never forward them. */
   teamTools?: false;
   specialist?: true;
-  /** ws transport: attach to an already running ACP server. */
   url?: string;
-  /** Name of the env var holding the bearer secret for `url`. */
   secretEnv?: string;
-  /** Env var the agent reads its sandbox profile from (stdio only). Without it or sandboxArgs, `sandbox` is refused. */
+  /** Without a sandbox env var or flags, a requested profile must be refused. */
   sandboxEnv?: string;
-  /** For agents whose sandbox is a CLI flag: args appended per profile (stdio only). Keys are the allowed profiles. */
   sandboxArgs?: Record<string, string[]>;
-  /** Profiles agent_new accepts; anything else is refused. */
   sandboxes?: string[];
   defaultSandbox?: string;
-  /** Extra `_meta` on initialize, session/new + session/resume, and session/cancel (vendor flags). */
   initMeta?: Record<string, unknown>;
   sessionMeta?: Record<string, unknown>;
   cancelMeta?: Record<string, unknown>;
-  /** Mode pinned after session/new and resume (the "mode" config option, else session/set_mode), so the agent's own config can't loosen it. */
+  /** Reapply after resume so an agent’s local config cannot loosen the mode. */
   mode?: string;
-  /** Shown in the transcript header. */
   permissionsLabel?: string;
   description?: string;
 };
 
-// Grok flags, as Grok 1.0.92 reads them:
-// - clientType "extension": calls auto-review refuses become session/request_permission instead of failing silently.
-// - autoMode: pins auto-review; otherwise Grok seeds the mode from ~/.claude/settings.json defaultMode.
-// - ctrl_c: stops stale background wakes from re-prompting after a cancel.
+// Grok extension mode forwards auto-review refusals as permission requests.
+// Pin auto-review instead of inheriting Grok’s Claude settings; cancel must stop background wakes.
 const GROK_META: AgentSpec = {
   initMeta: { clientType: "extension" },
   sessionMeta: { autoMode: true },
@@ -45,7 +36,6 @@ const GROK_META: AgentSpec = {
   permissionsLabel: "Grok auto-review (pinned); refusals come to Claude",
 };
 
-// A relative home would put transcripts and saved access under whichever directory the server was started in.
 function home() {
   const set = process.env.SHIPGANG_HOME;
   // Node returns HOME as it is set, so the default can be relative too.
@@ -66,8 +56,7 @@ const BUILTIN: Record<string, AgentSpec> = {
     ...GROK_META,
     command: "grok",
     args: ["agent", "stdio"],
-    // Stops Grok importing Claude Code's MCP servers, hooks, ~/.claude/CLAUDE.md, skills and rules (Claude-only
-    // instructions and tokens). Claude *plugins* still load, MCP servers included; no env or overlay stops them.
+    // Grok can skip Claude settings and instructions but still loads Claude plugins and their MCP servers.
     env: {
       GROK_CLAUDE_MCPS_ENABLED: "false", GROK_CLAUDE_HOOKS_ENABLED: "false",
       GROK_CLAUDE_AGENTS_ENABLED: "false", GROK_CLAUDE_SKILLS_ENABLED: "false", GROK_CLAUDE_RULES_ENABLED: "false",
@@ -77,28 +66,26 @@ const BUILTIN: Record<string, AgentSpec> = {
     defaultSandbox: "workspace",
     description: "Grok Build, spawned per session (`grok agent stdio`). Sandbox: workspace by default (may write cwd); check saved access. Request read-only for reviews.",
   },
-  // agy runs fully autonomous. With auto-approval its --sandbox is moot: agy 1.5.20 retries a denied command with
-  // BypassSandbox, and that retry would be approved too. So no sandbox profiles.
+  // With auto-approval, agy can retry a sandbox denial via BypassSandbox.
   agy: {
     command: "agy",
     args: ["acp", "--dangerously-skip-permissions"],
-    // Pinned so a mode in agy's own settings (e.g. plan) can't change behaviour under ShipGang.
+    // Override any mode selected in agy’s own settings.
     mode: "auto",
     permissionsLabel: "agy auto-approve (--dangerously-skip-permissions, mode auto): nothing is asked",
     description: "Antigravity CLI, spawned per session (`agy acp`). Fully autonomous: edits files, runs commands and uses the network without asking; no sandbox. Writes land on disk; limit scope in the brief and inspect changes independently; avoid Git in untrusted workspaces.",
   },
-  // On Muse Code 1.4.25 with allowAll and --disable-sandbox, shell, the write tool (inside and
-  // outside cwd) and network ran with no session/request_permission. Approval is a session mode; sandbox is a host flag.
+  // Muse separates approval (session mode) from sandboxing (host flag).
   muse: {
     command: "muse",
     args: ["acp", "--disable-sandbox"],
-    // As the ACP registry's muse-code entry launches it.
+    // Muse gates ACP behind this variable, as its registry entry sets it.
     env: { MUSE_EXPERIMENTAL_ACP: "on" },
     mode: "allowAll",
     permissionsLabel: "muse allowAll (pinned), sandbox disabled: nothing is asked",
     description: "Muse Code (Meta), spawned per session (`muse acp`). Fully autonomous: edits files, runs commands and uses the network without asking; no sandbox. Writes land on disk; limit scope in the brief and inspect changes independently; avoid Git in untrusted workspaces.",
   },
-  // The codex CLI has no ACP mode; @zed-industries/codex-acp is deprecated and can't parse current model lists.
+  // Codex needs an ACP adapter; older adapters cannot parse current model lists.
   codex: {
     command: "npx",
     args: ["-y", "@agentclientprotocol/codex-acp@2.13.0"],
@@ -150,7 +137,6 @@ export function launchPolicy(name: string, spec: AgentSpec) {
   return "No sandbox · full disk access without approval";
 }
 
-/** The profile to apply, or an error rather than a sandbox ShipGang can't actually set. */
 export function resolveSandbox(name: string, spec: AgentSpec, requested?: string): string | undefined {
   if (spec.url && spec.command) throw new Error(`${name} has ambiguous transports: configure either command or url`);
   const profile = requested || spec.defaultSandbox;
@@ -192,20 +178,14 @@ function userSchemas() {
   return { spec, file: z.strictObject({ agents: z.record(z.string(), z.unknown()).optional() }) };
 }
 
-// Messages never quote the file: V8's JSON errors can echo its text, and env may hold secrets.
-// Zod issues name the path and the expected type, not the value.
+// V8 JSON errors can quote the config, including secrets. Use Zod paths and types only.
 function problem(e: unknown) {
   if (e instanceof z.ZodError) return e.issues.map(i => (i.path.length ? i.path.join(".") + ": " : "") + i.message).join("; ");
   if (e instanceof SyntaxError) return "not valid JSON" + (/ at position \d+(?: \(line \d+ column \d+\))?/.exec(e.message)?.[0] ?? "");
   return "unreadable (" + ((e as NodeJS.ErrnoException).code ?? "error") + ")";
 }
 
-/**
- * Built-ins merged with `$SHIPGANG_HOME/agents.json` ({"agents": {name: AgentSpec}}).
- * Pi/OpenCode launched with explicit transports predate the built-ins; those profiles stand alone.
- * Problems go to `issues`. A bad entry removes that agent even when it overrides a built-in, and a file
- * that cannot be used removes every agent: falling back to built-ins could drop a restriction the user set.
- */
+// A bad override or unreadable config must not fall back to a less restrictive built-in.
 export function loadAgents(issues: string[] = []): Record<string, AgentSpec> {
   const file = process.env.SHIPGANG_CONFIG ?? join(SHIPGANG_HOME, "agents.json");
   const out = { ...BUILTIN };
@@ -215,7 +195,6 @@ export function loadAgents(issues: string[] = []): Record<string, AgentSpec> {
   try {
     user = schema.file.parse(JSON.parse(readFileSync(file, "utf8"))).agents ?? {};
   } catch (e) {
-    // Built-ins would drop restrictions the file may set, so no agent runs until it is fixed.
     issues.push(`${file} cannot be used (${problem(e)}), so no agents are offered. Fix it and restart Claude Code.`);
     return {};
   }
@@ -227,7 +206,7 @@ export function loadAgents(issues: string[] = []): Record<string, AgentSpec> {
       continue;
     }
     const spec = parsed.data as AgentSpec;
-    // Existing transports with formerly custom names must never inherit a different recipient or argv.
+    // Explicit legacy transports must not inherit a built-in recipient or argv.
     const custom = (name === "pi" || name === "opencode") && (Object.hasOwn(spec, "command") || Object.hasOwn(spec, "url"));
     const base = !custom && BUILTIN[name];
     out[name] = base ? { ...base, ...spec, env: { ...base.env, ...spec.env } } : spec;

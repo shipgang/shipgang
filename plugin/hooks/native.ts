@@ -72,7 +72,7 @@ export function stoppable(a: AgentInfo) {
     && a.taskStatus !== "paused" && ["pending", "running", "waiting"].includes(a.status) && !!a.id;
 }
 
-// agent- is Claude's own worktree name, shipgang- the Builder's.
+// The host and ShipGang use different worktree prefixes.
 export const builderTree = (cwd: string) => cwd.match(/\.claude\/worktrees\/(?:agent|shipgang)-[a-zA-Z0-9_-]{1,80}$/)?.[0];
 
 export function stopStamp(a: AgentInfo) {
@@ -163,7 +163,7 @@ export async function launchNative($: EngineInterface, offer: MemberOffer): Prom
       if (root?.revision !== offer.base || target?.revision !== offer.base || target.root !== path || root.root === path
         || !copies.some(c => c.path === path && c.vcs === "git")) return refused("Worktree not verified · not started");
     }
-    // Same-plugin spawn hooks may be skipped. Bind the model and directory at the call site.
+    // The host can skip spawn hooks for calls from the same plugin.
     if (!await matchesLaunch($, offer)) return refused(NO_START);
     const target = path ?? offer.workspace ?? offer.cwd;
     const since = await $.clock.now();

@@ -1,57 +1,37 @@
 ---
 title: "Your first delegated task"
-description: "Ask Codex for a read-only review, follow its transcript, and close the session without losing the log."
-sidebar:
-  order: 3
+description: "Ask any configured agent to find the test command in your README, from the main chat or from the ShipGang pane."
 ---
 
-import Terminal from "../../../components/Terminal.astro";
 import Install from "../../../components/release/Install.astro";
 
 <Install notice="soon" />
 
-Ask Codex to find the test command in your README without running it.
+With [ShipGang installed](/docs/install/), open a trusted project with a `README.md` in Claude Code, and use [an agent you’ve set up](/docs/agents/). Your provider may charge for the task.
 
-You’ll need [ShipGang installed](/docs/install/), a trusted project with a `README.md`, a Codex login or gateway and `npx`. On first launch, `npx` may download the adapter that connects ShipGang to Codex.
+**Antigravity, Muse Code and Codex start with full access**, so “don’t edit files” in a task is a request, not a limit. Only Codex and Grok offer read-only access: to use it, [send the task from the pane](#send-it-from-the-pane).
 
-## Set up a read-only session
+## Ask in the main chat
 
-1. Enter `/shipgang` in Claude Code. Click **Sessions → New agent** and select **codex**.
-2. Click **Task** and paste this request:
+Type this in Claude Code, with your agent in place of Codex: Grok, Antigravity, Muse Code, Pi or OpenCode.
 
-```text wrap
-Read README.md. Which command does it recommend for running the tests? Quote the relevant line. If there's no command, say so. Don't run anything or edit files.
-```
+> Ask Codex to quote the line about running tests in README.md. It must not run commands or edit files.
 
-## Send it once
+If Claude Code asks before a ShipGang tool runs, check the project folder and the task, then allow it. Compare Claude’s answer with your README.
 
-Keep **Send as written** selected to send only your task. **Claude adds context** asks Claude to write a brief first.
+## Send it from the pane
 
-Press Enter in **Task** or click **Review before sending**. Check the full path under **Project**, the task and the recipient. Under **Permission**, choose `read-only`: the built-in default is full access. In a compact pane, choose **Access**, pick `read-only`, then **Done**. Use **Show full task** and **Next** if needed. [Missing read-only?](/docs/first-task/#if-the-controls-look-different)
+1. Enter `/shipgang` and choose **New agent**.
+2. Paste this into the task field:
 
-<Terminal frame="first-task-review" caption="Sample data. Check that the project is yours and read-only is marked under Permission. The task hasn’t been sent yet." />
+   ```text wrap
+   Read README.md and quote the line about running tests. If it’s missing, say so. Don’t run commands or edit files.
+   ```
 
-:::caution[Sending a task can cost money]
-If delivery is uncertain, [check the session](/docs/troubleshooting/#did-my-task-start) first. Sending again could start a second paid task.
-:::
+3. Check that **To** names your agent, then press Enter.
+4. On **Review task**, check the project and access.
+5. For Codex, choose `read-only` under **PERMISSION**; for Grok, under **SANDBOX**. In a small pane, these are under **Access**, closed with **Done**. [Other agents](/docs/access/#choose-access-for-a-review) have no read-only choice. [No read-only option?](/docs/troubleshooting/#codex-has-no-read-only-option)
+6. If **▲ Elevated access** shows, select **I reviewed access** only if you accept it.
+7. Choose **Send to** your agent. In a small pane, **Next** leads to **Send task**.
 
-Click **Send to codex**. In a compact pane or above the main prompt, the final button says **Send task**.
-
-## Check the answer
-
-The new session opens in **Chat**. If you’ve moved away, find it in **Sessions**. [Answer any questions](/docs/sessions/) and compare the quoted line with your README. For a longer reply, choose **Details → Copy path to full log** and open the [log file](/docs/files/) in a text editor.
-
-Choose **Details → Close session… → Close session** when you’re done. The transcript stays on disk.
-
-## If the controls look different
-
-- **No read-only option:** Don’t send. [Check for a custom Codex setup and restore the built-in picker](/docs/troubleshooting/#codex-has-no-read-only-option), or use Grok below.
-- **Small pane:** **New** opens New agent. **As is** means Send as written and **Full** shows the entire task.
-
-## Ask in the main chat instead
-
-With Grok configured, try this in Claude Code:
-
-> Ask Grok in a new read-only sandbox to quote the test command from README.md. Don’t run it or edit files. Stop if that sandbox is unavailable.
-
-Claude can request Grok’s sandbox and send the task. Asking for “read-only” in chat can’t set a Codex permission mode. [Save the Codex default](/docs/access/#when-claude-starts-an-agent) first.
+Compare the reply in **Chat** with your README. [Not sure it started?](/docs/troubleshooting/#did-my-task-start) Check before sending again, or you may pay twice.

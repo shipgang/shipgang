@@ -171,7 +171,6 @@ async function checkTarget(dir: string, address: string) {
 
 const MAX_SENDERS = 4;
 
-// Bound expensive headless processes across callers, not just inside one Node process.
 async function reserve(dir: string) {
   for (let i = 0; i < MAX_SENDERS; i++) {
     const slot = join(dir, "sender-" + i);

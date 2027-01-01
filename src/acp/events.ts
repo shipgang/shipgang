@@ -124,7 +124,7 @@ export class Events {
     const turn = session.turn?.done ? null : session.turn;
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
-        // Text outside a turn (e.g. Grok waking up for a finished background task) is logged, not returned.
+        // Unsolicited Grok output can arrive after a completed turn.
         if (u.content?.type === "text") {
           turn?.chunk(u.content.text);
           session.transcript.chunk("message", u.content.text);

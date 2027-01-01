@@ -5,7 +5,6 @@ import { dirname } from "node:path";
 const PERMISSIONS = 0o7777;
 const LF = 10;
 
-// Pin the private endpoint across launch and connect, before disclosing the nonce.
 export function endpoint(path: string) {
   const dir = lstatSync(dirname(path), { bigint: true });
   const socket = lstatSync(path, { bigint: true });

@@ -15,7 +15,7 @@ export const marker = "›";
 
 export const labelCells = (value: string) => value.replace(/[^ -~·…]/gu, "xx").length;
 
-// Terminal buttons can wrap despite Text.wrap. Budget non-ASCII conservatively and keep graphemes intact.
+// Buttons can wrap despite Text.wrap; budget cells conservatively.
 export function clipLabel(value: string, cells: number) {
   if (cells < 1) return "";
   if (/^[ -~]*$/.test(value)) return value.length <= cells ? value : value.slice(0, cells - 1) + "…";

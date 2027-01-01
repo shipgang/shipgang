@@ -1,13 +1,6 @@
-// Opt-in, outside npm test: Codex ACP and the Codex CLI against a scripted local Responses server, offline in a
-// container; only inference is scripted. Stage app/ (this checkout with plugin/dist/ and node_modules/) and
-// adapter/node_modules (@agentclientprotocol/codex-acp 2.13.0 and @openai/codex 0.172.0, linux-arm64), then run from the
-// staging directory:
-//   tar -cf - app/package.json app/plugin/.claude-plugin/plugin.json app/plugin/shared app/src/mcp/host-gate.ts \
-//     app/test/team-fixture.ts app/test/team-codex.ts app/plugin/dist app/node_modules adapter/node_modules |
-//     docker run --pull=never --rm --init -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-//       --user=1000:1000 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1100m,mode=1777 -e HOME=/tmp/empty -e npm_config_offline=true \
-//       node:22.18.0-bookworm-slim sh -ec 'cd /tmp; mkdir empty; tar -xf -; cd app; node test/team-codex.ts --offline-container'
-// Pass the flag to the file, not to node --test. --init reaps the Codex processes that exit.
+// Opt-in, scripted and offline. Stage app/ with the checkout and adapter/node_modules with codex-acp 2.13.0 and @openai/codex 0.172.0 (Linux arm64).
+// Run from staging; --init reaps exited Codex children. Pass --offline-container to the script.
+// tar -cf - app/package.json app/plugin/.claude-plugin/plugin.json app/plugin/shared app/src/mcp/host-gate.ts app/test/team-fixture.ts app/test/team-codex.ts app/plugin/dist app/node_modules adapter/node_modules | docker run --pull=never --rm --init -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000 --tmpfs /tmp:rw,exec,nosuid,nodev,size=1100m,mode=1777 -e HOME=/tmp/empty -e npm_config_offline=true node:22.18.0-bookworm-slim sh -ec 'cd /tmp; mkdir empty; tar -xf -; cd app; node test/team-codex.ts --offline-container'
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

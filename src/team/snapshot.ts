@@ -42,7 +42,7 @@ function paginate(page: TeamSnapshot, offset: number) {
 
 export function snapshot(db: DatabaseSync, meta: Meta, current: TeamSummary, actor: TeamActor, query: TeamQuery) {
   const page = emptySnapshot();
-  // Count in the same read transaction, before narrowing by task, filter or byte budget.
+  // Counts must share a transaction with rows and ignore the active filter.
   if (actor === "user" && current.mode === "owner") {
     current.reviews = Number(db.prepare("SELECT count(*) AS n FROM tasks WHERE state='in_review'").get()!.n);
   }

@@ -74,7 +74,6 @@ export function registerPanel(server: McpServer, fleet: Fleet, enablePanel: bool
         row.configNotice = s.configNotice;
         row.delegatedFrom = meta.delivered?.from;
         if (tab === "settings") row.settings = s.settings();
-        // Details shows files beside the settings.
         if (tab === "files" || tab === "settings") row.files = [...s.transcript.preview.files];
         if (tab === "chat") row.chat = s.transcript.preview.chat.map(turn => ({ ...turn, response: lines(turn.response) }));
       }

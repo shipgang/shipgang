@@ -1,5 +1,3 @@
-// Live transcript viewer: `node dist/watch.mjs` follows the newest session and switches when a newer one starts;
-// `node dist/watch.mjs <session-prefix|file>` follows one. Colours by line marker.
 import { readdirSync, fstatSync, openSync, readSync, closeSync, existsSync } from "node:fs";
 import { once } from "node:events";
 import { join } from "node:path";
@@ -11,8 +9,7 @@ const arg = process.argv[2];
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const c = (code: string, s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
 
-// Newest by start time (the name begins with a local timestamp), not by last write: with two live sessions
-// the most recently written file flips constantly.
+// Use start time: concurrent sessions continually trade places by mtime.
 function newest(match?: string): string | undefined {
   if (!existsSync(TRANSCRIPT_DIR)) return;
   let latest = "";
@@ -44,10 +41,8 @@ let file = arg && existsSync(arg) ? arg : undefined;
 let denied = false;
 type Cursor = { id: string; pos: number; decoder: StringDecoder; continuation: boolean; escaped: boolean };
 const BLOCK_SIZE = 65_536;
-// Coming back to a file resumes where we left it instead of replaying it.
 const offsets = new Map<string, Cursor>();
 
-/** Prints one block; true while the file has more to read. */
 function readBlock(): boolean {
   if (!file) return false;
   const fd = openSync(file, "r");
@@ -82,7 +77,7 @@ function readBlock(): boolean {
 }
 
 let pumping = false;
-// Pick the transcript once per refresh. Drain its backlog only as fast as the terminal or pipe takes it.
+// Keep the same file while draining; a terminal or pipe can apply backpressure.
 async function pump() {
   if (pumping) return;
   pumping = true;

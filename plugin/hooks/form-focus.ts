@@ -2,18 +2,16 @@ import type { EngineInterface } from "claude-code";
 import { place } from "./activity";
 import { PANE } from "./model";
 
-// A click may leave the composer focused. The host retains the right to keep its draft.
 export async function focusField($: EngineInterface, key: string) {
   try {
     if (!(await place($, true)).isPlaced) return;
     if ((await $.ui.focus({ requestId: PANE, key })).deny === undefined) return moveRing(key);
-  } catch { /* A missing focus API also requires a click. */ }
+  } catch {}
   if (key.startsWith("role-brief:")) $.ui.toast("Click the task text to type");
 }
 
 let ring: string | undefined;
-// The terminal keeps the ring at its place in the pane's order when a redraw changes the elements, and says
-// nothing to ui.focus, so the ring is followed by place: by key, a new page would leave Return pressing nothing.
+// On redraw the terminal preserves a focus slot, not a key, and emits no focus event.
 let slot: number | undefined;
 let order: string[] = [];
 let changed = -Infinity;
@@ -21,8 +19,7 @@ let buttons = new Set<string>();
 let inputs = new Set<string>();
 const enters = new Map<string, () => unknown>();
 
-// Return in a field would clear the draft its handler keeps, and an autoFocus field takes the ring unseen,
-// so Return presses only a drawn Button the ring is known to be on.
+// Inputs can take focus silently and Return can clear a draft. Only relay it to a known button.
 export function ringOnButton() { return ring !== undefined && buttons.has(ring); }
 export function focusedButton() { return ringOnButton() ? ring : undefined; }
 export function moveRing(element: string | undefined, chosen = false) {
@@ -45,16 +42,26 @@ export function drawn<T>(tree: T, now: number): T {
   return tree;
 }
 
-// A second or held Return was meant for what the redraw replaced. Each one restarts the wait, so a held key
-// never gets through; a ring the person moved is theirs at once.
+// A repeated Return was meant for the old button. Restart the wait so a held key never gets through.
 export function returnWaits(now: number, wait: number) {
   if (now - changed >= wait) return false;
   changed = now;
   return true;
 }
 
-// The screen's main action for Return in its field; it reads the stored draft, since Return never reaches onSubmit.
+// After the pane changed page by itself, the old slot and a kept draft are no guide to what a Return was meant for.
+export function forgetRing(now: number) {
+  ring = slot = undefined;
+  changed = now;
+}
+
+// Intercepted Return never reaches Input.onSubmit, so use the stored draft.
 export function onEnter(key: string, action: () => unknown) { enters.set(key, action); }
+// During the dwell a Return was meant for what was there before, a button or a field, so it does nothing.
+export function returnTarget(now: number, wait: number) {
+  if (returnWaits(now, wait)) return "wait";
+  return ringOnButton() ? "button" : enterAction();
+}
 export function enterAction() {
   if (ring !== undefined && inputs.has(ring)) return enters.get(ring);
   // A ring the frame no longer draws says nothing about focus, so only a screen with one field is a safe guess.

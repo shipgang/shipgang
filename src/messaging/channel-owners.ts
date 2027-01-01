@@ -17,7 +17,7 @@ export function markOwner(dir: string, id: string) {
 }
 
 export function forget(path: string) {
-  try { unlinkSync(path); } catch { /* A later registration can retry cleanup. */ }
+  try { unlinkSync(path); } catch {}
 }
 
 function gone(pid: number) {

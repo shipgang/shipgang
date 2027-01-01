@@ -96,7 +96,6 @@ export function saveTasks(db: DatabaseSync, tasks: TeamTask[], revision: number)
   }
 }
 
-// Inbox fan-out is local and committed with the event. There is no delivery I/O to retry.
 export class Journal {
   private db: DatabaseSync;
   private actor: TeamEvent["actor"];
@@ -160,7 +159,7 @@ export class Journal {
     if (replyTo !== undefined && !this.db.prepare(`SELECT 1 FROM messages JOIN inbox USING(seq) JOIN events USING(seq)
       WHERE seq=? AND consumer=? AND kind='message.received'`).get(replyTo, this.actor)) throw new Error("MISSING: reply requires an incoming message");
     const recipient = this.actor === "user" ? "claude" : "user";
-    // Alerts stay bounded by (consumer, seq) and the event cap. A subscriber cannot veto graph commits.
+    // Only messages are throttled; alerts never block graph commits.
     if (unread(this.db, recipient) >= MESSAGE_BACKPRESSURE) {
       throw new Error("QUOTA: " + recipient + " must acknowledge pending mail before receiving more messages");
     }
@@ -183,7 +182,7 @@ export function lookupUserEvent(db: DatabaseSync, input: TeamLookup) {
     .all(input.requestId, kind);
   if (events.length !== 1) return { found: false };
   const { seq, id } = events[0];
-  // Reattaching also advances the epoch. Older format-4 takeovers recorded only the word "takeover".
+  // Older format-4 takeovers omit the epoch; reattachment also advances it.
   const owner = db.prepare("SELECT correlation FROM events WHERE kind='board.takeover' AND seq<? ORDER BY seq DESC LIMIT 1").get(seq);
   const epoch = owner?.correlation === "takeover"
     ? db.prepare("SELECT 1+count(*) AS epoch FROM events WHERE kind='board.takeover' AND seq<?").get(seq)?.epoch

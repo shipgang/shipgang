@@ -18,7 +18,6 @@ type Pane = RenderInput<"Pane">;
 const MIN_TITLE = 6;
 const SHORT = 12;
 const TIME_WIDTH = 8;
-// Files, Watches and Feed open from a task or the Inbox instead.
 const TABS: TeamTab[] = ["board", "inbox", "workers"];
 const FILTERS: TeamState[] = ["ready", "waiting", "blocked", "running", "unknown", "failed", "cancelled", "needs_changes", "done"];
 const TITLES: Record<TeamTab, string> = { claims: "Files", board: "Tasks", inbox: "Inbox", feed: "Feed", rules: "Watches", workers: "Workers" };
@@ -209,7 +208,6 @@ function events($: EngineInterface, e: Pane, ui: TeamUI) {
   const { Box, Button, Text } = $.ui.resolve(e);
   const { current, events, rules: alerts } = ui.snapshot!;
   const inbox = ui.query.tab === "inbox";
-  // Only Ready alerts are on by default; anyone who changed that can still change it back.
   const custom = alerts && alerts.topics.join() !== "task.ready";
   const id = ui.query.id;
   const attention = inbox ? ui.snapshot?.pool?.rows.filter(w => w.state === "needs_input" || w.state === "quarantined") ?? [] : [];
@@ -301,7 +299,6 @@ export async function teamPage($: EngineInterface, e: Pane) {
   const summary = !ui.loading && !ui.busy && !ui.error && batchSummary($, e, ui);
   const body = await teamBody($, e, ui);
   if (!summary) return body;
-  // Keep the permission viewport intact. On short lists, lead with controls, not the entire batch history.
   const { controls, details } = summary;
   if (ui.form?.kind === "answer") return <Box flexDirection="column">{body}{controls}{details}</Box>;
   const split = e.props.scroll.bodyRows < SHORT && !ui.form && !ui.query.id;

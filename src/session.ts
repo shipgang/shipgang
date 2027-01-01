@@ -65,7 +65,7 @@ export class Session {
     } finally { this.configuring = false; }
   }
 
-  // Grok ids are UUIDv7: the leading chars are a timestamp shared by sessions made close together.
+  // Grok’s UUIDv7 prefixes can collide for sessions started close together.
   get shortId() {
     const suffix = this.id.replace(/-/g, "").slice(-SHORT_ID);
     return /^[a-zA-Z0-9_]+$/.test(suffix) ? suffix : this.nonce.slice(-SHORT_ID);

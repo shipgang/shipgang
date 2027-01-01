@@ -86,7 +86,6 @@ async function antigravity(): Promise<Detected[]> {
   const presence = join(profile, "presence");
   try { await ownedDir(presence); } catch (error) { if (missing(error)) return []; throw error; }
   const lsof = process.platform === "darwin" ? "/usr/sbin/lsof" : "/usr/bin/lsof";
-  // Scope queries to this account. A stale .lock alone is not a live conversation.
   async function query(args: string[]) {
     const result = await run(lsof, ["-nP", "-w", "-a", "-u", String(process.geteuid!()), "-c", "agy", "-Fpcfn0", ...args], limits)
       .catch(error => {
@@ -104,7 +103,6 @@ async function antigravity(): Promise<Detected[]> {
   return terminalSessions(profile, records, terminals);
 }
 
-// Discovery grants no messaging capability. Each vendor owns only its metadata adapter.
 const sources: Source[] = [{ cli: "agy", scan: antigravity }];
 export async function running() {
   const sessions: Detected[] = [], unavailable: string[] = [];

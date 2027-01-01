@@ -1,159 +1,253 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { setImmediate } from "node:timers/promises";
-import { LOCAL_APP, MAX_QUESTION_MS, QUESTION_MS } from "../plugin/shared/channel.ts";
-import { outgoing, questions, type Delivery } from "../src/channel/questions.ts";
+import { createHost } from "../sdk/src/host.ts";
+import { bridge } from "../src/channel/bridge.ts";
 
-function setup() {
-  let time = 1000;
-  const target = { alias: "test", sessionId: randomUUID(), instanceId: randomUUID() };
+const app = { from: "app", name: "Build bot" };
+type Body = Record<string, unknown>;
+
+// shiftMs: how far the host's clock is ahead of this machine's.
+async function setup(t: TestContext, { allowed = true, checkMs = 0, shiftMs = 0 } = {}) {
+  const clock = { now: () => Date.now() + shiftMs, timer: (ms: number, fire: () => void) => {
+    const handle = setTimeout(fire, ms);
+    return () => clearTimeout(handle);
+  } };
+  const host = await createHost({ name: "lead", access: "open", clock });
   const wakes: string[] = [];
-  let complete!: (status: Delivery) => void;
-  const store = questions(target, wake => {
+  const waiting: (() => void)[] = [];
+  const session = bridge(host, "lead", async wake => {
     wakes.push(wake);
-    return new Promise(resolve => { complete = resolve; });
-  }, () => time);
-  const one = store.grant("first"), two = store.grant("second");
-  const request = { requestId: randomUUID(), instanceId: target.instanceId };
-  const ask = { ...request, op: "ask", text: "Is it ready?", threadId: "example" };
-  const signal = new AbortController().signal;
-  const status = async (op = "get") => await one({ ...request, op }, signal);
-  function read() {
-    const claimed = store.identify(wakes[0]);
-    assert.ok("ticket" in claimed && claimed.ticket);
-    assert.equal(claimed.text, ask.text);
-    const ticket = claimed.ticket;
-    assert.deepEqual(store.identify(wakes[0]), { error: "unavailable" });
-    return ticket;
+    waiting.splice(0).forEach(go => go());
+    return "queued" as const;
+  }, async () => {
+    await new Promise(resolve => setTimeout(resolve, checkMs));
+    return allowed;
+  });
+  t.after(async () => {
+    host.stop();
+    await session.close();
+  });
+  const call = async (op: string, fields: Body = {}) => await host.handle(app, { v: 1, op, ...fields }) as Body;
+  let to = "";
+  for (let i = 0; !to && i < 100; i++) {
+    const { contacts } = await call("list") as { contacts: { address: string }[] };
+    to = contacts[0]?.address ?? "";
+    if (!to) await new Promise(resolve => setTimeout(resolve, 10));
   }
-  return { one, two, wakes, signal, ask, status, store, read, advance: (n: number) => { time += n; },
-    deliver: async (state: Delivery) => { complete(state); await setImmediate(); } };
+  let n = 0;
+  async function ask(fields: Body = {}) {
+    const ids = { id: crypto.randomUUID(), receipt: "receipt-" + String(++n).padStart(16, "0") };
+    const before = wakes.length;
+    await call("send", { ...ids, to, kind: "question", text: "Is it ready?", ...fields });
+    return {
+      wake: () => before < wakes.length ? Promise.resolve(wakes[before]!) : new Promise<string>(resolve => waiting.push(() => resolve(wakes[before]!))),
+      async ended() {
+        for (;;) {
+          const s = await call("status", { ...ids, holdMs: 1_000 });
+          if (s.state !== "open") return s;
+          // Status without "after" answers at once; without a pause this loop would starve the timers.
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      },
+      cancel: () => call("cancel", { ...ids, age: 0 }),
+    };
+  }
+  const op = (name: string, data: Body) => Promise.resolve(session.ops[name]!(data)) as Promise<Body>;
+  return { ask, op, wakes, close: () => session.close() };
 }
 
-test("a longer first deadline does not block reclaiming later local requests", async () => {
-  const { ask, store, signal, advance, deliver } = setup();
-  const send = store.grant(LOCAL_APP);
-  const first = { ...ask, waitMs: MAX_QUESTION_MS };
-  await send(first, signal);
-  await deliver("refused");
-  for (let i = 1; i < 512; i++) {
-    await send({ ...ask, requestId: randomUUID() }, signal);
-    await deliver("refused");
+test("a question reaches the session as one wake, and its answer goes back masked", async t => {
+  const { ask, op } = await setup(t);
+  const q = await ask({ thread: "release" });
+  const wake = await q.wake();
+  const found = await op("identify", { wake });
+  assert.equal(found.text, "Is it ready?");
+  assert.equal(found.app, "Build bot");
+  assert.equal(found.threadId, "release");
+  assert.equal(found.kind, "question");
+  assert.deepEqual(await op("identify", { wake }), { error: "unavailable" });
+  assert.deepEqual(await op("enter", { ticket: found.ticket }), { ok: true });
+  assert.deepEqual(await op("shown", { ticket: found.ticket }), { ok: true });
+  assert.deepEqual(await op("answer", { ticket: found.ticket, text: "Yes, key AKIAIOSFODNN7EXAMPLE" }), { ok: true, masked: true });
+  const end = await q.ended();
+  assert.equal(end.state, "answered");
+  assert.equal(end.text, "Yes, key [redacted]");
+  assert.equal(end.shown, "yes");
+});
+
+test("a second message while one is open ends busy and was never shown", async t => {
+  const { ask } = await setup(t);
+  const first = await ask();
+  await first.wake();
+  const second = await (await ask()).ended();
+  assert.equal(second.reason, "busy");
+  assert.equal(second.shown, "no");
+});
+
+test("a question still being checked when the session closes ends busy and is never handed over", async t => {
+  const { ask, wakes, close } = await setup(t, { checkMs: 300 });
+  const q = await ask({ waitMs: 2_000 });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await close();
+  const end = await q.ended();
+  assert.deepEqual([end.reason, end.shown, wakes.length], ["busy", "no", 0]);
+});
+
+test("a receiver Local no longer allows tells the app busy", async t => {
+  const { ask } = await setup(t, { allowed: false });
+  assert.equal((await (await ask()).ended()).reason, "busy");
+});
+
+test("a turn that is busy refuses an answer message but takes work", async t => {
+  const { ask, op } = await setup(t);
+  const answer = await ask();
+  assert.deepEqual(await op("identify", { wake: await answer.wake(), busy: "answer" }), { error: "unavailable" });
+  assert.equal((await answer.ended()).reason, "busy");
+  const work = await ask({ mode: "work" });
+  const found = await op("identify", { wake: await work.wake(), busy: "answer" });
+  assert.equal(found.work, true);
+});
+
+test("a question the app cancelled is no longer open in the session", async t => {
+  const { ask, op } = await setup(t);
+  const q = await ask();
+  const found = await op("identify", { wake: await q.wake() });
+  await q.cancel();
+  for (let i = 0; i < 100 && (await op("enter", { ticket: found.ticket })).ok; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(await op("enter", { ticket: found.ticket }), { error: "unavailable" });
+  assert.deepEqual(await op("answer", { ticket: found.ticket, text: "late" }), { error: "unavailable" });
+});
+
+for (const [close, reason] of [[{ op: "unanswered" }, "unanswered"], [{ op: "answer", text: null }, "declined"]] as const) {
+  test("a turn's end closes its question: " + reason, async t => {
+    const { ask, op } = await setup(t);
+    const q = await ask();
+    const { ticket } = await op("identify", { wake: await q.wake() });
+    await op("shown", { ticket });
+    const { op: name, ...rest } = close;
+    assert.deepEqual(await op(name, { ticket, ...rest }), { ok: true });
+    const end = await q.ended();
+    assert.equal(end.reason, reason);
+    assert.equal(end.shown, "yes");
+  });
+}
+
+test("a notice is done once it is shown, and takes no answer", async t => {
+  const { ask, op } = await setup(t);
+  const q = await ask({ kind: "notice", text: "Deploy finished" });
+  const found = await op("identify", { wake: await q.wake() });
+  assert.equal(found.kind, "notice");
+  assert.deepEqual(await op("answer", { ticket: found.ticket, text: "thanks" }), { error: "invalid" });
+  assert.deepEqual(await op("shown", { ticket: found.ticket }), { ok: true, done: true });
+  assert.equal((await q.ended()).reason, "delivered");
+});
+
+test("a busy close before the turn has a ticket uses the wake, and never after the turn entered", async t => {
+  const { ask, op } = await setup(t);
+  const q = await ask();
+  const wake = await q.wake();
+  const { ticket } = await op("identify", { wake });
+  await op("enter", { ticket });
+  assert.deepEqual(await op("busy", { ticket: wake }), { error: "unavailable" });
+  assert.deepEqual(await op("busy", { ticket, entered: false }), { ok: true });
+  assert.equal((await q.ended()).reason, "busy");
+});
+
+test("an answer cut at the limit keeps whole characters, and a tab is text", async t => {
+  const { ask, op } = await setup(t);
+  // The mask makes this one longer than the limit, with the emoji on the edge.
+  const long = ["PASSWORD=x " + "a".repeat(7_979) + "😀", "PASSWORD=[redacted] " + "a".repeat(7_979), true];
+  for (const [text, sent, masked] of [long, ["one\ttwo", "one two", false]]) {
+    const q = await ask();
+    const { ticket } = await op("identify", { wake: await q.wake() });
+    await op("enter", { ticket });
+    const res = await op("answer", { ticket, text });
+    assert.deepEqual(res, { ok: true, masked });
+    const end = await q.ended();
+    assert.equal(end.state, "answered");
+    assert.equal(end.text, sent);
   }
-  advance(3_600_000 + QUESTION_MS);
-  const next = await send({ ...ask, requestId: randomUUID() }, signal);
-  assert.equal((next as { state: string }).state, "pending");
-  await deliver("refused");
-  assert.equal((await send(first, signal) as { state: string }).state, "refused");
 });
 
-test("long-running local sharing preserves recent duplicates and reclaims old history", async () => {
-  const { ask, store, signal, advance, wakes, deliver } = setup();
-  const send = store.grant(LOCAL_APP);
-  for (let i = 0; i < 513; i++) {
-    const input = { ...ask, requestId: randomUUID() };
-    await send(input, signal, "client");
-    await deliver("refused");
-    assert.equal((await send(input, signal, "client") as { state: string }).state, "refused");
-    advance(10_000);
+test("a turn that never begins ends busy at its deadline, so the app may ask again", async t => {
+  const { ask, op } = await setup(t);
+  const unseen = await ask({ waitMs: 1_000 });
+  await unseen.wake();
+  const queued = await ask({ waitMs: 1_000, mode: "work" });
+  // Behind the first one: busy at once.
+  const behind = await queued.ended();
+  assert.deepEqual([behind.reason, behind.shown], ["busy", "no"]);
+  const end = await unseen.ended();
+  assert.deepEqual([end.reason, end.shown], ["busy", "no"]);
+
+  const waiting = await ask({ waitMs: 1_000, mode: "work" });
+  const { ticket } = await op("identify", { wake: await waiting.wake(), busy: "answer" });
+  const late = await waiting.ended();
+  assert.deepEqual([late.reason, late.shown], ["busy", "no"]);
+  assert.deepEqual(await op("enter", { ticket }), { error: "unavailable" });
+
+  const begun = await ask({ waitMs: 1_000 });
+  const found = await op("identify", { wake: await begun.wake() });
+  await op("enter", { ticket: found.ticket });
+  assert.equal((await begun.ended()).reason, "timeout");
+});
+
+test("with the host's clock an hour ahead, an unseen question still ends busy, and the session gets this machine's deadline", async t => {
+  const { ask, op } = await setup(t, { shiftMs: 3_600_000 });
+  const unseen = await ask({ waitMs: 1_000 });
+  await unseen.wake();
+  const end = await unseen.ended();
+  assert.deepEqual([end.reason, end.shown], ["busy", "no"]);
+  const next = await ask({ waitMs: 60_000 });
+  const { deadline } = await op("identify", { wake: await next.wake() });
+  const left = Number(deadline) - Date.now();
+  assert.ok(left > 50_000 && left <= 60_000, "the session was told " + left + " ms");
+});
+
+test("a short question keeps most of its life: a turn that starts late still answers it", async t => {
+  const { ask, op } = await setup(t);
+  const q = await ask({ waitMs: 1_000 });
+  const wake = await q.wake();
+  await new Promise(resolve => setTimeout(resolve, 650));
+  const { ticket } = await op("identify", { wake });
+  assert.deepEqual(await op("enter", { ticket }), { ok: true });
+  assert.deepEqual(await op("answer", { ticket, text: "In time" }), { ok: true, masked: false });
+  assert.equal((await q.ended()).state, "answered");
+});
+
+test("a turn that never begins ends busy even when this process stalls over its deadline", async t => {
+  const { ask } = await setup(t);
+  const sent = Date.now();
+  const q = await ask({ waitMs: 2_000 });
+  await q.wake();
+  // 150 ms of work that yields to nothing, as on a loaded machine.
+  setTimeout(() => { for (const until = Date.now() + 150; Date.now() < until;); }, 2_000 - 100 - (Date.now() - sent));
+  const end = await q.ended();
+  assert.deepEqual([end.reason, end.shown], ["busy", "no"]);
+});
+
+test("an answered or closed question leaves no timer behind", async t => {
+  const { ask, op, close } = await setup(t);
+  const timers = () => process.getActiveResourcesInfo().filter(kind => kind === "Timeout").length;
+  const before = timers();
+  for (let i = 0; i < 20; i++) {
+    const q = await ask();
+    const { ticket } = await op("identify", { wake: await q.wake() });
+    // Half never begin: the app cancels them, so only the question's end clears their deadline timer.
+    if (i % 2) {
+      await q.cancel();
+      assert.deepEqual(await op("shown", { ticket }), { error: "unavailable" });
+    } else {
+      await op("enter", { ticket });
+      await op("answer", { ticket, text: "Done" });
+    }
+    await q.ended();
   }
-  assert.equal(wakes.length, 513);
-});
-
-test("IDs are scoped by grant, payload and live instance; one read, no late receipt override", async () => {
-  const { one, two, signal, ask, status, store, wakes, read, deliver } = setup();
-  for (const edit of [{ instanceId: randomUUID() }, { op: "answer" }, { url: "not a callback" }, { text: "invalid\u202e" }]) {
-    assert.deepEqual(await one({ ...ask, ...edit }, signal), { error: "invalid" });
-  }
-  assert.equal(wakes.length, 0);
-  assert.equal((await one(ask, signal) as { state: string }).state, "pending");
-  assert.deepEqual(await one(ask, signal), await status());
-  assert.deepEqual(await one({ ...ask, text: "Different" }, signal), { error: "conflict" });
-  assert.deepEqual(await two(ask, signal), { error: "busy" });
-  for (const op of ["get", "wait", "cancel"]) assert.deepEqual(await two({ ...ask, op }, signal), { error: "unavailable" });
-  const waiting = status("wait");
-  const ticket = read();
-  assert.deepEqual(store.answer(randomUUID(), "no"), { error: "unavailable" });
-  assert.deepEqual(store.answer(ticket, "invalid\u202e"), { error: "invalid" });
-  assert.deepEqual(store.answer(ticket, "yes"), { ok: true, masked: false });
-  assert.deepEqual(store.answer(ticket, "again"), { error: "unavailable" });
-  await deliver("queued");
-  assert.deepEqual(await waiting, { requestId: ask.requestId, threadId: ask.threadId, state: "answered", entered: false, answer: "yes", release: "auto" });
-  assert.deepEqual(await status("cancel"), await waiting);
-  assert.deepEqual(await one(ask, signal), await waiting);
-  assert.equal(wakes.length, 1);
-});
-
-test("text that looks like a secret is readable in a question and masked in the reply", async () => {
-  const { one, signal, ask, store, wakes, status } = setup();
-  const secret = "sk-ant-" + "a".repeat(40);
-  await one({ ...ask, text: "Is " + secret + " still used?" }, signal);
-  const claimed = store.identify(wakes[0]);
-  assert.ok("ticket" in claimed && claimed.ticket);
-  assert.equal(claimed.text, "Is " + secret + " still used?");
-  assert.deepEqual(store.answer(claimed.ticket, "Yes, " + secret + " is.\nRotate it."), { ok: true, masked: true });
-  assert.equal((await status() as { answer: string }).answer, "Yes, [redacted] is.\nRotate it.");
-});
-
-test("masking never makes a reply longer than the limit", async () => {
-  const { one, signal, ask, store, read, status } = setup();
-  await one(ask, signal);
-  store.answer(read(), "x".repeat(7985) + " API_KEY=secret");
-  assert.equal((await status() as { answer: string }).answer.length, 8000);
-});
-
-test("only an exact work mode lets a question change the project, and a client never sends answer mode", async () => {
-  const { store, ask, wakes, signal, advance, deliver } = setup();
-  const send = store.grant("third");
-  for (const [mode, work] of [["work", true], ["answer", false], ["WORK", false], [undefined, false]] as const) {
-    await send({ ...ask, requestId: randomUUID(), mode }, signal);
-    const claimed = store.identify(wakes.at(-1)!);
-    assert.equal("work" in claimed && claimed.work, work);
-    store.answer("ticket" in claimed ? claimed.ticket! : "", null);
-    await deliver("queued");
-    advance(10_000);
-  }
-  assert.ok(!("mode" in outgoing({ ...ask, mode: "answer" })));
-});
-
-test("an app can wait up to 30 minutes, and the default never goes to an older session", async () => {
-  const { one, signal, ask, store, status, wakes, advance, deliver } = setup();
-  for (const waitMs of [QUESTION_MS - 1, MAX_QUESTION_MS + 1, QUESTION_MS + 0.5, "600000"]) {
-    assert.deepEqual(await one({ ...ask, waitMs }, signal), { error: "invalid" });
-  }
-  await one({ ...ask, waitMs: MAX_QUESTION_MS }, signal);
-  await deliver("queued");
-  assert.deepEqual(await one(ask, signal), { error: "conflict" });
-  advance(MAX_QUESTION_MS - 1);
-  assert.ok("ticket" in store.identify(wakes[0]));
-  assert.equal((await status() as { state: string }).state, "queued");
-  advance(1);
-  assert.equal((await status() as { state: string }).state, "timeout");
-  assert.ok(!("waitMs" in outgoing({ ...ask, waitMs: QUESTION_MS })));
-});
-
-for (const reason of ["cancel", "revoke", "timeout"]) test(reason + " closes a question Claude is answering", async () => {
-  const { one, signal, ask, status, store, read, advance, deliver } = setup();
-  await one(ask, signal);
-  await deliver("queued");
-  const ticket = read();
-  const wait = status("wait");
-  if (reason === "timeout") advance(QUESTION_MS);
-  if (reason === "cancel") await status("cancel");
-  if (reason === "revoke") store.revoke("first");
-  assert.deepEqual(store.answer(ticket, "late"), { error: "unavailable" });
-  assert.equal((await wait as { state: string }).state, reason === "timeout" ? "timeout" : "cancelled");
-  if (reason === "revoke") assert.deepEqual(await status(), { error: "unavailable" });
-});
-
-for (const state of ["busy", "refused", "unknown"] as const) test("no redelivery after " + state, async () => {
-  const { one, signal, ask, wakes, status, deliver } = setup();
-  await one(ask, signal);
-  await deliver(state);
-  assert.equal((await one(ask, signal) as { state: string }).state, state);
-  assert.equal(wakes.length, 1);
-  await status("cancel");
-  await one({ ...ask, requestId: randomUUID() }, signal);
-  assert.equal(wakes.length, 2);
+  assert.ok(timers() < before + 5, before + " before, " + timers() + " after");
+  // Closing with a claimed question whose turn never began ends it busy, not maybe shown.
+  const pending = await ask();
+  await pending.wake();
+  await close();
+  const end = await pending.ended();
+  assert.deepEqual([end.reason, end.shown], ["busy", "no"]);
 });

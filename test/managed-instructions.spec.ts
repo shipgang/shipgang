@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import childProcess, { execFile, execFileSync, type SpawnOptions } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
-  chmodSync, closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync,
-  renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync, writeSync,
+  chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+  renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -83,30 +83,26 @@ test("read-only discovery and previews; only confirmed enable creates private di
   assert.deepEqual(readdirSync(dir), ["Instructions.md"]);
 });
 
-test("exact deltas round-trip BOM, front matter, Unicode, mixed endings and missing final newlines; backups retain old inode", async t => {
+test("exact deltas round-trip BOM, front matter, Unicode, mixed endings and missing final newlines; backups are independent copies with the same mode", async t => {
   const { path, seed, preview, apply } = fixture(t);
   const head = "﻿---\r\ntitle: " + canary + "\r\n---\r\n";
   const tail = "# Topic\r\n\n" + canary + "\t  ";
   const before = head + tail;
   seed(before);
   chmodSync(path, 0o640);
-  const inode = statSync(path).ino;
+  const original = statSync(path);
   const p = await preview("enable");
   assert.equal(p.creates, false);
   assert.equal(p.added, block.replaceAll("\n", "\r\n"));
-  const fd = openSync(path, "a");
-  try {
-    const backup = await apply("enable", p.token);
-    assert.ok(backup);
-    assert.equal(statSync(backup).ino, inode);
-    assert.equal(mode(backup), 0o600);
-    assert.equal(readFileSync(backup, "utf8"), before);
-    // A non-cooperating editor can finish writing on the displaced descriptor.
-    writeSync(fd, "late edit");
-    assert.equal(readFileSync(backup, "utf8"), before + "late edit");
-  } finally { closeSync(fd); }
+  const backup = await apply("enable", p.token);
+  assert.ok(backup);
+  assert.notEqual(statSync(backup).ino, original.ino);
+  for (const name of [path, backup]) {
+    const saved = statSync(name);
+    assert.deepEqual([saved.uid, saved.gid, mode(name)], [original.uid, original.gid, 0o640]);
+  }
+  assert.equal(readFileSync(backup, "utf8"), before);
   const enabled = head + p.added + tail;
-  assert.equal(mode(path), 0o640);
   assert.deepEqual(readFileSync(path), Buffer.from(enabled));
   const q = await preview("disable");
   assert.equal(q.removed, p.added);
@@ -331,109 +327,83 @@ test("independent processes agree on a token; exactly one competing apply commit
   assert.equal(readdirSync(dir).length, 2);
 });
 
-function interceptWriter(t: TestContext, change: (path: string, args: string[]) => string) {
-  const spawn = childProcess.spawn;
-  let attempts = 0;
-  t.mock.method(childProcess, "spawn", (path: string, args: string[], options: SpawnOptions) => {
-    if (args[0] === "-I") {
-      attempts++;
-      if (process.platform === "darwin") assert.match(path, /\/Python3\.framework\//);
-      path = change(path, args);
-    }
-    return spawn(path, args, options);
+// Run faults in a child so a real SIGKILL also exercises lock release.
+function interrupt(home: string, target: InstructionTarget, token: string, fault: string) {
+  const url = new URL("../src/channel/managed-instructions.ts", import.meta.url).href;
+  const program = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const [home, target, rule, request] = JSON.parse(process.argv[1]);
+    ${fault}
+    syncBuiltinESMExports();
+    const { managedInstructions } = await import(process.argv[2]);
+    console.log(JSON.stringify(await managedInstructions(home, [target], () => rule, request)));
+  `;
+  const args = JSON.stringify([home, target, body, { op: "apply", action: "enable", cli, token }]);
+  return spawnSync(process.execPath, ["--input-type=module", "-e", program, args, url], {
+    env: { HOME: home, TMPDIR: home }, cwd: home, encoding: "utf8", timeout: 8000,
   });
-  return () => attempts;
 }
 
-test("missing Apple developer tools never launch a shim", { skip: process.platform !== "darwin" }, async t => {
-  const { preview, call, home } = fixture(t);
-  const native = realpathSync.native;
-  t.mock.method(realpathSync, "native", (path: string) => {
-    if (path.endsWith("/usr/bin/python3")) throw new Error("Developer tools not installed");
-    return native(path);
-  });
-  const attempts = interceptWriter(t, () => join(home, "missing-python"));
-  const { token } = await preview("enable");
-  const r = await call({ op: "apply", cli, action: "enable", token });
-  assert.equal(r.op, "error");
-  assert.equal(r.unavailable, true);
-  assert.equal(attempts(), 0);
-  assert.deepEqual(readdirSync(home), []);
-});
-
-test("missing interpreter is unavailable, not an uncertain publication", async t => {
-  const { home, path, call, preview } = fixture(t);
-  const attempts = interceptWriter(t, () => join(home, "missing-python"));
-  const { token } = await preview("enable");
-  const r = await call({ op: "apply", cli, action: "enable", token });
-  assert.equal(r.op, "error");
-  assert.equal(r.unavailable, true);
-  assert.equal(attempts(), 1);
-  assert.equal(existsSync(path), false);
-});
-
-test("a failed stage create is rejected without a recovery path", async t => {
-  const { seed, call, preview, path, dir } = fixture(t);
+test("SIGKILL after backup and before rename keeps the original, the backup and a usable lock", async t => {
+  const { home, path, dir, target, seed, preview, apply } = fixture(t);
   seed(canary);
-  const attempts = interceptWriter(t, (python, args) => {
-    // An exclusive create against an existing name must fail before any publication.
-    args[args.length - 1] = args.at(-1)!.replace("p['stage']", "p['name']");
-    return python;
-  });
   const { token } = await preview("enable");
-  const r = await call({ op: "apply", cli, action: "enable", token });
-  assert.equal(r.op, "error");
-  assert.equal(r.unavailable, undefined);
-  assert.equal(attempts(), 1);
+  const result = interrupt(home, target, token, 'fs.renameSync = () => process.kill(process.pid, "SIGKILL");');
+  assert.equal(result.signal, "SIGKILL", result.stderr);
   assert.equal(readFileSync(path, "utf8"), canary);
+  const backups = readdirSync(dir).filter(name => name.endsWith(".bak"));
+  assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(dir, backups[0]), "utf8"), canary);
+  await apply("enable", (await preview("enable")).token);
+  assert.equal(readFileSync(path, "utf8"), block + canary);
+});
+
+test("a change during staging rejects the save and leaves no backup or staged file", async t => {
+  const { home, path, dir, target, seed, preview } = fixture(t);
+  seed(canary);
+  const result = interrupt(home, target, (await preview("enable")).token, `
+    const sync = fs.fsyncSync;
+    fs.fsyncSync = fd => {
+      sync(fd);
+      if (fs.fstatSync(fd).isFile()) fs.writeFileSync(target.path, "edited");
+    };
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).stale, true);
+  assert.equal(readFileSync(path, "utf8"), "edited");
   assert.deepEqual(readdirSync(dir), ["Instructions.md"]);
 });
 
-test("a late conflict inside the publisher is a certain rejection with no backup or retry", async t => {
-  const { seed, preview, call, path, dir } = fixture(t);
-  seed(canary);
-  const attempts = interceptWriter(t, python => {
-    seed(canary + " changed");
-    return python;
-  });
-  const { token } = await preview("enable");
-  const r = await call({ op: "apply", cli, action: "enable", token });
-  assert.equal(r.op, "error");
-  assert.equal(r.stale, true);
-  assert.equal(attempts(), 1);
-  assert.equal(readFileSync(path, "utf8"), canary + " changed");
+test("a file created after the last check wins over a new rule", async t => {
+  const { home, path, target, preview, dir } = fixture(t);
+  const result = interrupt(home, target, (await preview("enable")).token, `
+    const link = fs.linkSync;
+    fs.linkSync = (from, to) => {
+      fs.writeFileSync(target.path, "editor", { flag: "wx" });
+      link(from, to);
+    };
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).stale, true);
+  assert.equal(readFileSync(path, "utf8"), "editor");
   assert.deepEqual(readdirSync(dir), ["Instructions.md"]);
 });
 
-test("a lost writer with just an unpublished stage never offers that stage as a backup", async t => {
-  const { seed, preview, call, path } = fixture(t);
+test("a sync failure after rename reports the backup", async t => {
+  const { home, path, target, seed, preview } = fixture(t);
   seed(canary);
-  const attempts = interceptWriter(t, (python, args) => {
-    args[args.length - 1] = args.at(-1)!.replace("if rename(d,", "os._exit(1)\n        if rename(d,");
-    return python;
-  });
-  const { token } = await preview("enable");
-  assert.deepEqual(await call({ op: "apply", cli, action: "enable", token }), { op: "unconfirmed" });
-  assert.equal(attempts(), 1);
-  assert.equal(readFileSync(path, "utf8"), canary);
+  const result = interrupt(home, target, (await preview("enable")).token, `
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      fs.fsyncSync = () => { throw new Error("sync failed"); };
+      syncBuiltinESMExports();
+    };
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.op, "unconfirmed");
+  assert.equal(readFileSync(receipt.recovery, "utf8"), canary);
+  assert.equal(readFileSync(path, "utf8"), block + canary);
 });
-
-for (const replace of [false, true]) {
-  test("lost publication receipt offers recovery only after exchange: replace=" + replace, async t => {
-    const { seed, preview, call, path } = fixture(t);
-    if (replace) seed(canary);
-    const attempts = interceptWriter(t, (python, args) => {
-      args[args.length - 1] += "\nsys.exit(1)\n";
-      return python;
-    });
-    const { token } = await preview("enable");
-    const r = await call({ op: "apply", cli, action: "enable", token });
-    assert.equal(r.op, "unconfirmed");
-    assert.equal(attempts(), 1);
-    assert.equal(readFileSync(path, "utf8"), block + (replace ? canary : ""));
-    if (replace) {
-      assert.ok(r.recovery);
-      assert.equal(readFileSync(r.recovery, "utf8"), canary);
-    } else assert.deepEqual(r, { op: "unconfirmed" });
-  });
-}

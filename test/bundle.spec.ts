@@ -56,7 +56,7 @@ test("building a checkout with spaces from another cwd emits all executables", t
   const out = join(base, "build output");
   const result = spawnSync(process.execPath, [build, out], { cwd: tmpdir(), encoding: "utf8", timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "channel.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "report.mjs", "server.mjs", "watch.mjs", "worker.mjs"]);
+  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "channel.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "relay.mjs", "relay.mjs.LICENSE.txt", "report.mjs", "server.mjs", "watch.mjs", "worker.mjs"]);
 });
 
 test("committed bundles match src (run npm run build)", async () => {

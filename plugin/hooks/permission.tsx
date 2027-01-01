@@ -4,20 +4,18 @@ import { toggleAgent } from "./activity";
 import { permissionLines, submit } from "./composer";
 import { needsCheck, selected, stopStatus, stopTurn } from "./stop";
 import { clipLabel, ink, labelCells } from "./appearance";
-import { clean, PANE, quotedPath } from "./model";
+import { clean, isAsk, PANE, quotedPath } from "./model";
 import { fingerprint } from "./outbox";
 import { advance, leavePermission, permissionFrame, ALLOW_DWELL_MS, stopKey, stopReceipt, visible } from "./permission-state";
 import { deliveryState, getView, review, reviewingId, selectedId } from "./state";
 import { backTo } from "./manager-detail";
 import { moveRing } from "./form-focus";
 import { sessionsOrigin } from "./dashboard";
-import { isAsk } from "./session-list";
 
 const DETAIL_ROWS = 8;
 const SHOW_TASK = 46;
 const TEXT_MARGIN = 2;
 const COMPACT = 35;
-// The top row also holds the page count and Stop, so the long "· 2 asks" form waits for a wide pane.
 const FULL_BACK = 56;
 const MIN_WIDTH = 24;
 const FULL_NAV = "Reject Prev Next  Allow once".length;
@@ -35,7 +33,6 @@ export async function permissionReview($: EngineInterface, e: RenderInput<"Pane"
   await reviewingId($);
   const [view, receipt, cancellation, at] = await Promise.all([getView($), deliveryState($, key), stopReceipt($, id), $.clock.now()]);
 
-  // The page tabs give way to this screen, so only its own top and decision rows are reserved.
   const free = scroll.bodyRows - 2;
   const state = cancellation?.state;
   const blocked = !!state && state !== "refused" && state !== "unsent";
@@ -62,7 +59,6 @@ export async function permissionReview($: EngineInterface, e: RenderInput<"Pane"
   const beside = (roomy ? 0 : compact ? 2 : "▌ Permission ".length) + (access ? labelCells(access) + 3 : 0);
   const cut = labelCells(folder) > width - beside;
   const lines = cut ? [...request, "Folder", ...permissionLines(folder, Math.max(2, width - TEXT_MARGIN))] : request;
-  // Reserve real lines for every label before slicing the already wrapped payload.
   const chrome = 1 + (roomy ? 3 + Number(!!note) : 0);
   const rows = Math.max(1, free - chrome);
   const pages = Math.ceil(lines.length / rows);
@@ -70,13 +66,11 @@ export async function permissionReview($: EngineInterface, e: RenderInput<"Pane"
     row.agent, row.alias, row.label, width, scroll.bodyRows, placement, rows, cancellation?.token, receipt?.state]));
   const frame = permissionFrame(binding, at);
   const page = Math.max(0, frame.page);
-  // A repeated click on the card may land on the decision row, even after the dwell.
   const canAnswer = !stopping && (!receipt || receipt.state === "error");
   const canAllow = canAnswer && !!pending.text.trim() && !row.accessWarning && !blocked && pending.choices?.includes("allow");
   const folded = frame.page < 0 && (canAllow || lines.length > Math.min(2, rows) || frame.expired || state === "refused" || state === "unsent");
   const last = enough && !folded && page === pages - 1;
   const shown = folded ? lines.slice(0, Math.min(2, rows)) : lines.slice(page * rows, (page + 1) * rows);
-  // A folded preview says that more follows rather than ending mid-word.
   const body = folded && shown.length < lines.length ? [...shown.slice(0, -1), clipLabel(shown.at(-1)! + "…", Math.max(2, width - TEXT_MARGIN))] : shown;
   const redraw = () => review($, crypto.randomUUID());
   async function act(action: "stop" | "check" | "allow" | "reject" | number) {
@@ -91,8 +85,7 @@ export async function permissionReview($: EngineInterface, e: RenderInput<"Pane"
         return;
       }
       if (typeof action === "number") {
-        // Returns the terminal delivers together press the focused button without a ui.key, and the host hands
-        // a vanished Review or Next's focus to Allow once, so focus waits on the back button instead.
+        // Batched Returns bypass ui.key; park focus before a vanished Next hands it to Allow once.
         await $.ui.focus({ requestId: PANE, key: "row:" + row.id }).catch(() => {});
         moveRing("row:" + row.id);
         if (advance(frame, now, action)) await redraw();
@@ -110,10 +103,8 @@ export async function permissionReview($: EngineInterface, e: RenderInput<"Pane"
   const check = needsCheck(state);
   const stop = view.manager && !stopping && <Button plain key={(check ? "check-stop:" : "stop:") + pending.id}
     onPress={() => act(check ? "check" : "stop")}><Text color={check ? ink.focus : "error"}>{check ? "Check" : state ? "Retry Stop" : "Stop"}</Text></Button>;
-  // Promise Allow only when it can still be offered after reading.
   const reviewButton = folded && <Button plain key={"review:" + pending.id} onPress={() => act(0)}><Text color={ink.focus}>{canAllow ? "Review to allow ›" : "Review"}</Text></Button>;
   const decision = { bold: true, backgroundColor: ink.surface } as const;
-  // Alone, a filled Reject reads as the selected choice, so the fill marks the pair only once Allow once stands beside it.
   const allowShown = last && canAllow;
   const reject = canAnswer && pending.choices?.includes("reject") &&
     <Button plain key={"reject:" + pending.id} onPress={() => act("reject")}><Text {...(allowShown ? decision : {})}>Reject</Text></Button>;

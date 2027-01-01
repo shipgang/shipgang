@@ -76,7 +76,7 @@ export type Sink = {
   request(method: string, params: any): Promise<unknown>;
 };
 
-/** One ACP connection (and, for stdio, one agent process) per session: the sandbox is per process. */
+// The sandbox is per process, so a stdio connection cannot be shared across sessions.
 export class Link {
   conn!: ClientConnection;
   child?: ChildProcess;
@@ -101,7 +101,7 @@ export class Link {
       let partial = false;
       let overflow = false;
       child.stderr!.setEncoding("utf8").on("data", (d: string) => {
-        // Pipe chunks need not end on line boundaries. Never expose a detached suffix of an oversized line.
+        // A detached suffix of an oversized stderr line could expose a credential.
         const prefix = partial ? l.stderrTail.pop() : "";
         const lines = ((prefix ?? "") + d).split("\n");
         for (const [index, line] of lines.entries()) {
@@ -135,7 +135,7 @@ export class Link {
       l.init = await withTimeout(l.conn.agent.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: "shipgang", version: "0.6.6" },
+        clientInfo: { name: "shipgang", version: "0.7.0" },
         ...(spec.initMeta && { _meta: spec.initMeta }),
       }), startMs, "initialize");
     } catch (e) {

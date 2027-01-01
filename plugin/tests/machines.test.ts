@@ -2,22 +2,26 @@ import { expect, mock, test, type Engine } from "claude-code/testing";
 import type { On } from "claude-code";
 import { paneAt } from "./dock-rows";
 
-const BASE = "https://100.101.7.3:47621";
 const PIN = "S".repeat(43) + "=";
 const LINE = "/shipgang join 100.101.7.3:47621 K7MPQ-3XHTR " + PIN;
 const HOUR = 3_600_000;
 // sha256 of "machine-key", as the relay keeps it.
 const KEY_HASH = "07e9236af2ff422fe354b6152f4f57b73f956d59d8fa22632d3965259c1e1034";
 
-type Options = { joined?: boolean; host?: boolean; other?: boolean; sessions?: number };
-async function setup($: Engine, on: On, { joined = true, host = false, other = false, sessions = 1 }: Options = {}) {
+type Options = { joined?: boolean; host?: boolean; other?: boolean; sessions?: number; file?: boolean };
+async function setup($: Engine, on: On, { joined = true, host = false, other = false, sessions = 1, file = false }: Options = {}) {
   const clock = mock.clock(on);
+  // A real clock is never at 0, which the plugin reads as a terminal not yet active.
+  await clock.advance(1);
   const now = clock.now();
-  mock.store(on, joined ? { relay: { base: BASE, key: "machine-key", machine: "studio", pin: PIN } } : {});
+  mock.store(on, joined ? { relay: { pin: PIN, ...file && { file: true } } } : {});
+  // The membership the SDK's apps share, which the plugin writes through its helper.
+  let membership: string | undefined = joined ? JSON.stringify({ host: "100.101.7.3", port: 47621, pin: PIN, key: "machine-key", member: "studio" }) : undefined;
+  const isMembership = (path: string) => path.startsWith("/home/me/.shipgang/v1/relays/");
   const hosted: Record<string, { hash: string }> = other ? { someone: { hash: "0".repeat(64) } } : { studio: { hash: KEY_HASH } };
   const relay = {
     choice: "", line: LINE, answers: true, known: true, readOnly: false, me: "studio", hosted, paths: [] as string[], focus: [] as string[], admin: [] as string[][], copied: "", tools: [] as string[],
-    stall: undefined as Promise<void> | undefined, listFails: false,
+    stall: undefined as Promise<void> | undefined, listFails: false, joinFile: "", ssh: [] as string[][], toasts: [] as string[],
     machines: [
       { machine: "studio", terminals: 1, seen: now },
       { machine: "macbook", terminals: 0, seen: now - 2 * HOUR },
@@ -42,24 +46,30 @@ async function setup($: Engine, on: On, { joined = true, host = false, other = f
     return { value: undefined };
   });
   on("fs.exists", (_, e) => ({ value: e.path.includes("/unshared/") && hidden.has(e.path.split("/").at(-1)!) }));
+  on("fs.remove", (_, e, next) => {
+    if (!isMembership(e.path)) return next(e);
+    membership = undefined;
+    return { value: undefined };
+  });
   on("fs.read", (_, e) => {
+    if (isMembership(e.path)) { if (membership) return { value: membership }; throw new Error("ENOENT"); }
     if (e.path.includes("/alive/")) return { value: JSON.stringify({ name: "web", title: e.path.split("/").at(-1)!.slice(0, -5), typed: 1 }) };
     if (e.path.endsWith("/.shipgang-machines/host")) return { value: relay.choice };
+    if (relay.joinFile && e.path === "/home/me/.shipgang-machines/join") return { value: relay.joinFile };
     if (host && e.path === "/home/me/.shipgang-machines/relay.json") return { value: JSON.stringify({ port: 47621, pin: PIN, admin: "never shown", machines: relay.hosted }) };
     throw new Error("ENOENT");
   });
-  // The relay, as curl reaches it: the call is in the config on stdin.
   const relayCall = async (config: string) => {
     const done = (exitCode: number, stdout = "") => ({ value: { exitCode, stdout, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
-    // A relay this machine hosts ends once the choice is off.
     if (!relay.answers || (host && relay.choice === "off")) return done(7);
     const pin = /^pinnedpubkey = "sha256\/\/(.*)"$/m.exec(config)?.[1];
     if (pin !== undefined && pin !== PIN) return done(90);
-    const path = /^url = "https:\/\/[^/]+([^"]*)"/m.exec(config)![1]!;
+    const url = /^url = "https:\/\/[^/]+([^"]*)"/m.exec(config)![1]!;
     const raw = /^data-raw = "(.*)"$/m.exec(config)?.[1] ?? "{}";
-    const body = JSON.parse(raw.replace(/\\(.)/g, "$1")) as { name?: string; machine?: string };
+    const body = JSON.parse(raw.replace(/\\(.)/g, "$1")) as { op?: string; name?: string; machine?: string };
+    const path = url === "/v1" ? "/" + body.op : url;
     relay.paths.push(path);
-    if (path === "/machines" && relay.stall) {
+    if (path === "/x-machines" && relay.stall) {
       const stall = relay.stall;
       relay.stall = undefined;
       await stall;
@@ -67,24 +77,45 @@ async function setup($: Engine, on: On, { joined = true, host = false, other = f
     }
     const reply = (status: number, value?: unknown) => done(0, (value === undefined ? "" : JSON.stringify(value)) + "\n" + status);
     if (path === "/admin/line") return reply(200, { join: relay.line, hosted: true });
-    if (path === "/hello") return reply(200, { relay: "shipgang-contacts", pin: PIN });
-    if (path === "/machines") return relay.known ? reply(200, { me: relay.me, machines: relay.machines }) : reply(401, { say: "Unknown machine." });
-    if (path === "/rename" && body.name === "linuxbox") return reply(409, { say: "linuxbox is taken." });
-    if (path === "/rename") return reply(200, { machine: relay.me = body.name! });
-    if (path === "/join") return reply(200, { machine: relay.me = body.machine!, key: "new-key-0123456789" });
-    return reply(200, path === "/inbox" || path === "/contacts" ? [] : {});
+    const refused = (reason: string, message: string) => reply(200, { error: { reason, message } });
+    if (path === "/hello") return reply(200, { name: "ShipGang relay", pin: PIN, versions: [1], abilities: [] });
+    if (!relay.known && path !== "/join") return refused("denied", "This machine has not joined, or was removed.");
+    if (path === "/x-machines") return reply(200, { me: relay.me, machines: relay.machines });
+    if (path === "/x-rename" && body.machine === "linuxbox") return refused("conflict", "linuxbox is taken.");
+    if (path === "/x-rename") return reply(200, { machine: relay.me = body.machine! });
+    if (path === "/join") { relay.known = true; return reply(200, { member: relay.me = body.machine! }); }
+    if (path === "/list") return reply(200, { contacts: [] });
+    if (path === "/receive") return reply(200, { address: "a".repeat(20), messages: [] });
+    return reply(200, {});
   };
+  // A receive goes through spawn: answered at once, as a relay answers a terminal's first.
+  on("process.spawn", async function* (_, e) {
+    const r = (await relayCall(String(e.input ?? ""))).value;
+    if (r.stdout) yield { stream: "stdout", text: r.stdout };
+    return { value: { code: r.exitCode, signal: null } };
+  });
   on("process.run", (_, e) => {
     if (e.argv[0] === "curl") return relayCall(e.init?.stdin ?? "");
     const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
-    if (e.argv[0] === "node" && e.argv[1]?.endsWith("/contacts/relay/relay.mjs")) {
+    if (e.argv[0] === "node" && e.argv.at(-1) === "secret") {
+      const { op, text } = JSON.parse(e.init?.stdin ?? "{}") as { op: string; text?: string };
+      if (op === "join") return ok(JSON.stringify({ text: relay.joinFile }));
+      if (op === "replace" || (op === "create" && !membership)) membership = text;
+      return ok(JSON.stringify({ file: "/home/me/.shipgang/v1/relays/" + "0".repeat(32) + ".json", text: membership }));
+    }
+    if (e.argv[0] === "node" && e.argv[1]?.endsWith("/dist/relay.mjs")) {
       relay.admin.push([...e.argv]);
       return ok(e.argv[2] === "code" ? "Join code: K7MPQ-3XHTR (one use, 10 min)\nOn another machine, in Claude Code: " + LINE : "Removed.");
     }
     if (e.argv[0] === "hostname") return ok("laptop\n");
+    if (e.argv[0] === "ssh") {
+      relay.ssh.push([...e.argv]);
+      return ok(e.argv.at(-2) === "studio" ? "shipgang wrote 100.101.7.3:47621\nshipgang installed\n" : "");
+    }
     if (e.argv[1] === "status") return ok(JSON.stringify({ BackendState: "Running", Peer: { a: { DNSName: "studio.tail.ts.net.", TailscaleIPs: ["100.101.7.3"], Online: true } } }));
     throw new Error("unexpected " + e.argv.join(" "));
   });
+  on("ui.toast", (_, e) => { relay.toasts.push(e.text); return { value: undefined }; });
   on("ui.open", (_, e) => { expect(e.id).toBe("shipgang"); return { value: { isPlaced: true } }; });
   on("mcp.call", { tool: "agent_list" }, () => ({ value: relay.listFails ? { content: [], isError: true }
     : { content: [], isError: false, structuredContent: { panelProtocol: "intent-v1", sessions: [] } } }));
@@ -128,9 +159,39 @@ test("Host here shows one current line until another machine joins; Stop keeps i
   await ui.press({ key: "stop-host" });
   await ui.press({ key: "confirm-stop" });
   expect(relay.choice).toBe("off");
-  expect(relay.paths).not.toContain("/forget");
+  expect(relay.paths).not.toContain("/leave");
   expect(await ui.find({ key: "host" })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /previous machines reconnect/ })).toBeDefined();
+  await ui.unmount();
+});
+
+test("Add a machine takes ssh names: each goes to ssh with nothing of the key, and each gets its line", async ($, on) => {
+  const { ui, relay } = await setup($, on, { host: true });
+  relay.joinFile = "100.101.7.3:47621 " + "k".repeat(43) + " " + PIN;
+  await ui.press({ key: "add" });
+  await ui.input({ key: "ssh-field", text: "studio, me@nas", kind: "submit" });
+  expect(relay.ssh.map(a => a.slice(-3)).sort()).toEqual([["--", "me@nas", "sh -s"], ["--", "studio", "sh -s"]]);
+  expect(relay.ssh.some(a => a.join(" ").includes("k".repeat(43)))).toBe(false);
+  expect(await ui.find({ type: "Text", text: /^studio: wrote ~\/\.shipgang-machines\/join there .* for the relay at 100\.101\.7\.3:47621\. Installed ShipGang there.*\nme@nas: sh did not answer on me@nas/s })).toBeDefined();
+  await ui.unmount();
+});
+
+test("/shipgang add and join <ssh name> run ssh only when typed in the terminal, and their reply is not for the model", async ($, on) => {
+  const { ui, relay } = await setup($, on, { host: true, joined: false });
+  relay.joinFile = "100.101.7.3:47621 " + "k".repeat(43) + " " + PIN;
+  const run = (args: string, kind: "composer" | "sdk" = "composer") =>
+    $.command.run({ command: "shipgang", args, origin: { kind } as never, presentation: { columns: 150, isFullscreen: true } });
+  expect(await run("add studio", "sdk")).toEqual({ text: "Type /shipgang add in your Claude Code terminal.", isTextDisplayOnly: true });
+  expect(await run("join studio", "sdk")).toEqual({ text: "Type /shipgang join in your Claude Code terminal.", isTextDisplayOnly: true });
+  expect(relay.ssh).toHaveLength(0);
+  const added = await run("add studio");
+  expect(added.text).toMatch(/^studio: wrote ~\/\.shipgang-machines\/join there .* for the relay at 100\.101\.7\.3:47621\. Installed ShipGang there/);
+  expect(added.isTextDisplayOnly).toBe(true);
+  expect(relay.ssh.map(a => a.at(-2))).toEqual(["studio"]);
+  const joined = await run("join studio");
+  expect(joined.text).toMatch(/^Not joined: /);
+  expect(joined.isTextDisplayOnly).toBe(true);
+  expect(relay.ssh.map(a => a.at(-2))).toEqual(["studio", "studio"]);
   await ui.unmount();
 });
 
@@ -190,6 +251,28 @@ test("another machine only sees the list; a taken name stays in the field; a rel
   expect(await ui.find({ key: "host" })).toBeDefined();
   expect(await ui.find({ type: "Text", text: "The relay did not confirm it and may still list this machine." })).toBeDefined();
   expect(relay.admin).toHaveLength(0);
+  await ui.unmount();
+});
+
+test("a machine joined by the file leaves at one press and hears that /shipgang join brings it back", async ($, on) => {
+  const { ui, relay } = await setup($, on, { file: true });
+  expect(await ui.find({ key: "copy-run" })).toBeUndefined();
+  await ui.press({ key: "leave" });
+  expect(await ui.find({ key: "confirm-leave" })).toBeUndefined();
+  expect(relay.paths).toContain("/leave");
+  expect(relay.toasts).toEqual(["Left the relay · /shipgang join brings this machine back"]);
+  expect(await ui.find({ key: "host" })).toBeDefined();
+  await ui.unmount();
+});
+
+test("a machine that hosts shows the command that runs the relay without Claude, and copies it", async ($, on) => {
+  const { ui, relay } = await setup($, on, { host: true, joined: false });
+  await ui.press({ key: "host" });
+  const said = await ui.find({ type: "Text", text: /^Without Claude: / });
+  const run = /^Without Claude: Stop hosting, then run (node \S+\/dist\/relay\.mjs)$/.exec(said?.text ?? "")?.[1];
+  expect(run).toBeDefined();
+  await ui.press({ key: "copy-run" });
+  expect(relay.copied).toBe(run);
   await ui.unmount();
 });
 
@@ -259,7 +342,6 @@ test("Show more expands the six session rows in place", async ($, on) => {
   await ui.unmount();
 });
 
-// Claude Code tells a plugin nothing of the others it loads.
 const team = { name: "a-team-connector", register(on: On) {
   on("contacts.list", async (_, e, next) => ({ value: [...(await next(e)).value ?? [], { id: "team:lead", name: "The Lead" }] }));
 } };
@@ -299,7 +381,6 @@ test("only the relay this machine joined gets Remove and Add; the name the relay
   expect(await ui.find({ type: "Text", text: "3 sessions open" })).toBeDefined();
   expect(await ui.find({ key: "remove-macbook" })).toBeUndefined();
   expect(await ui.find({ key: "add" })).toBeUndefined();
-  // A rename the relay made but whose answer never came back.
   relay.me = "studio-2";
   relay.machines[0]!.machine = "studio-2";
   await clock.advance(4000);

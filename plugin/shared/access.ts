@@ -23,8 +23,7 @@ const choices: Record<string, Record<string, string>> = {
   },
 };
 
-// After an update the server can run an older build than the pane until it reconnects. Its labels are shown as sent,
-// but where they differ from this build's, the pane cannot tell what another choice would mean, so it offers none.
+// After an update the pane can outpace the server. Unknown access labels cannot authorize changes.
 export function lockUnconfirmed<T extends { agent: string; permission?: string; policy: string; locked?: true }>(item: T): T {
   const { locked: _, ...rest } = item;
   return (item.permission === undefined || permissionLabel(item.agent, item.permission) === item.policy ? rest : { ...rest, locked: true }) as T;

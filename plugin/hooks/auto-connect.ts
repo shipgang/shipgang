@@ -31,8 +31,7 @@ export async function listSettings($: EngineInterface) {
 }
 
 const NOTICE = "auto-connect-outdated";
-// Rules name the helper of the install that wrote them, and the host may remove that install after an update.
-// Check once per install and never fix it unasked: the file belongs to the user.
+// Rules refer to a specific install, which the host may remove. Only report drift; never rewrite user files unasked.
 export async function noticeOutdated($: EngineInterface) {
   const install = $.plugin.root;
   if (await $.store.get(NOTICE) === install) return;
@@ -67,7 +66,7 @@ export async function applySetting($: EngineInterface, preview: AutoPreview) {
   // Never replay a write. Even a fresh matching state can't prove who wrote it.
   const row = (await listSettings($))?.find(r => r.cli === cli && r.path === path);
   if (result?.op === "error") {
-    return { op: "error" as const, row, stale: result.stale === true, unavailable: result.unavailable === true };
+    return { op: "error" as const, row, stale: result.stale === true };
   }
   const recovery = !preview.creates && result?.op === "unconfirmed" && text(result.recovery) ? result.recovery : undefined;
   return { op: "unconfirmed" as const, row, recovery };

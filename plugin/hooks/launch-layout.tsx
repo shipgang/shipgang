@@ -53,7 +53,6 @@ export function agentList($: EngineInterface, e: Pane, catalog: Vendor[], ui: Ma
   </Box>;
 }
 
-// The host and the parent form each own a row. Only the last page has a launch action.
 export function pagedLaunch($: EngineInterface, e: Pane, ui: ManagerUI, fields: string[], elevated: boolean,
   start: () => Promise<void>, edit: () => Promise<void>, expandable: boolean, canChooseAccess: boolean) {
   const { Box, Text, Button } = $.ui.resolve(e);

@@ -218,8 +218,8 @@ test("Peers keeps a refused invitation distinct from lost delivery after the hos
   await ui.unmount();
 });
 
-test("empty list offers an invitation, never shares automatically and refreshes to the invited name", async ($, on) => {
-  const { ui, state } = await setup($, on);
+test("empty list offers an invitation, never shares automatically and finds the invited name by itself", async ($, on) => {
+  const { ui, state, clock } = await setup($, on);
   state.waiting = [];
   state.agents = [];
   await ui.press({ key: "live-refresh" });
@@ -230,8 +230,11 @@ test("empty list offers an invitation, never shares automatically and refreshes 
   expect(state.copied).toContain("Only with my approval");
   const name = state.copied.match(/listen (peer-[0-9a-f]{8})/)![1]!;
   state.waiting = [{ name, id, cli: "third-vendor" }];
-  await ui.press({ key: "live-refresh" });
+  await clock.advance(6000);
   expect(await ui.find({ key: "pick:" + listener })).toBeDefined();
+  const looks = state.calls.filter(op => op === "list").length;
+  await clock.advance(12_000);
+  expect(state.calls.filter(op => op === "list")).toHaveLength(looks);
   expect(state.sends).toHaveLength(0);
   await ui.unmount();
 });

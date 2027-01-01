@@ -5,21 +5,20 @@ import { fileURLToPath } from "node:url";
 import { CHANNEL_DIR, UUID } from "../../plugin/shared/channel.ts";
 import { autoConnect } from "./auto-connect.ts";
 import { find } from "./find.ts";
-import { createChannel, SelectionError } from "./client.ts";
 import { localEpoch } from "./epoch.ts";
-import { localSessions } from "./local.ts";
-import { record } from "./questions.ts";
-import { discover } from "./offers.ts";
-import { ownerCode, RequestClosed, serve } from "./server.ts";
-import { call, FRAME, pathFor, SocketPathTooLong, Unconfirmed } from "./wire.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
+import { heldNames, holdName, takenNames } from "./holders.ts";
+import { ownerCode, serve } from "./receiver.ts";
+import { secret } from "./secret.ts";
+import { call, FRAME, pathFor, SocketPathTooLong } from "./wire.ts";
 
-export { createChannel };
 const dir = join(homedir(), CHANNEL_DIR);
-export const shipgang = localSessions(dir);
-// Other programs import bridge from dist/channel.mjs.
-export { shipgang as bridge };
 const LIFE_MS = 10_000;
 const FIND_MS = 3000;
+const MAX_HELD = 64;
+// Longer than a store edit takes; a hook that hangs cannot keep the name.
+const HOLD_MS = 10_000;
+const PARENT_MS = 250;
 const send = (data: unknown) => process.stdout.write(JSON.stringify(data) + "\n");
 
 function parse(line: string) {
@@ -41,60 +40,53 @@ async function* lines() {
   if (partial) yield parse(partial);
 }
 
-async function client(app: string, alias: string) {
-  const channel = createChannel(app, alias);
-  const request = await channel.requestPairing().catch(() => undefined);
-  const next = request ? "Claude: Peers > Apps > Pair individual apps (Refresh if missing). Compare app, alias and match code before Pair. Restart the client for a fresh 5-minute request."
-    : "Discovery unavailable. Enter pair in your Claude terminal.";
-  send({ app, alias, match: request?.match, expires: request?.expires, pair: channel.pair,
-    next: next + ' May start paid turns. Then send {"op":"session"} here.' });
-  try { await exchange(channel); } finally { await request?.cancel(); }
-}
-
-async function exchange(channel: ReturnType<typeof createChannel>) {
-  for await (const data of lines()) {
-    if (!record(data)) { send({ error: "invalid" }); continue; }
-    const { op, to, requestId, threadId, text, mode, waitMs } = data;
-    try {
-      if (op === "session") { send(await channel.session()); continue; }
-      if (typeof requestId !== "string") { send({ error: "invalid" }); continue; }
-      if (op === "ask" && typeof to === "string" && typeof threadId === "string" && typeof text === "string") {
-        send(await channel.ask(to, { requestId, threadId, text, mode: mode === "work" ? mode : undefined, waitMs: waitMs as number | undefined }));
-      } else if (op === "get" || op === "wait" || op === "cancel") send(await channel[op](requestId));
-      else send({ error: "invalid" });
-    } catch (error) { send({ error: error instanceof Unconfirmed ? "unknown" : error instanceof SelectionError ? "select_session" : "offline" }); }
-  }
-}
-
-async function main([op, app, alias]: string[]) {
+async function main([op, app]: string[]) {
   if (op === "auto-connect" && app === undefined) {
     send(await autoConnect(lines()).catch(() => ({ op: "error", message: "Auto-connect unavailable. Refresh and verify the file before trying again." })));
     return;
   }
   if (op === "local-epoch") { send(await localEpoch(dir)); return; }
   if (op === "stop-local" && app && UUID.test(app)) { send(await localEpoch(dir, app)); return; }
-  if (op === "discover") { send(await discover(dir)); return; }
-  if (op === "client") return client(app, alias);
+  if (op === "secret") { send(await secret((await lines().next()).value)); return; }
   if (op === "find") {
     const { value } = await lines().next();
-    if (!record(value) || typeof value.root !== "string" || typeof value.query !== "string") throw new Error("Invalid input");
+    if (!isRecord(value) || typeof value.root !== "string" || typeof value.query !== "string") throw new Error("Invalid input");
     send(await find(value.root, value.query, Date.now() + FIND_MS));
+    return;
+  }
+  if (op === "held" || op === "taken") {
+    const { value } = await lines().next();
+    if (!isRecord(value) || typeof value.project !== "string" || !Array.isArray(value.names)
+      || !value.names.every((n: unknown) => typeof n === "string") || value.names.length > MAX_HELD) throw new Error("Invalid input");
+    send(op === "held" ? { held: await heldNames(dir, value.project, value.names) } : { taken: await takenNames(dir, value.project, value.names) });
+    return;
+  }
+  if (op === "hold") {
+    const { value } = await lines().next();
+    if (!isRecord(value) || typeof value.project !== "string" || typeof value.name !== "string") throw new Error("Invalid input");
+    const lock = await holdName(dir, value.project, value.name);
+    send({ held: !!lock });
+    if (!lock) return;
+    const parent = process.ppid, until = Date.now() + HOLD_MS;
+    await new Promise<void>(resolve => {
+      const timer = setInterval(() => { if (process.ppid !== parent || Date.now() > until) { clearInterval(timer); resolve(); } }, PARENT_MS);
+    });
+    await lock.close();
     return;
   }
   if (op !== "serve" && op !== "control") throw new Error("Invalid command");
   const first = await lines().next();
   const input = first.value;
-  if (!record(input) || typeof input.key !== "string" || !UUID.test(input.key)) throw new Error("Invalid input");
+  if (!isRecord(input) || typeof input.key !== "string" || !UUID.test(input.key)) throw new Error("Invalid input");
   if (op === "control" && typeof input.identity === "string") {
     send(await call(pathFor(dir, ownerCode(input.key)), input.identity, input.key, input.data));
     return;
   }
   if (op !== "serve") throw new Error("Invalid command");
   const cli = fileURLToPath(new URL("../skills/relay-message/scripts/message.mjs", import.meta.url));
-  const server = await serve(dir, cli, input).catch(error => {
-    if (error instanceof RequestClosed) send({ error: "expired" });
-    throw error;
-  });
+  let told: boolean | undefined;
+  // The identity line comes first; a name taken before it is in that line.
+  const server = await serve(dir, cli, input, event => { if (told) send(event); });
   let stopped = false;
   const shutdown = () => {
     if (stopped) return;
@@ -104,12 +96,14 @@ async function main([op, app, alias]: string[]) {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   process.stdout.on("error", shutdown);
+  void server.ended.then(shutdown);
   const parent = process.ppid;
   setInterval(() => {
     if (process.ppid !== parent || !process.stdout.write("\n")) shutdown();
     else void server.check();
   }, LIFE_MS).unref();
-  send({ identity: server.identity });
+  send({ identity: server.identity, locked: server.locked, name: server.name, receiver: server.receiver });
+  told = true;
 }
 
 if (process.argv[1] && process.argv[1] !== "-" && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {

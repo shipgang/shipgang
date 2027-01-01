@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CODE, UUID } from "../../plugin/shared/channel.ts";
 import { directory } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { LiveError, validText } from "./rendezvous.ts";
 import { call, fingerprint, listen, pathFor, Unconfirmed } from "./wire.ts";
 
@@ -65,7 +65,6 @@ export async function conversation(dir: string, owner: string, notify: Notify, v
       waiter = undefined;
       // An interrupted first wait leaves no handle to resume with. Never reopen the ticket.
       if (!closed && initial && signal.aborted) close();
-      // Disconnect ends the wait, not the answer already delivered to the host.
       if (closed) return { state: "closed" };
       if (!signal.aborted && pending) return take();
     }
@@ -73,7 +72,7 @@ export async function conversation(dir: string, owner: string, notify: Notify, v
     return { state: "idle", handle, next: "Use read HANDLE to check this connection again. No automatic wake." };
   }
   const server = await listen(dir, LINK, fingerprint(LINK, ticket), async (input, signal) => {
-    if (closed || Date.now() >= deadline || !record(input)) return rejected;
+    if (closed || Date.now() >= deadline || !isRecord(input)) return rejected;
     const { op, text, id, wait } = input;
     const participant = joined && input.member === member && input.binding === binding;
     if (op === "disconnect" && (input.owner === owner || participant)) {
@@ -126,6 +125,6 @@ export async function exchange(dir: string, ticket: string, data: object, identi
   if (!UUID.test(ticket) || !await directory(dir)) throw new LiveError("Connection unavailable");
   const path = pathFor(dir, fingerprint(LINK, ticket));
   const result = await call(path, identity ?? endpoint(path), ticket, data, true);
-  if (!record(result)) throw new Unconfirmed();
+  if (!isRecord(result)) throw new Unconfirmed();
   return result;
 }

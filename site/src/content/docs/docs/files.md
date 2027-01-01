@@ -4,50 +4,63 @@ description: "Find a transcript or role report, back up a board, and identify wh
 head:
   - tag: title
     content: "Find transcripts, boards and settings | ShipGang"
-sidebar:
-  order: 14
 ---
 
-Open the agent in **Sessions** and choose **Details → Copy path to full log**. Open that file in a viewer that follows changes, or use the [transcript watcher](/docs/commands/). For a recently closed session, open **Sessions → All sessions**, select a closed row, then choose **Copy transcript path**. The list includes up to 20 closures on this server, not every log on disk.
+Find a transcript in **Sessions**. Select the agent and choose **Details → Copy path to full log**. Use a viewer that follows changes or the [transcript watcher](/docs/commands/).
 
-Logs can contain your prompt, agent text, questions, answers, commands, output and diffs the agent reports. Redaction can miss sensitive information. Inspect the file before sharing even a small excerpt.
+For a closed session, open **Sessions → All sessions**. Select the closed row and choose **Copy transcript path**. The list holds the last 20 closures on this server.
 
-If ShipGang can’t write the transcript header, the session won’t start. If a write fails later, the session continues. Tool results, the session’s **Details** and the closed session in **All sessions** mark the transcript as incomplete. The next successful write marks the gap in the file. Check the actual changes rather than relying on a partial log.
+Logs can include prompts, answers, commands, output and diffs. Inspect excerpts before sharing. If ShipGang can’t write the header, the launch fails. A later write failure leaves the session running. **Transcript incomplete** warns of missing output. The next successful write marks the gap.
 
 ## Delete a transcript
 
-Copy its path first. When the work is done, choose **Details → Close session… → Close session**. Check the path and delete that one `.log` file with your file manager. This leaves separate copies, such as reports or backups, untouched.
-
-On macOS and Linux, ShipGang creates the transcript directory with owner-only access (`0700`) and new logs with owner read/write access (`0600`). Other programs running as you can read them.
+1. Copy the transcript path.
+2. When the session is idle, choose **Details → Close session…**.
+3. Confirm with **Close session**.
+4. Check the path before deleting that `.log` file. Reports and backups stay in place.
 
 ## ShipGang home
 
 These paths are relative to `~/.shipgang` unless you set [`SHIPGANG_HOME`](/docs/configuration/).
 
-- `transcripts/` contains managed session logs ending in `.log`. Closing a session keeps its log.
-- `reports/` holds optional role results as Markdown files named by UUID. When a report is available, the session’s **Details** shows **Copy report path** under **SESSION**.
-- `teams/<board>/board.sqlite` holds the board, not the project files. Leaving the board doesn’t delete it.
-- `access/defaults.json` stores saved launch permissions. Keep the directory private (0700) and the file owner-only (0600). Use **Settings → Launch defaults** to change it.
-- `agents.json` is optional. It defines or overrides agent profiles.
+| Path | Contents | Where to look |
+| --- | --- | --- |
+| `transcripts/` | Managed session logs | **Details → Copy path to full log** |
+| `reports/` | Optional Markdown role reports | **Details → Copy report path** |
+| `teams/<board>/board.sqlite` | Board data | [Board](/docs/board/) |
+| `access/defaults.json` | Saved launch permissions | **Settings → Launch defaults** |
+| `agents.json` | Optional agent profiles | [Configuration](/docs/configuration/) |
+
+ShipGang creates private transcript directories (`0700`) and logs (`0600`). Keep `access/` at `0700` and `defaults.json` at `0600`.
 
 ## Back up a board
 
-Finish runs and close workers. Stop all readers and writers before copying the whole board directory, including any recovery journal. Keep permissions intact and put the backup somewhere private outside the repository. Don’t copy only the SQLite file.
+Finish active runs and close the workers. Stop every reader and writer. Copy the entire board folder, including any recovery journal, to a private location outside the repository. Preserve its permissions.
 
-When you [attach a board to a different folder](/docs/board/#the-project-folder-changed), ShipGang saves a verified copy named `before-attach-<id>.sqlite` beside `board.sqlite`. The copy has owner-only permissions (`0600`). Deleting the folder also deletes that copy.
+[Attaching a board to another folder](/docs/board/#the-project-folder-changed) saves a verified copy named `before-attach-<id>.sqlite` beside `board.sqlite`. Deleting the folder deletes this backup too.
 
 ## Delete a board
 
-1. Finish active runs, close workers and leave the board in every session.
-2. [Back up the whole board folder](#back-up-a-board) somewhere private outside ShipGang home.
-3. In your file manager, open `teams/` under [ShipGang home](#shipgang-home). Check the board name and delete only that board’s folder. For example, to remove `retry-fix`, delete `teams/retry-fix/`, not `teams/`.
-
-This removes the board’s tasks, mail and local backups, not the project files.
+1. [Back up the board](#back-up-a-board) outside ShipGang home.
+2. Leave the board in every session.
+3. Verify the board name under `teams/`.
+4. Delete only its folder, for example `teams/retry-fix/`. This removes tasks, mail and local backups. Project files stay in place.
 
 ## Outside ShipGang home
 
-The pane uses `~/.shipgang-panel` to verify short-lived actions. Local app channels use `~/.shipgang-v1`, terminal helpers use `~/.shipgang-live`, and the one-way relay uses `~/.shipgang-peers`. Changing `SHIPGANG_HOME` doesn’t relocate these. Manage access in [App access](/docs/terminals/#let-an-app-ask-claude) rather than removing files from a running session.
+Changing `SHIPGANG_HOME` doesn’t move these folders. Keep them private. In particular, `~/.shipgang-v1` and `~/.shipgang/v1` are different folders.
 
-Auto-connect rules can edit the receiving CLI’s global instructions. Read the exact path in the preview. If you edit an existing file through setup, ShipGang keeps a private `.bak` copy beside it.
+| Folder | Contents |
+| --- | --- |
+| `~/.shipgang-panel` | Short-lived pane actions |
+| `~/.shipgang-v1` | Claude session sockets and app listeners |
+| `~/.shipgang/v1` | SDK sockets, pairing keys and machine memberships |
+| `~/.shipgang-live` | Terminal conversations and invitations |
+| `~/.shipgang-peers` | One-way message relay files |
+| `~/.shipgang-machines` | Hosting choice, join file, relay key and certificate, notes and waiting messages |
 
-Agents may also write to the project and their own configuration directories. A [Builder worktree](/docs/plan-roles/) remains for you to inspect.
+Claude Code also keeps session activity and sharing markers under `plugins/store/shipgang-machines` in its configuration directory. Manage [app access](/docs/apps/) and [machine sharing](/docs/machines/) before removing data.
+
+[Auto-connect](/docs/terminals/#help-a-cli-recognize-invitations) edits the CLI’s global instructions at the path in the preview. When it replaces an existing file, it keeps a hidden `.shipgang-<uuid>.bak` beside it with the same permissions.
+
+Agents can write to the project and their own configuration folders. [Builder worktrees](/docs/plan-roles/) remain for inspection.

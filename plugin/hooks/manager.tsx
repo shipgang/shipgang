@@ -11,9 +11,8 @@ import { detail } from "./manager-detail";
 import { turnProblem } from "./composer";
 import { location, navigate } from "./peers";
 import { dashboard, sessionsOrigin } from "./dashboard";
-import { isAsk } from "./session-list";
 import { turnControl } from "./stop";
-import { active, clean, short } from "./model";
+import { active, clean, isAsk, short } from "./model";
 
 type Pane = RenderInput<"Pane">;
 const SHORT_ROWS = 10;

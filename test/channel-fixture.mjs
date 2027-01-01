@@ -4,34 +4,38 @@ import { once } from "node:events";
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { spawn, spawnSync } from "node:child_process";
 import { build } from "esbuild";
-import { localSessions } from "../src/channel/local.ts";
+import { openGang } from "../sdk/src/gang.ts";
 
 export const root = join(import.meta.dirname, "..");
-const cli = join(root, "plugin/dist/channel.mjs");
 export const helper = join(root, "plugin/skills/relay-message/scripts/message.mjs");
-const bundle = await build({ entryPoints: [join(root, "plugin/hooks/channel.ts")], bundle: true, format: "esm", write: false });
+const bundle = await build({ stdin: { contents: 'export * from "./channel.ts"; export * from "./channel-take.ts";', resolveDir: join(root, "plugin/hooks"), loader: "ts" },
+  bundle: true, format: "esm", write: false });
 const source = "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64");
 export const answer = "mcp__shipgang__submit_answer";
 export const search = "mcp__shipgang__search_project";
+export const waitFor = (t, check, timeout = 7000) => t.waitFor(async () => assert.ok(await check()), { timeout });
 export const delay = (ms, fn) => { const timer = setTimeout(fn, ms); return { cancel: () => clearTimeout(timer) }; };
 
-export async function setup(t, parent) {
+export async function setup(t, parent, options = {}) {
   const home = parent?.home ?? mkdtempSync(join(realpathSync("/tmp"), "acb-"));
   const env = { HOME: home, PATH: home };
-  const sessionId = randomUUID();
-  const path = join(home, "in" + sessionId.slice(0, 8));
+  const sessionId = options.sessionId ?? randomUUID();
+  const path = join(home, "in" + randomUUID().slice(0, 8));
   const server = createServer();
   const children = [];
   const hooks = {};
   const tools = [];
-  const { channelCommand, endChannel, channelHooks, grants, updateGrant, scheduleLocal } = await import(source + "#" + sessionId);
-  channelHooks((event, ...args) => {
+  const { channelCommand, endChannel, channelHooks, takeHooks, grants, updateGrant, scheduleLocal, openPairing, answerRequest, pairRequests } = await import(source + "#" + randomUUID());
+  // The terminal state the contacts hooks keep: the title the person gave and the project's name.
+  const named = { alive: { title: options.title }, projectName: options.projectName ?? "project" };
+  const on = (event, ...args) => {
     hooks[event === "tool.run" ? args[0].tool : event] = args.at(-1);
     return { catch() {} };
-  });
+  };
+  channelHooks(on);
+  takeHooks(on, named);
   const saved = new Map();
   const row = key => saved.get(key) ?? { value: undefined, version: 0 };
   const store = parent?.$.store ?? {
@@ -43,12 +47,13 @@ export async function setup(t, parent) {
     },
     delete: async (key, options) => { if (!options || row(key).version === options.ifVersion) saved.delete(key); },
   };
-  const state = new Map([["mode", "default"]]);
+  // Shared to stand for the same transcript resumed, or open twice.
+  const state = options.state ?? new Map([["mode", "default"]]);
   const $ = {
     denied: new Set(),
     store, state: { get: async ref => ({ value: state.get(ref.key) }), set: async (ref, value) => { state.set(ref.key, value); return { isSet: true }; } },
     plugin: { root: join(root, "plugin") }, env: { get: async () => path }, fs: { stat: async name => ({ realPath: realpathSync(resolve(home, "project", name)) }) },
-    session: { id: async () => sessionId, cwd: async () => join(home, "project"), info: async () => ({ isHosted: false }), redact: async text => text },
+    session: { id: async () => sessionId, repo: async () => null, cwd: async () => join(home, "project"), info: async () => ({ isHosted: false }), redact: async text => text },
     clock: { now: Date.now, after: delay },
     tool: {
       register: async spec => {
@@ -78,7 +83,7 @@ export async function setup(t, parent) {
         return { exitCode: status, stdout };
       },
     },
-    ui: { invalidate() {}, toast() {} },
+    ui: { invalidate() {}, toasts: [], toast(text) { this.toasts.push(text); } },
   };
   server.listen(path);
   await once(server, "listening");
@@ -106,40 +111,48 @@ export async function setup(t, parent) {
     const target = run('check', wake.address);
     require('node:net').connect(target.socketPath).end(wake.text);
     console.log('shipgang-relay: ' + wake.receipt + ':queued');`, { mode: 0o700 });
+  // An app as a developer writes it, with the SDK; codes it was shown land in pairs.
   async function client(app) {
-    const child = spawn(process.execPath, [cli, "client", app, "review"], { env });
-    children.push(child);
-    const rows = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-    const send = async message => {
-      if (message) child.stdin.write(JSON.stringify(message) + "\n");
-      return JSON.parse((await rows.next()).value);
-    };
-    const info = await send();
-    assert.ok(info.pair.startsWith("/shipgang "));
-    const pair = info.pair.slice("/shipgang ".length);
-    return { pair, send, info };
+    const pairs = [];
+    const gang = await openGang({ name: app, join: false, onPair: info => pairs.push(info) }, home);
+    cleanup.push(() => gang.close());
+    return Object.assign(gang, { pairs });
   }
-  async function arrive(client, simple = false, to = "@review") {
+  // Starts listening as alias, lets the app ask so it pairs, and allows the request as the person would.
+  async function pair(gang, alias = "review") {
+    if ((await grants($)).alias !== alias) assert.equal((await updateGrant($, await grants($), { kind: "listen", alias })).ok, true);
+    const asked = gang.question(alias, "Pairing check");
+    let request;
+    for (let i = 0; !request && i < 200; i++) {
+      request = (await grants($)).requests.find(r => r.code === gang.pairs.at(-1)?.code);
+      if (!request) await new Promise(r => setTimeout(r, 10));
+    }
+    assert.ok(request, "no pairing request");
+    assert.equal(request.code, gang.pairs.at(-1).code);
+    const allowed = await updateGrant($, await grants($), { kind: "allow", request });
+    await asked;
+    return allowed;
+  }
+  // Sends a question with the SDK; status() reads what came of it.
+  async function arrive(gang, { to = "review", asked = "Synthetic question", ...fields } = {}) {
     const received = once(server, "connection", { signal: AbortSignal.timeout(7000) });
-    const ask = { op: "ask", to, text: "Synthetic question", requestId: randomUUID(), threadId: "thread", waitMs: 1_800_000 };
-    const receipt = client.send(ask);
-    if (!simple) assert.equal((await receipt).state, "pending");
+    const q = await gang.question(to, asked, { thread: "thread", waitMs: 1_800_000, ...fields });
+    await q.send();
     const [socket] = await received;
     let wake = "";
     for await (const data of socket) wake += data;
     assert.match(wake, /^ShipGang question v1: [a-f0-9-]{36}$/);
     const text = '<cross-session-message from="fixture">\n' + wake + '\n</cross-session-message>';
     const receive = () => hooks["session.receive"]($, { origin: { kind: "peer" }, text }, async e => e);
-    return { ask, receipt, receive };
+    return { q, receive };
   }
   async function question(...args) {
-    const { ask, receipt, receive } = await arrive(...args);
+    const { q, receive } = await arrive(...args);
     const envelope = await receive();
-    const [, ticket] = /^<cross-session-message from="fixture">\n<shipgang app="[^"\n]+" thread="[\w-]+" mode="\w+" ticket="([0-9a-f-]+)">\n<message>\nSynthetic question[^<]*\n<\/message>\n<\/shipgang>\n[^<]+\n<\/cross-session-message>$/.exec(envelope.text);
+    const [, ticket] = /^<cross-session-message from="fixture">\n<shipgang app="[^"\n]+" thread="[\w-]+" mode="\w+" ticket="([0-9a-f-]+)">\n<message>\n[^<]*\n<\/message>\n<\/shipgang>\n[^<]+\n<\/cross-session-message>$/.exec(envelope.text);
     assert.ok((await receive()).consumed);
-    return { ticket, ask, receipt, prompt: envelope.text };
+    return { ticket, q, prompt: envelope.text };
   }
-  const discover = () => JSON.parse($.process.run(["node", cli, "discover"], {}).stdout).offers;
   async function start() {
     let task;
     $.clock.after = (_, fn) => { task = fn; };
@@ -147,8 +160,9 @@ export async function setup(t, parent) {
     $.clock.after = delay;
     await task();
   }
-  return { $, hooks, start, cleanup, home, client, arrive, question, sessionId, children, local: localSessions(join(home, ".shipgang-v1")), grants: () => grants($), discover,
-    change: (view, choice) => updateGrant($, view, choice), run: args => channelCommand($, args), end: () => endChannel($) };
+  return { $, hooks, start, cleanup, home, client, pair, arrive, question, sessionId, children, named, state, grants: () => grants($),
+    change: (view, choice) => updateGrant($, view, choice), run: args => channelCommand($, args), end: reason => endChannel($, reason),
+    pairHere: name => openPairing($, name), answer: (id, allowed) => answerRequest($, id, allowed), requests: () => pairRequests() };
 }
 
 // Claude Code submits a held message, then starts its turn.
@@ -160,8 +174,14 @@ export const bash = ({ $, hooks }) => hooks["tool.call"]($, { tool: "Bash" }, Ob
 export async function shared(t) {
   const f = await setup(t);
   assert.equal((await f.change(await f.grants(), { kind: "local", alias: "review" })).ok, true);
-  const app = await f.local.connect(f.sessionId);
-  return { ...f, app, ask: (mode, waitMs) => f.question({ send: ({ requestId, text, threadId }) => app.send({ requestId, text, threadId, mode, waitMs }) }) };
+  const app = await f.client("local app");
+  return { ...f, app, ask: (mode, waitMs) => f.question(app, { ...mode && { mode }, ...waitMs && { waitMs } }) };
+}
+
+// What came of a question: open, answered, or the reason it ended.
+export async function outcome(q) {
+  const s = await q.status();
+  return s.state === "ended" ? s.reason : s.state;
 }
 
 export function check({ $, hooks }, tool, input, overrides = {}, verdict = { decision: "ask" }, origin = { plugin: "engine", tier: "core" }) {

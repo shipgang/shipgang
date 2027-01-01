@@ -32,7 +32,6 @@ const ROUTES = {
   via: ["Claude adds context", "Claude", "Uses both models"],
   direct: ["Send as written", "As is", "Only your task goes to the agent"],
 } as const;
-// An unsent task survives Back until the agent is created.
 export const RESET = { defaults: false, permission: "", agent: "", alias: "", sandbox: "", cwd: "", confirm: "", rename: "",
   option: "", notice: "", route: "direct", advanced: false, acknowledged: false, fullTask: false, formId: "", cliOpen: false } as const;
 
@@ -126,7 +125,7 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
     if (!await changeLaunch($, from, { confirm, reviewAt: await $.clock.now(), fullTask: false, picker: "", offset: 0 })) return;
     if (e.props.scroll.offset) await $.ui.scroll({ in: PANE, to: "start" }).catch(() => undefined);
     if (!compact && e.props.placement !== "inline") {
-      // Focusing a button scrolls it into view. Keep the recipient and task visible on short docks.
+      // Focusing a button scrolls it into view and can hide the review on short docks.
       const key = e.props.scroll.bodyRows < REVIEW_ROWS ? "back" : elevated ? "ack-access" : "start:" + confirm;
       if ((await $.ui.focus({ requestId: PANE, key }).catch(() => ({ deny: "" }))).deny === undefined) moveRing(key);
     }
@@ -257,7 +256,6 @@ export function launch($: EngineInterface, e: Pane, manager: Manager, ui: Manage
       <Button plain key="advanced" onPress={() => edit({ advanced: false })}><Text bold color={ink.focus}> Done </Text></Button>
     </Box>
   </Box>;
-  // Reserve wrapped policy lines before assigning optional gaps and the third input row.
   const policyRows = Math.ceil((labelCells(policy) + Number(!access && elevated) * 2) / width) + Number(!!access);
   const height = e.props.scroll.bodyRows - Math.max(0, policyRows - 2);
   const taskRows = vertical?.taskRows ?? (compact ? 1 : height >= TALL_ROWS ? 3 : 2);

@@ -114,7 +114,6 @@ export async function loadRunning($: EngineInterface, quiet = false) {
   if (n === scanNumber) await update($, peers, state => ({ ...state, ...(quiet && next.scanIssue ? { scanIssue: next.scanIssue } : next) }));
 }
 
-// Only Find terminal shows rule state; Sessions scans for its own rows.
 async function loadRules($: EngineInterface) {
   if ((await location($)).page !== "peers") return;
   const rows = await listSettings($);
@@ -128,7 +127,6 @@ async function loadItems($: EngineInterface, quiet: boolean) {
   await update($, peers, state => ({ ...state, notice, ...(!(quiet && notice && notice !== PARTIAL) && { items }) }));
 }
 
-// Refresh runs even while a background scan does; loadRunning drops the older answer.
 export async function loadPeers($: EngineInterface, terminal = true, quiet = false) {
   if (fetching && quiet) return;
   fetching = true;
@@ -144,7 +142,7 @@ export async function loadPeers($: EngineInterface, terminal = true, quiet = fal
   } finally { fetching = false; }
 }
 
-// A scan runs CLI adapters for seconds: only the open list, never two at once, and none after a failure until Refresh.
+// CLI discovery can take seconds; stop scanning after failure until explicit Refresh.
 export async function rescan($: EngineInterface) {
   const [nav, list] = await Promise.all([location($), members($)]);
   if (scope === undefined || nav.page !== "peers" || nav.peer || nav.settings || nav.inspect || nav.live || nav.apps) return;

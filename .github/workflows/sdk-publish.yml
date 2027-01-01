@@ -1,0 +1,35 @@
+name: Publish SDK
+
+# Publishes @shipgang/sdk to npm by trusted publishing (docs.npmjs.com/trusted-publishers): no token is stored.
+# A trusted publisher is set on the package's settings page, which exists only after a first publish, so the
+# first one is by hand: in sdk/, npm publish. Then add this workflow there as the trusted publisher.
+on:
+  push:
+    tags: ['sdk-v*']
+
+permissions:
+  contents: read
+  id-token: write # npm exchanges the OIDC token for a short-lived publish token and signs provenance.
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later; Node 24.7.0 ships npm 11.5.1.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.7.0'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Check the tag names this version
+        run: test "$GITHUB_REF_NAME" = "sdk-v$(node -p 'require("./sdk/package.json").version')"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # The package ships the relay bundle the build writes to plugin/dist.
+      - run: npm run build
+      - run: npm run test:sdk
+      - run: npm publish
+        working-directory: sdk

@@ -3,7 +3,6 @@ import { SECRET_PATH } from "./secret-files";
 
 const STAT_MS = 8000;
 
-/** Whether Read may open this path while a turn answers a message: a file inside the session's folder, away from secrets. */
 export async function readable($: EngineInterface, path: unknown) {
   // Read expands ~ and trims spaces, so it would open another file than the one checked here.
   if (typeof path !== "string" || path !== path.trim() || path.startsWith("~")) return false;

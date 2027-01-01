@@ -73,7 +73,6 @@ export function terminalCard($: EngineInterface, e: Pane, card: Card) {
     const identity = meta ? clipLabel(meta, remaining - card.ref.length - " ·   ".length - (wide ? action.length + 1 : 0)) + " · " + card.ref : card.ref;
     return { width, status, identity, nameCells: remaining - (dock ? 0 : identity.length + 1 + (wide ? action.length + 1 : 0)) };
   };
-  // A dock card puts the second button in its spacer row; a one-line row only when the whole name still fits, else it stays on the invitation page.
   const room = card.extra && !dock && !compact ? fit(full - card.extra.label.length - 1) : undefined;
   const beside = room && labelCells(card.title) <= room.nameCells ? card.extra : undefined;
   const below = dock ? card.extra : undefined;
@@ -309,7 +308,6 @@ export async function runningDetail($: EngineInterface, e: Pane, selected: strin
     if (!connection(selected)) $.ui.invalidate("ui.render");
   };
   const name = clipLabel(row.name, width - (tight ? "‹ Back  Refresh".length : 0));
-  // The invitation's own label comes first; the rule's button wraps under it when both don't fit.
   const rule = rulesOff?.includes(row.cli) && <Button key="inspect-auto-rule" plain onPress={() => openRule(row.cli)}>{RULE_LABEL}</Button>;
   const together = rule && labelCells(RULE_LABEL) + 1 + labelCells(direct ? SEND_LABEL : PAIR_LABEL) <= width;
   return <Box flexDirection="column" paddingX={inset}>

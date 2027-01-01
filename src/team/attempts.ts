@@ -26,7 +26,6 @@ export function detail(db: DatabaseSync, task: TeamTask): TeamSnapshot["run"] {
   if (!row) return;
   const run: TeamRun = JSON.parse(String(row.run));
   if (!row.result) return run;
-  // Preserve the redacted original on disk; hidden output must not make the pane unreadable.
   const result: TeamResult = JSON.parse(String(row.result));
   const text = readable(result.text);
   if (text !== result.text) result.truncated = true;
@@ -130,7 +129,6 @@ function finish(db: DatabaseSync, task: TeamTask, run: TeamRun, revision: number
   record(db, task, run, revision, actor, kind);
 }
 
-// The turn collector supplies redacted output, not a preview or a transcript excerpt.
 export function complete(db: DatabaseSync, meta: Meta, binding: TeamRun, output: TeamResult) {
   const { task, run } = current(db, binding, "running");
   if (binding.epoch !== meta.epoch || run.epoch !== meta.epoch || binding.generation !== run.generation ||

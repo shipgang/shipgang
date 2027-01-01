@@ -1,7 +1,5 @@
-// Claude Code writes .claude-plugin/types for its own version when an interactive session loads the
-// plugin with --plugin-dir. A clean checkout has no session, so start one under a pseudo-terminal
-// with a throwaway config. The config only skips first-run screens; the key is a placeholder and the
-// API address is closed, so nothing is sent.
+// The host writes versioned types only when an interactive session loads the plugin.
+// Use a throwaway config and an unreachable API for headless CI.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -15,7 +13,6 @@ const types = join(root, "plugin/.claude-plugin/types");
 const files = ["claude-code", "claude-code-tools", "claude-code-mcp"].map(name => join(types, name, "index.d.ts"));
 assert.equal(process.argv.length, 2, "Usage: node scripts/ci-host-types.mjs");
 assert(["linux", "darwin"].includes(process.platform), "Linux and macOS only. Elsewhere, open `claude --plugin-dir plugin` once to write the types.");
-// Never replace a developer's generated types.
 assert(!existsSync(types), `${types} exists; remove it to generate it again`);
 
 const config = mkdtempSync(join(tmpdir(), "sg-host-types-"));
@@ -26,7 +23,7 @@ writeFileSync(join(config, ".claude.json"), JSON.stringify({
   projects: { [root]: { hasTrustDialogAccepted: true } },
 }));
 const command = ["claude", "--plugin-dir", "plugin"];
-// script(1) gives the session the terminal it needs; util-linux and BSD take the command differently.
+// util-linux and BSD script(1) take the command differently.
 const args = process.platform === "linux" ? ["-qfec", command.join(" "), "/dev/null"] : ["-q", "/dev/null", ...command];
 const session = spawn("script", args, {
   cwd: root, stdio: "ignore",

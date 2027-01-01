@@ -153,7 +153,7 @@ export async function openChannel(): Promise<WorkerChannel> {
         // Unlink immediately: even a crashed owner leaves no reconnectable endpoint.
         retire();
         for (const other of peers) if (other !== socket) other.destroy();
-        // A vendor may not call tools until the first reviewed turn. No task is bound while idle.
+        // A vendor may not call tools until the first reviewed turn.
         clearTimeout(bootstrap);
         until = Infinity;
         if (activation) wait(PROBE_MS);

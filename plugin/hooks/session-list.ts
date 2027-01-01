@@ -1,6 +1,6 @@
-import type { AgentRow, Manager, PeerList, View } from "../types";
+import type { Manager, PeerList, View } from "../types";
 import { connection } from "./connections";
-import { badge, clean, short } from "./model";
+import { badge, clean, isAsk, short } from "./model";
 import { address, peerPending, runningKey } from "./peers";
 import { attention, roster, title, type Member } from "./roster";
 import { matchingRunning, sessionTag } from "./running";
@@ -23,12 +23,6 @@ const REF = 8;
 const RECENT = 4;
 const MAX_QUERY = 96;
 
-export function isAsk(row: AgentRow) {
-  const kind = row.requestKind ?? row.pending?.kind;
-  return !!row.instance && row.origin !== "team" && row.status === "needs_input"
-    && (kind === "permission" || kind === "question" && !row.accessWarning);
-}
-
 export function memberStatus(member: Member) {
   return member.reported ? "~ " + member.state : states[member.state] ?? "? Unknown";
 }
@@ -43,7 +37,7 @@ function entry(member: Member, board?: string): Session {
     const status = ask ? permission ? "Permission" : "Answer" : row.accessWarning ? "! Access" : ordinary.text;
     return { key, target, kind: "Agent", cli: clean(row.agent), source: row.specialist ? "Restricted" : "Agent",
       name: clean(row.alias || row.label || row.agent), ref: clean(short(row)), id: row.id, project: clean(row.cwd),
-      // When work last started here, not when it ended: a row someone is about to press must not move because a turn finished.
+      // Turn completion must not move a row someone is about to press.
       activity: row.telemetry?.started ?? row.telemetry?.created, warning: row.accessWarning,
       status, color: ask ? "warning" : row.accessWarning ? "error" : ordinary.color, ask };
   }
@@ -57,7 +51,7 @@ function entry(member: Member, board?: string): Session {
       : attention(member) ? "warning" : state === "running" ? "success" : "inactive" };
 }
 
-// Use the same conversation deduplication as Peers; never discover or send on render.
+// Rendering must not discover peers or send messages.
 export function sessions(view: View, peers: PeerList, terminal: boolean) {
   const members = roster({ ...view, graph: view.roster }).filter(m => m.row?.origin !== "team");
   const rows = members.map(m => entry(m, view.roster?.board));
@@ -115,7 +109,6 @@ export function browser() {
     const rank = (r: Session) => "inspect" in r.target && r.target.link ? 0
       : "member" in r.target && r.target.member.state === "running" ? 1 : 2;
     const order = (r: Session) => recent.includes(r.key) ? recent.indexOf(r.key) : RECENT;
-    // Back can surface requests and failures, but opening a row must not promote it.
     const pinned = new Map(pins.map((key, index) => [key, index]));
     const position = (r: Session) => pinned.get(r.key) ?? -1;
     const sorted = [...rows].sort((a, b) => {
@@ -146,7 +139,6 @@ export function browser() {
     current.anchor = current.keys[current.start];
     return { start: current.start, count: visible.length, slice: visible.slice(current.start, current.start + capacity) };
   }
-  // Wheel uses one row per step; a page turn may intentionally leave a short final page.
   function move(by: number) {
     if (!list?.capacity || !Number.isFinite(by)) return;
     const { keys, start, capacity } = list;

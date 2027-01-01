@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+**Updating from 0.6.6:** Let running agents finish. In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**. Enter `/reload-plugins` in your other open sessions. Loading the new version stops the old server and its agents. If you turned on Local for future sessions, it stays on. If an app saved an automatic contact, [look it up again](https://shipgang.dev/docs/sdk/#keep-a-contact).
+
+### Added
+
+- **Ask Claude from your app.** Enter `/shipgang pair` in a session, ask from the app and press **Allow** above the prompt. Or choose **Settings → App access → Any app on this account** to let every app running as you ask without pairing. Apps can ask for work as well as answers. Both can cost money, and replies go straight to the app.
+- Give a session a name with `/shipgang pair checkout`. After it closes, the same command in another session of the project takes the name and its paired apps without asking again. A matching title alone never takes the name.
+- The [SDK](https://shipgang.dev/docs/sdk/) lets a program ask questions, send notices or answer other programs, on one machine or through a relay. You can also implement version 1 of the protocol in another language.
+- **Machines** can connect over ssh. Type `/shipgang add laptop nas` on the host to send its join file to both machines, and to install ShipGang where Claude Code is there without it, or `/shipgang join studio` on a laptop if the host’s ssh name is `studio`. **Without Claude** gives you the command to keep the relay running after you close Claude Code.
+
+### Changed
+
+- New Local sessions use their title or project name instead of a session ID, with a number when needed. **Stop here** and revoking a paired app each take one press. **Stop here** leaves other sessions and the default alone.
+- An open session on a machine that hasn’t joined yet checks for a join file about once a minute. The relay updates its address in its own file at startup. After a week of silence it forgets only machines that joined by file, not those that joined by code.
+- If just one agent needs an answer or permission, opening **Sessions** with `/shipgang` takes you to the request. It doesn’t answer for you. A listener you invite with `/shipgang live` appears without a refresh.
+- Auto-connect no longer needs Python. A backup of an existing instruction file has the same permissions as the original.
+- The [first task guide](https://shipgang.dev/docs/first-task/) goes straight from installation to asking in the main chat. You don’t need to restart Claude Code or open the pane.
+
+### Fixed
+
+- **Stop here** stays off after another prompt, even if Claude tries to listen under a saved name.
+
 ## [0.6.6] - 2026-12-31
 
 ### Added

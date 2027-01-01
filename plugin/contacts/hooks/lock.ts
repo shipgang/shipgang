@@ -8,7 +8,6 @@ const BLOCKED = "This turn shows a contact's message, so it can only use Read an
   + ". Everything else is available again when this turn ends.";
 const PRIVATE = "This file is missing, outside the project or may hold secrets, so it can't be read for a contact's message.";
 
-/** A message is information: the turn that shows it only reads the project. */
 export type ReadLock = { locked: boolean; turn?: string };
 
 async function set($: EngineInterface, lock: ReadLock, locked: boolean) {
@@ -21,20 +20,17 @@ async function set($: EngineInterface, lock: ReadLock, locked: boolean) {
 /** Before the turn starts: the model can already be running when turn.start is heard. */
 export async function hold($: EngineInterface, lock: ReadLock) { await set($, lock, true); }
 
-/** The message entered no turn after all. */
 export async function unhold($: EngineInterface, lock: ReadLock) { if (!lock.turn) await set($, lock, false); }
 
-/** It was queued behind another turn instead: that turn is not this message's. */
 export async function release($: EngineInterface, lock: ReadLock) { await set($, lock, false); }
 
-/** The conversation changed under this terminal: nothing it read for a message carries over. */
 export async function reset($: EngineInterface, lock: ReadLock) {
   lock.turn = undefined;
   await set($, lock, false);
 }
 
 export async function startTurn($: EngineInterface, lock: ReadLock, turnId: string, ours: boolean) {
-  // A batch starts one turn, but only its first text is heard. Keep a lock a later one has set.
+  // A batch reports only its first text; preserve a lock taken by a later message.
   const held = lock.locked && !lock.turn;
   lock.turn = turnId;
   await set($, lock, ours || held);

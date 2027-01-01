@@ -1,9 +1,6 @@
-// Opt-in, outside npm test: Pi (pi-acp 0.0.36 with pi-coding-agent 1.10.0) and OpenCode 2.5.1 against a scripted local
-// chat-completions server, offline in a container. Use the test/team-codex.ts tar command (including host-gate.ts and
-// plugin.json), replacing team-codex.ts with team-pi-opencode.ts. Use an 1800 MiB /tmp tmpfs and replace adapter/ with
-// bin/ holding linux-arm64 node and opencode executables, and pin2/ holding an npm cache warmed with
-//   npm exec --yes --ignore-scripts --package=pi-acp@0.0.36 --package=@earendil-works/pi-coding-agent@1.10.0 -- /usr/bin/true
-// Inside, with PATH=/tmp/bin:/usr/local/bin:/usr/bin:/bin, run node test/team-pi-opencode.ts --offline-container in /tmp/app.
+// Opt-in, scripted and offline. Follow team-codex.ts; use this script instead, a 1800 MiB /tmp tmpfs and bin/ with Linux arm64 node and OpenCode 2.5.1.
+// Replace adapter/ with bin/ and pin2/. Warm the pin2/ npm cache: npm exec --yes --ignore-scripts --package=pi-acp@0.0.36 --package=@earendil-works/pi-coding-agent@1.10.0 -- /usr/bin/true
+// From /tmp/app: PATH=/tmp/bin:/usr/local/bin:/usr/bin:/bin node test/team-pi-opencode.ts --offline-container
 import type { AgentRow, Manager } from "../plugin/types/index.d.ts";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";

@@ -6,6 +6,7 @@ import { build, CREW, NAMES, type Agent, type Hand } from "../replay/model.ts";
 import { toHtml, type Grid } from "../terminal/ansi.ts";
 import "../captures/colors.css";
 import "../styles/crew.css";
+import "../styles/replay-idle.css";
 
 interface Props {
   /** Visible line under the steps. */
@@ -56,11 +57,14 @@ const attrs = (hand: Hand) => Object.fromEntries(Object.entries(hand).filter(([,
     are from 30 December 2026; text and waits are shortened.
   </p>
   <div class="sg-replay__stage" aria-hidden="true">
+    <span class="sg-replay__prop"></span>
     {CREW.map((agent, slot) => (
       <span class="sg-replay__hand" data-agent={agent} style={"--i:" + slot} {...attrs(r.still.crew[agent])}>
-        <span class="sg-replay__pose">
-          <img class="sg-worker" src={sprites["../assets/crew/" + agent + "-kit.png"]!.default.src} width="38" height="46" alt="" />
-          <span class="sg-replay__display"></span>
+        <span class="sg-replay__lane">
+          <span class="sg-replay__pose">
+            <img class="sg-worker" src={sprites["../assets/crew/" + agent + "-kit.png"]!.default.src} width="38" height="46" alt="" />
+            <span class="sg-replay__display"></span>
+          </span>
         </span>
         <span class="sg-replay__tag">
           <img src={sprites["../assets/crew/" + agent + "-badge.png"]!.default.src} width="12" height="12" alt="" />
@@ -195,7 +199,10 @@ const attrs = (hand: Hand) => Object.fromEntries(Object.entries(hand).filter(([,
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     margin-bottom: 6px;
-    padding: 10px 0 14px;
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    padding: calc(14 * var(--pixel)) 0 14px;
     background: var(--sg-ground, #071316);
     border: 1px solid var(--sg-rule, #203235);
     border-radius: 12px;
@@ -218,7 +225,9 @@ const attrs = (hand: Hand) => Object.fromEntries(Object.entries(hand).filter(([,
     background: var(--sg-rule, #203235);
   }
   .sg-replay__stage img { display: block; height: auto; image-rendering: pixelated; }
-  .sg-replay__pose { position: relative; width: calc(38 * var(--pixel)); }
+  .sg-replay__prop { display: none; }
+  .sg-replay__lane { width: 100%; display: flex; justify-content: center; }
+  .sg-replay__pose { flex: none; position: relative; width: calc(38 * var(--pixel)); }
   .sg-replay__pose img { width: 100%; }
   .sg-replay__tag {
     display: flex;
@@ -258,110 +267,26 @@ const attrs = (hand: Hand) => Object.fromEntries(Object.entries(hand).filter(([,
     border-radius: var(--pixel);
   }
   @media (prefers-reduced-motion: no-preference) {
-    .sg-replay__hand {
-      /* Leave room for Muse to pass the waiting worker on the left. */
-      --pitch: max(29 * var(--pixel), (100% + var(--room, 200px)) / 3);
-      --home: translateX(calc((1.5 - var(--i)) * (100% - var(--pitch))));
-    }
-    .sg-replay__hand:not([data-post], [data-done]) { transform: var(--home); }
     .sg-replay__hand:not([data-post], [data-done]) .sg-worker { object-position: bottom; }
     .sg-replay__hand:not([data-busy], [data-done])::before { visibility: hidden; }
-    /* A single clock keeps the conversation, footsteps and raised screen in sync. */
-    .sg-replay__stage {
-      --scene: 8s steps(1) infinite;
-    }
-    .sg-replay__hand[data-agent="agy"] { --step: -1; --wait: 0s; --stretch: 37.5%; --out-a: 75%; --out-b: 87.5%; --back-a: 50%; --back-b: 62.5%; }
-    .sg-replay__hand[data-agent="grok"] { --step: 1; --wait: 2.8s; --stretch: 12.5%; --out-a: 50%; --out-b: 62.5%; --back-a: 75%; --back-b: 87.5%; }
-    .sg-replay__hand:not([data-post], [data-left], [data-done]) .sg-replay__pose {
-      animation: var(--breath);
-    }
-    .sg-replay__stage:not(:has([data-post], [data-left], [data-done])) {
-      .sg-replay__hand:is([data-agent="agy"], [data-agent="grok"]) {
-        --distance: calc(var(--step) * clamp(6px, 150% - 49 * var(--pixel) - 6px, 22 * var(--pixel)));
-        animation: sg-walk var(--scene) var(--wait);
-      }
-      .sg-replay__hand:is([data-agent="agy"], [data-agent="grok"]) img.sg-worker {
-        animation: sg-boots var(--scene) var(--wait);
-      }
-      .sg-replay__hand[data-agent="muse"] .sg-worker { animation: sg-check var(--scene); }
-      .sg-replay__hand[data-agent="codex"] .sg-worker { animation: sg-listen var(--scene); }
-      .sg-replay__hand[data-agent="muse"] .sg-replay__display { animation: sg-lift var(--scene); }
-      .sg-replay__hand[data-agent="muse"] .sg-replay__display::before { background-image: url("../assets/crew/lines.png"); animation: sg-skim var(--scene); }
-      .sg-replay__hand[data-agent="muse"]::after {
-        content: "";
-        position: absolute;
-        top: -1px;
-        left: calc(50% + var(--pitch) / 2);
-        translate: -50% 0;
-        width: calc(15 * var(--pixel));
-        height: calc(10 * var(--pixel));
-        background: url("../assets/crew/chat.png") center / contain no-repeat;
-        image-rendering: pixelated;
-        animation: sg-chat var(--scene);
-      }
-    }
-    @keyframes sg-walk {
-      4% { translate: 0; animation-timing-function: steps(12); }
-      13%, 22% { translate: var(--distance); }
-      22% { animation-timing-function: steps(12); }
-      31% { translate: 0; }
-    }
-    @keyframes sg-boots {
-      4%, 10% { object-position: 50% var(--out-a); }
-      7% { object-position: 50% var(--out-b); }
-      22%, 28% { object-position: 50% var(--back-a); }
-      25% { object-position: 50% var(--back-b); }
-      13%, 31%, 43%, 62% { object-position: bottom; }
-      41% { object-position: 50% 25%; }
-      51% { object-position: 50% var(--stretch); }
-    }
-    @keyframes sg-chat {
-      0%, 37% { opacity: 0; }
-      18% { opacity: 1; }
-    }
-    @keyframes sg-listen {
-      16% { object-position: 50% 12.5%; }
-      38%, 68% { object-position: bottom; }
-      66% { object-position: 50% 25%; }
-    }
-    @keyframes sg-check {
-      14% { object-position: 50% 12.5%; }
-      39%, 52%, 81% { object-position: bottom; }
-      50% { object-position: 50% 25%; }
-      62% { object-position: 50% 37.5%; }
-    }
-    @keyframes sg-lift {
-      62% { translate: 0 calc(-4 * var(--pixel)); background: #0b2125; box-shadow: 0 0 10px #77eed986; }
-      81% { translate: 0; background: rgb(2 15 18 / 27%); box-shadow: none; }
-    }
-    @keyframes sg-skim {
-      0%, 81% { opacity: 0; }
-      62% { opacity: 1; background-position-y: 0; animation-timing-function: steps(18); }
-      80% { opacity: 1; background-position-y: calc(-18 * var(--pixel)); }
-    }
-    .sg-replay__hand[data-post] { animation: sg-out 0.6s steps(18) both; }
-    .sg-replay__hand[data-left] { animation: sg-back 0.6s steps(18) both; }
+    .sg-replay__hand:where(:not([data-post], [data-left], [data-done])) .sg-replay__pose { animation: var(--breath); }
     .sg-replay__hand:is([data-post], [data-left]):where(:not([data-done])) .sg-replay__pose { animation: sg-stride 0.2s steps(3) 3; }
     .sg-replay__hand[data-busy] .sg-replay__pose { animation: sg-bob 0.9s steps(2) infinite; }
     .sg-replay__hand[data-busy] .sg-replay__display {
       background: #0b2125;
       box-shadow: 0 0 12px #77eed986, inset 0 0 0 var(--pixel) #5fb2ab;
     }
-    .sg-replay__hand[data-busy] .sg-replay__display::before,
-    .sg-replay__hand[data-agent="muse"]:not([data-post], [data-left], [data-done]) .sg-replay__display::before {
+    .sg-replay__hand[data-busy] .sg-replay__display::before {
       content: "";
       position: absolute;
       inset: var(--pixel);
       background: var(--feed) 0 0 / 100% auto repeat-y;
       image-rendering: pixelated;
-      opacity: 0;
+      animation: sg-feed 1.65s infinite;
     }
-    .sg-replay__hand[data-busy] .sg-replay__display::before { opacity: 1; animation: sg-feed 1.65s infinite; }
     .is-paused .sg-replay__stage *,
     .is-paused .sg-replay__stage *::before,
     .is-paused .sg-replay__stage *::after { animation-play-state: paused !important; }
-    @keyframes sg-out { from { transform: var(--home); } to { transform: translate(0); } }
-    @keyframes sg-back { from { transform: translate(0); } to { transform: var(--home); } }
     @keyframes sg-stride { 50% { transform: translateY(-5px); } }
     @keyframes sg-bob { 50% { transform: translateY(-2px); } }
     @keyframes sg-feed {
@@ -375,7 +300,7 @@ const attrs = (hand: Hand) => Object.fromEntries(Object.entries(hand).filter(([,
     }
   }
   @container sg-replay (max-width: 38rem) {
-    .sg-replay__stage { --room: calc(60 * var(--pixel)); padding: 6px 0 10px; }
+    .sg-replay__stage { padding-bottom: 10px; }
     .sg-replay__hand { gap: 4px; font-size: 0.8125rem; }
     .sg-replay__tag { flex-direction: column; gap: 3px; }
     .sg-replay__hand[data-agent="grok"] .sg-replay__pose { left: -4px; }

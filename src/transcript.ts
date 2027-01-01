@@ -28,7 +28,6 @@ const time = () => new Date().toTimeString().slice(0, TIME_LENGTH);
 const quoted = (s: string) => s.replace(/^(?= {2,}(?:[+│-]|---) |[^\S\n]*(?:════|▶|◆|💭|⚙|\?|↳|■|☰|·|✓|✗|… unfinished:|──))/gmu, "│ ");
 const indent = (s: string, pad = "  ") => quoted(redact(s)).replace(/\n$/, "").split("\n").map((l) => pad + l).join("\n");
 
-/** Compact diff: trims common head/tail, keeps 2 lines of context, caps each side. Not a real LCS diff. */
 export function renderDiff(path: string, oldText: string | null | undefined, newText: string): string[] {
   const a = oldText ? redact(oldText).split("\n") : [];
   const b = redact(newText).split("\n");
@@ -50,7 +49,6 @@ export function renderDiff(path: string, oldText: string | null | undefined, new
   ];
 }
 
-/** Short description of what a tool call is about to do, from its raw input. */
 export function summarizeInput(raw: any, preview = false): string {
   if (!raw || typeof raw !== "object") return "";
   // agy uses PascalCase keys (CommandLine, Path).
@@ -74,7 +72,7 @@ type ToolState = {
   detailShown: boolean; firstTitle: string;
   stream: RedactedStream; snapshots?: boolean; shown: number; tail: string; final?: false;
 };
-// A finished call keeps what the overview reads. Its output is in the log, and a kept tail would pin the whole result.
+// Retaining a sliced output tail can pin the entire tool result.
 type FinishedTool = { final: true; title: string; status?: string };
 
 type Channel = "message" | "thought";
@@ -89,7 +87,7 @@ export class Transcript {
   private retired = new Set<string>();
   readonly path: string;
   private readonly agent: string;
-  /** Writes that failed. The transcript is a record, not something a turn depends on: the session carries on. */
+  // A transcript failure does not interrupt a running turn.
   lost = 0;
   private cause = "";
   private unmarked = false;
@@ -105,9 +103,7 @@ export class Transcript {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   }
 
-  /** Why the file is missing output, once a write has failed. */
   get incomplete() { return this.lost ? this.cause : undefined; }
-  /** The path, with a warning once anything is missing from the file. */
   get where() { return this.lost ? `${this.path} (incomplete: could not be written, ${this.cause})` : this.path; }
 
   // 0600: transcripts hold whatever the agent read.
@@ -121,8 +117,8 @@ export class Transcript {
       this.cause = (error as NodeJS.ErrnoException).code ?? "write error";
       if (!this.lost++) console.error("[shipgang] transcript cannot be written:", this.cause, this.path);
       this.unmarked = true;
-      // Put a removed folder back, so later lines and the note about the gap have a file to go to.
-      if (this.cause === "ENOENT") try { mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 }); } catch { /* the next write reports it */ }
+      // Recover if the transcript directory is removed mid-turn.
+      if (this.cause === "ENOENT") try { mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 }); } catch {}
     }
   }
   private line(s: string) {
@@ -134,7 +130,6 @@ export class Transcript {
   header(info: Record<string, string | undefined>) {
     const rest = Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${singleLine(k)}: ${singleLine(v!)}`).join("\n");
     this.line(`${LOG_HEADER}${this.agent} session · ${new Date().toLocaleString()}\n${rest}`);
-    // Later gaps are reported; a session with no transcript at all is refused while it can still be.
     if (this.lost) throw new Error(`cannot write the transcript (${this.cause}); check ${dirname(this.path)}`);
   }
 
@@ -198,7 +193,6 @@ export class Transcript {
     this.line(`\n■ ${singleLine(stopReason)}${extra ? " · " + singleLine(extra) : ""}  ${time()}\n`);
   }
 
-  /** Feeds tool_call / tool_call_update; returns a one-line summary when the call reaches a final status. */
   tool(u: any): string | undefined {
     const id = u.toolCallId as string;
     if (u.sessionUpdate === "tool_call") this.retired.delete(id);
@@ -262,7 +256,7 @@ export class Transcript {
     return `${mark} ${t.title}`;
   }
 
-  /** Only tool metadata belongs in the pane, never streamed output, thoughts or prompt text. */
+  /** Never include streamed output, thoughts or prompts in the pane. */
   overview() {
     const active: string[] = [];
     const recent: string[] = [];
@@ -279,7 +273,6 @@ export class Transcript {
     return { active, recent: recent.slice(-RECENT_TOOLS).reverse().map(display) };
   }
 
-  /** Calls the agent never finished (e.g. the turn was cancelled mid-tool) would otherwise never show an end. */
   flushUnfinished() {
     for (const [id, t] of this.tools) {
       if (t.final) continue;

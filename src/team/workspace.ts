@@ -36,7 +36,6 @@ export async function reattach(root: string, name: string, cwd: string, approval
     transaction(storage, true, db => {
       const { target } = review(db);
       db.prepare("UPDATE meta SET cwd=?, identity=?, epoch=epoch+1, revision=revision+1").run(target.cwd, target.identity);
-      // Old reservations need a fresh path review in the new tree.
       db.prepare("UPDATE claims SET workspace=?, stale=1, version=version+1 WHERE closed IS NULL").run(target.identity);
     });
   } finally { await storage.close(); }

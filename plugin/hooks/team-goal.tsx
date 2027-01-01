@@ -20,7 +20,6 @@ export async function planning($: EngineInterface, focus = true) {
   if (!p.busy && !p.uncertain && !p.request && !p.checkingClis) await suggest($);
 }
 
-// The Board already says what a worker is doing, so its row opens the task, or Workers when it has none.
 export async function boardWorker($: EngineInterface, task?: number) {
   const ui = await getTeam($);
   if (ui.form || ui.busy || ui.pendingReceipt || ui.uncertain || ui.workerChoice) {

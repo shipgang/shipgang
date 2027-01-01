@@ -1,14 +1,15 @@
-import type { Register } from "claude-code";
+import type { EngineInterface, Register } from "claude-code";
 import { ink } from "./appearance";
 import { navigation, openMachines, preferences, switchPage } from "./navigation";
 import { leaveSessions, resetSessions, scheduleDiscovery, sessionsHome, sessionScroll } from "./dashboard";
-import { isAsk } from "./session-list";
 import { planPage } from "./team-map";
 import { DRAFT_ONLY_ROWS, observeLayout } from "./map-layout";
 import { getPlan, resetPlanner, revise, suggest } from "./planner";
 import { ALLOW_DWELL_MS, leaveAgentPermission, leaveTeamPermission, leavePermission, recoverStops } from "./permission-state";
 import { nativeGuards } from "./native";
-import { channelCommand, channelHooks, endChannel, scheduleLocal, shareRelay, stopHere } from "./channel";
+import { channelCommand, channelHooks, endChannel, shareRelay, stopHere } from "./channel";
+import { openPairing, scheduleLocal, takeHooks } from "./channel-take";
+import { pairRow } from "./pair-row";
 import { endShare, sharing } from "./sharing";
 import { loadPeers, location, navigate } from "./peers";
 import { endConnections } from "./connections";
@@ -17,17 +18,17 @@ import { openSettings, resetSettings } from "./auto-settings";
 import { autoCLIs } from "../shared/auto-connect";
 import { noticeOutdated } from "./auto-connect";
 import { peersPage, searchPeers } from "./peer-pane";
-import { open, watch } from "./activity";
+import { open, openAgents, watch } from "./activity";
 import { proposalHooks } from "./proposal";
 import { reportHooks, resetReports } from "./reports";
-import { drawn, enterAction, focusField, focusedButton, moveRing, returnWaits } from "./form-focus";
+import { drawn, focusField, focusedButton, forgetRing, moveRing, returnTarget } from "./form-focus";
 import { enterTeam, teamPage } from "./team";
 import { resumeNotifications, stopNotifications, teamAlert } from "./team-state";
 import { showDiagnostics } from "./diagnostics";
 import { agentsPage, sessionScreen } from "./agents";
 import { getView, recoverDeliveries } from "./state";
 import { changeManager, getManager } from "./controls";
-import { active, PANE } from "./model";
+import { active, isAsk, PANE } from "./model";
 import { register as machines, terminal } from "../contacts/hooks/main";
 import { machinesPage } from "./machines";
 import { initMachines, toggleShare } from "./machine-state";
@@ -36,7 +37,13 @@ import { command as machinesCommand } from "../contacts/hooks/relay";
 let interactive = false;
 let localTerminal = false;
 let ownsCommand = true;
-const ARGS = "[machines | join <address> <code> <pin> | leave | setup [cli] | suggest | peers | live | share <alias> | channels | unshare [app]]";
+const ARGS = "[machines | join <address> <code> <pin> | join <ssh name> | add <ssh name>… | leave | setup [cli] | suggest | peers | live | pair [name] | share <alias> | channels | unshare [app]]";
+async function openWaiting($: EngineInterface, raise = false) {
+  const { placed, opened } = await openAgents($, raise);
+  if (opened) forgetRing(await $.clock.now());
+  return placed;
+}
+
 export const register: Register = on => {
   const here = terminal();
   machines(on, here);
@@ -44,6 +51,7 @@ export const register: Register = on => {
   nativeGuards(on);
   proposalHooks(on);
   channelHooks(on);
+  takeHooks(on, here.here);
   reportHooks(on);
   on("session.start", async ($, e, next) => {
     resetSettings();
@@ -95,11 +103,12 @@ export const register: Register = on => {
     void toggleShare($, key);
     return {};
   });
-  // The terminal clears an Input on Return even when its handler keeps the draft, so the field's main action runs here instead.
+  // The host clears Input on Return even if its handler keeps the draft.
   on("ui.key", { component: "Pane", requestId: "shipgang", key: "return" }, async ($, e, next) => {
     if (e.shift || e.meta || e.ctrl) return next(e);
-    if (focusedButton()) return returnWaits(await $.clock.now(), ALLOW_DWELL_MS) ? {} : next(e);
-    void Promise.resolve(enterAction()?.()).catch(() => {});
+    const target = returnTarget(await $.clock.now(), ALLOW_DWELL_MS);
+    if (target === "button") return next(e);
+    if (typeof target === "function") void Promise.resolve(target()).catch(() => {});
     return {};
   });
   on("ui.focus", { requestId: PANE }, async (_, e, next) => {
@@ -123,7 +132,7 @@ export const register: Register = on => {
     resetReports();
     leavePermission();
     if (e.reason !== "clear") stopNotifications();
-    await Promise.all([endConnections($), endShare($), endChannel($).catch(() => false)]);
+    await Promise.all([endConnections($), endShare($), endChannel($, e.reason).catch(() => false)]);
     return next(e);
   });
 
@@ -156,6 +165,10 @@ export const register: Register = on => {
   on("command.run", { command: "shipgang" }, async ($, e, next) => {
     if (!ownsCommand) return next(e);
     const args = e.args.trim();
+    if (/^pair(?:\s|$)/.test(args)) {
+      if (!interactive || e.origin.kind !== "composer") return { text: "Use the interactive terminal to pair apps." };
+      return { text: await openPairing($, args.slice("pair".length).trim() || undefined), isTextDisplayOnly: true };
+    }
     if (args === "channels" || /^(?:unshare|share)(?:\s|$)/.test(args)) {
       if (!interactive || e.origin.kind !== "composer") return { text: "Use the interactive terminal to change sharing." };
       if (args === "channels" || /^unshare\s/.test(args) || args.includes("--interactive")) {
@@ -199,16 +212,21 @@ export const register: Register = on => {
       return { text: placed ? "Live sessions opened." : "Pane waiting for space.", isTextDisplayOnly: true };
     }
     if (args === "machines" && await openMachines($, e.origin.kind === "composer")) return { text: "Machines opened.", isTextDisplayOnly: true };
-    // With no room for the page, the word still says what the relay reaches.
-    if (/^(?:machines$|join(?:\s|$)|leave$)/.test(args)) {
-      return { text: await machinesCommand($, here.here, here.lock, here.relay, args === "machines" ? "" : args).catch(() => "/shipgang " + args.split(" ")[0] + " failed. Try again.") };
+    if (/^(?:machines$|join(?:\s|$)|add(?:\s|$)|leave$)/.test(args)) {
+      const [verb, ...names] = args.split(/\s+/);
+      // ssh logs in with the person's own keys: only for what they typed, and what the other machine said is not for the model.
+      const overSsh = verb === "add" || (verb === "join" && names.length === 1);
+      if (overSsh && (!localTerminal || e.origin.kind !== "composer")) return { text: "Type /shipgang " + verb + " in your Claude Code terminal.", isTextDisplayOnly: true };
+      const text = await machinesCommand($, here.here, here.lock, here.relay, args === "machines" ? "" : args).catch(() => "/shipgang " + verb + " failed. Try again.");
+      return overSsh ? { text, isTextDisplayOnly: true } : { text };
     }
     const peers = args === "peers";
     if (args && !peers) return { text: "Usage: /shipgang " + ARGS, isTextDisplayOnly: true };
     const last = await location($);
     const resumeBoard = !peers && last.page === "team" && last.board;
-    if (!resumeBoard) await navigate($, { page: peers ? "peers" : "agents", peer: "" });
-    const placed = await open($, e.origin.kind === "composer");
+    if (peers) await navigate($, { page: "peers", peer: "" });
+    const raise = e.origin.kind === "composer";
+    const placed = peers || resumeBoard ? await open($, raise) : await openWaiting($, raise);
     if (peers && placed && localTerminal && e.origin.kind === "composer") await searchPeers($, true);
     else if (peers) await loadPeers($, localTerminal);
     else if (resumeBoard) await enterTeam($);
@@ -217,25 +235,29 @@ export const register: Register = on => {
   });
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
+    if (e.props.hasSurvey || e.props.view.agentId) return next(e);
+    // Drawn even with the pane open: the request ends in five minutes wherever the person looks.
+    const request = await pairRow($, e);
     const { rows, shown } = await getView($);
     const live = rows.filter(active);
-    if (shown || e.props.hasSurvey || e.props.view.agentId) return next(e);
+    if (shown && !request) return next(e);
     const { unread, attention = 0 } = await teamAlert($);
-    if (!live.length && !unread && !attention) return next(e);
+    if (shown || !live.length && !unread && !attention) return request ?? next(e);
     const { Box, Button, Text } = $.ui.resolve(e);
     const waiting = live.filter(r => r.status === "needs_input").length;
     // Commands and permission details belong only in the pane the user opened.
     const summary = live.map(r => r.agent + (r.status === "needs_input" ? " needs input" : " running")
       + (live.length === 1 && r.label ? " · " + r.label : "")).join("  ·  ");
-    return <Box>
+    const agents = <Box>
       {(attention > 0 || unread > 0) && <Button plain key="team-inbox" onPress={async () => {
         await navigate($, { page: "team", board: true, peer: "" });
         await open($);
         await enterTeam($, true);
       }}><Text bold color="warning">Team · {attention ? attention + " need attention" : unread + " unread"}  </Text></Button>}
-      {live.length > 0 && <Button plain key="open" onPress={async () => { await navigate($, { page: "agents", peer: "" }); await open($); }}>/shipgang</Button>}
+      {live.length > 0 && <Button plain key="open" onPress={() => openWaiting($)}>/shipgang</Button>}
       <Text wrap="truncate-end" color={waiting ? "warning" : ink.running}>  {summary}</Text>
     </Box>;
+    return request ? <Box flexDirection="column">{request}{agents}</Box> : agents;
   });
 
   on("ui.render", { component: "Pane", requestId: "shipgang" }, async ($, e) => {

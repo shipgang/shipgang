@@ -75,7 +75,7 @@ function restricted(raw: ResumeSessionResponse["configOptions"], want: string | 
   // These profiles advertise no independent access controls. Unknown ones cannot be confirmed by a mode pin.
   for (const option of raw) {
     if (option?.category === "mode" || option?.id === "mode") continue;
-    // codex-acp 2.13.0 advertises its planning preference separately from its access mode.
+    // Codex advertises planning separately from its access mode.
     if (option?.id === "collaboration_mode" && option.category === "collaboration_mode"
       && (option.currentValue === "default" || option.currentValue === "plan")) continue;
     for (const field of [option?.id, option?.category]) {

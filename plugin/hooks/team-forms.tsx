@@ -38,7 +38,6 @@ function nextTask(c: TeamSummary, id?: number) {
   return b && activeBatch(b) && b.ids[b.spent - 1] === id ? b.ids[b.spent] : undefined;
 }
 
-// Accept keeps its review only while it can start, hold or stop batch turns.
 export function acceptsQuietly(c: TeamSummary) {
   const b = c.batch;
   return c.mode === "owner" && c.remaining !== 0 && (!b || !activeBatch(b));
@@ -68,7 +67,6 @@ export function chooser($: EngineInterface, e: Pane, ui: TeamUI, refresh: Render
     </Box>
   </Box>;
   const input = (slug: string) => change($, ui, { slug });
-  // The name and Start board come first, so even a 24-column pane shows how to open a board.
   return <Box flexDirection="column">
     <Box justifyContent="space-between" gap={1} marginBottom={spacious(e) ? 1 : 0}>
       <Text bold color={ink.accent}>No board open</Text>{refresh}

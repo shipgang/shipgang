@@ -39,7 +39,6 @@ function review(ports: Ports, board: Board, current: TeamSummary, ids: number[],
     deadline: old?.deadline ?? Date.now() + WINDOW_MS, slots: 1, limit: ids.length, items };
 }
 
-// Serial, memory-only authority. Acceptance is the only automatic advance signal.
 export class TeamBatches {
   private readonly ports: Ports;
   private offer?: TeamBatchOffer;

@@ -1,4 +1,4 @@
-import { atom, read, update, type EngineInterface } from "claude-code";
+import { atom, read, update, type EngineInterface, type Timer } from "claude-code";
 import type { AgentRow, LiveChat, LiveTarget } from "../types";
 import { NAME, UUID } from "../shared/channel";
 import { hiddenCharacters } from "../shared/characters";
@@ -8,7 +8,7 @@ import { getManager } from "./controls";
 import { focusField } from "./form-focus";
 import { clearDraft } from "./outbox";
 import { location, navigate, peerRevision } from "./peers";
-import { getDraft } from "./state";
+import { getDraft, getView } from "./state";
 
 const empty: LiveChat = { items: [], filter: "", offset: 0 };
 const chat = atom({ plugin: "shipgang", key: "liveChat" } as const, empty, { shape: "live-chat-2" });
@@ -19,6 +19,11 @@ const REQUEST_MS = 155_000;
 const FILTER_MAX = 96;
 const MAX_TEXT = 4000;
 const INVITE_SUFFIX = 8;
+// As often as the terminals page looks again.
+const LOOK_MS = 6_000;
+let looking: Timer | undefined;
+let lookingNow = false;
+let scans = 0;
 function cli($: EngineInterface) { return $.plugin.root + "/skills/live-chat/scripts/live.mjs"; }
 export const liveKey = (to: LiveTarget) => "live:" + to.kind + ":" + to.id;
 function orphan(job: LiveChat["job"], now: number) {
@@ -40,9 +45,11 @@ export async function resetLive($: EngineInterface) {
   return state;
 }
 
-async function scanLive($: EngineInterface) {
+// A quiet look leaves the list as it is until it has an answer, and gives way to any scan begun after it.
+async function scanLive($: EngineInterface, quiet = false) {
   const scan = crypto.randomUUID();
-  await update($, chat, state => ({ ...state, scan, items: [], offset: 0, notice: undefined }));
+  const n = ++scans;
+  if (!quiet) await update($, chat, state => ({ ...state, scan, items: [], offset: 0, notice: undefined }));
   const items: LiveTarget[] = [];
   let notice: string | undefined;
   try {
@@ -58,7 +65,7 @@ async function scanLive($: EngineInterface) {
       if (!uncertain.has(id)) items.push({ kind: "listener", name, id, cli: label });
     }
   } catch { items.length = 0; notice = "Local scan failed"; }
-  await update($, chat, state => state.scan === scan ? { ...state, items, notice, scan: undefined,
+  await update($, chat, state => (quiet ? n === scans && state.scan === undefined : state.scan === scan) ? { ...state, items, notice, scan: undefined,
     chosen: state.job || items.some(item => same(state.chosen, item)) ? state.chosen : undefined,
     invited: items.some(item => item.name === state.invited) ? undefined : state.invited } : state);
 }
@@ -74,7 +81,24 @@ export async function refreshLive($: EngineInterface) {
   await Promise.all([scanLive($), refresh($)]);
 }
 export function liveFilter($: EngineInterface, filter: string, offset = 0, invite = false) {
+  if (invite) lookAgain($);
   return update($, chat, state => ({ ...state, filter: filter.slice(0, FILTER_MAX), offset, invited: invite ? filter : undefined }));
+}
+
+// The invite is pasted in another terminal, which this pane cannot see, so it looks again by itself until the listener shows.
+function lookAgain($: EngineInterface) {
+  looking?.cancel();
+  looking = $.clock.every(LOOK_MS, async () => {
+    const [state, nav, view] = await Promise.all([read($, chat), location($), getView($)]);
+    if (!state.invited || nav.page !== "peers" || !nav.live || !view.shown) {
+      looking?.cancel();
+      looking = undefined;
+      return;
+    }
+    if (state.scan || lookingNow) return;
+    lookingNow = true;
+    try { await scanLive($, true); } finally { lookingNow = false; }
+  });
 }
 export async function chooseLive($: EngineInterface, to?: LiveTarget) {
   const current = await update($, chat, state => {
@@ -138,7 +162,6 @@ export async function askLive($: EngineInterface, to: LiveTarget, message: strin
     await update($, chat, state => state.job?.token === token ? { ...state, job: undefined } : state);
     return;
   }
-  // The pane must remain navigable while the peer reviews the question.
   void send($, to, message).catch(() => ({ state: "unknown" as const })).then(async result => {
     if (result.state === "unknown") uncertain.add(to.id);
     const next = await update($, chat, state => state.job?.token === token && state.job.state === "waiting"

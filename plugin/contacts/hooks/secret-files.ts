@@ -1,4 +1,4 @@
-/** Paths that commonly hold secrets. Matches a file or any folder above it. */
+// A secret-bearing directory makes all its descendants off-limits.
 export const SECRET_PATH = new RegExp("(?:^|/)(?:" + [
   String.raw`\.env(?!\.(?:example|sample|template)$)[^/]*`, String.raw`[^/]*\.env`, String.raw`env\.local`, String.raw`\.dev\.vars[^/]*`,
   String.raw`\.(?:npmrc|netrc|pypirc|pgpass|htpasswd|git-credentials|git|ssh|aws|azure|docker|kube|gnupg)`, "gcloud", "kubeconfig",

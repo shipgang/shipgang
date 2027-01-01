@@ -57,7 +57,6 @@ function changes(body: string, mark: string): Part[] {
   return body.split(/(?<=\n)/).map(line => ({ text: quotedPath(line), exact: true, mark, color: mark === "+" ? ink.running : "error" }));
 }
 
-// The confirm shows from the page where the key parts end; the exact edits after them stay a Next away.
 function reviewParts(preview: AutoPreview): Part[] {
   const key: Part[] = [
     { text: preview.creates ? "Create global file" : "Edit global file" }, pathPart(preview.path),
@@ -70,7 +69,7 @@ function reviewParts(preview: AutoPreview): Part[] {
   ];
   return [
     ...key.map(part => ({ ...part, key: true })),
-    ...(!preview.creates ? [{ text: "Keeps a private .bak copy beside the file." }] : []),
+    ...(!preview.creates ? [{ text: "Keeps a .bak copy with the same permissions." }] : []),
     ...(preview.action === "enable" ? [{ text: "Adds the rule at the top, after any front matter." }] : []),
     { text: "Exact edits · JSON lines", color: ink.focus },
     ...(preview.action === "update" ? [{ text: "Before · remove", color: ink.focus }] : []),
@@ -120,7 +119,6 @@ async function confirm($: EngineInterface, view: Screen, frame: Frame, preview: 
   const parts: Part[] = [
     { text: "Rule now: " + (row ? states[row.state] : "Unknown"), color: "warning" },
     ...(result.op === "error" && result.stale ? [{ text: "File or settings changed. Open Settings and review again." }] : []),
-    ...(result.op === "error" && result.unavailable ? [{ text: "ShipGang made no change. Saving needs system Python 3 and atomic file swap support." }] : []),
     ...(result.op === "unconfirmed" ? [{ text: "No retry. Check the file before making another change." }] : []),
     pathPart(preview.path),
     ...(result.op === "unconfirmed" && result.recovery ? [{ text: "Check for a recovery copy:" }, pathPart(result.recovery)] : []),
@@ -178,7 +176,6 @@ function documentPage($: EngineInterface, e: Pane, view: Screen, doc: Document, 
   </Box>;
 }
 
-// Keep paid help in the header, away from the rule rows and review footer.
 function setupBar($: EngineInterface, e: Pane, token: string, page: List | Rule, fromSettings = false) {
   const cli = page.kind === "rule" ? page.row.cli : page.focus;
   const back = page.kind === "rule" ? page.back : undefined;
@@ -321,7 +318,6 @@ export async function settingsPage($: EngineInterface, e: Pane, token: string) {
   }
   if (!view) return listPage($, e, token, { kind: "list", offset: 0 }, rows);
   const { page } = view;
-  // The page tabs give way to this screen, so a slow read still needs a way out.
   if (page.kind === "busy") return <Box flexDirection="column">
     <Text dimColor>{page.label}</Text>
     <Button plain key="auto-back" onPress={() => openSettings($, token)}>‹ Settings</Button>

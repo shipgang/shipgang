@@ -445,19 +445,18 @@ test("An incomplete Update or a replacement disguised as Disable cannot be confi
   await ui.unmount();
 });
 
-const outcomes = ["refused", "lost", "wrong receipt", "unreadable", "unavailable", "uncertain swap", "uncertain create", "missing recovery"];
+const outcomes = ["refused", "lost", "wrong receipt", "unreadable", "uncertain replacement", "uncertain create", "missing recovery"];
 for (const outcome of outcomes) test("Apply: " + outcome + " → read once, no replay", async ($, on) => {
   const { ui, press, state, clock } = await setup($, on);
   await press("peer-settings");
-  const row = outcome === "uncertain swap" || outcome === "missing recovery" ? rows[4]! : rows[0]!;
+  const row = outcome === "uncertain replacement" || outcome === "missing recovery" ? rows[4]! : rows[0]!;
   await press("auto:" + row.cli);
   await review(ui);
   state.reply = input => {
-    if (input.op === "list") return outcome === "unreadable" ? error : { op: "list", rows: [{ ...row, state: outcome === "unavailable" ? "off" : "on" }] };
+    if (input.op === "list") return outcome === "unreadable" ? error : { op: "list", rows: [{ ...row, state: "on" }] };
     if (outcome === "refused") return { ...error, stale: true };
-    if (outcome === "unavailable") return { ...error, unavailable: true };
     if (outcome === "missing recovery") return { op: "unconfirmed" };
-    if (outcome === "uncertain swap" || outcome === "uncertain create") return { op: "unconfirmed", recovery: "/demo/.saved.bak" };
+    if (outcome === "uncertain replacement" || outcome === "uncertain create") return { op: "unconfirmed", recovery: "/demo/.saved.bak" };
     if (outcome === "wrong receipt") return { op: "applied", row: rows[1] };
     throw new Error("private data");
   };
@@ -466,18 +465,14 @@ for (const outcome of outcomes) test("Apply: " + outcome + " → read once, no r
   await ui.redraw();
   const shown = await text(ui);
   if (outcome === "refused") expect(shown).toContain("File or settings changed");
-  if (outcome === "uncertain swap") expect(shown).toContain("/demo/.saved.bak");
+  if (outcome === "uncertain replacement") expect(shown).toContain("/demo/.saved.bak");
   else expect(shown).not.toMatch(/recovery copy|\.bak/);
-  if (outcome === "unavailable") {
-    expect(shown).toContain("ShipGang made no change");
-    expect(shown).toContain("Python 3");
-  } else expect(shown).not.toContain("Python 3");
-  if (outcome === "unavailable" || outcome === "refused") expect(shown).toContain("Save failed");
+  if (outcome === "refused") expect(shown).toContain("Save failed");
   else {
     expect(shown).toContain("Unconfirmed");
     expect(shown).toContain("No retry");
   }
-  expect(shown).toContain(outcome === "unreadable" ? "Rule now: Unknown" : outcome === "unavailable" ? "Rule now: Off" : "Rule now: On");
+  expect(shown).toContain(outcome === "unreadable" ? "Rule now: Unknown" : "Rule now: On");
   expect(shown).not.toContain("private data");
   expect(await ui.find({ key: "auto-confirm" })).toBeUndefined();
   expect((await ui.find({ key: "auto-back" }))?.text).toBe("Settings");

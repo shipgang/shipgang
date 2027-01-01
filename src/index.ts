@@ -12,8 +12,7 @@ import { registerTeam } from "./mcp/team.ts";
 import { registerPanel } from "./mcp/panel.ts";
 import { gatePaneTools } from "./mcp/host-gate.ts";
 
-// Grok loads Claude plugins' MCP servers and no setting stops that, so as a plugin this server would
-// start inside every Grok session and let Grok spawn agents. Grok passes its env down and adds GROK_SESSION_ID.
+// Grok loads Claude plugin MCP servers; standing down prevents recursive agent launches.
 if ((process.env.SHIPGANG_CHILD || process.env.GROK_SESSION_ID) && !process.env.SHIPGANG_ALLOW_NESTED) {
   log("launched inside an agent session; not serving (set SHIPGANG_ALLOW_NESTED=1 to override)");
   process.exit(0);
@@ -29,7 +28,7 @@ if (process.argv.includes("--check-agents")) {
   process.exit(0);
 }
 const fleet = new Fleet(agents, configIssues);
-// Absolute path, since a plugin install puts no `shipgang` on PATH. The bundle ships dist/watch.mjs beside itself.
+// A plugin install adds no executable to PATH.
 const WATCH_PATH = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./watch.ts" : "./watch.mjs", import.meta.url));
 const WATCH = /^[A-Za-z0-9_./-]+$/.test(WATCH_PATH) ? WATCH_PATH : "'" + WATCH_PATH.replaceAll("'", "'\\''") + "'";
 const SHUTDOWN_TIMEOUT_MS = 8000;
@@ -39,7 +38,7 @@ const MAX_WAIT = 600_000;
 
 const waitMs = (v?: number) => Math.min(Math.max(v ?? DEFAULT_WAIT, 0), MAX_WAIT);
 
-const server = new McpServer({ name: "shipgang", version: "0.6.6", title: "ShipGang" });
+const server = new McpServer({ name: "shipgang", version: "0.7.0", title: "ShipGang" });
 const agentNames = Object.keys(agents);
 const waitArg = z.number().optional().describe(`How long to block, ms (default ${DEFAULT_WAIT}, max ${MAX_WAIT}). On timeout status is "running" and the agent keeps working.`);
 const sessionArg = z.string().describe("Session id or unique prefix/suffix. For a pane handoff use its exact shipgang: handle as session, once for send and unchanged for wait/reply. Never substitute a different id.");

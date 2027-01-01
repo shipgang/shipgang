@@ -1,4 +1,4 @@
-// Exit codes a local helper uses for faults the user can fix. Its output is never shown: it can hold local paths.
+// Never show helper output; it can contain local paths.
 export const PANEL_MODE_EXIT = 3;
 export const PANEL_OWNER_EXIT = 4;
 
@@ -8,7 +8,7 @@ export function notVerified(exitCode?: number | null) {
   return "Not sent · pane verification unavailable";
 }
 
-// Older Node starts the bundles and fails later, at the first newer API, so refuse up front and say how to fix it.
+// Older Node loads the bundle but fails later on newer APIs.
 const NODE_MAJOR = 22;
 const NODE_MINOR = 18;
 export function nodeProblem(version: string, then = "restart Claude Code") {

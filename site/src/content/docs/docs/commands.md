@@ -4,36 +4,36 @@ description: "Open ShipGang views from Claude Code, check sharing, or follow a t
 head:
   - tag: title
     content: "Claude Code commands and transcript watcher | ShipGang"
-sidebar:
-  order: 11
 ---
 
-Enter slash commands in the main Claude Code input, not in an agent’s **Task** field. The commands below use the interactive terminal. Replace words in angle brackets with your values.
+Enter these in the main Claude Code input, not in an agent’s task field. Words in angle brackets stand for your values.
 
 ## Open a view
 
-- `/shipgang` opens [the pane](/docs/pane/). It can resume the current board.
-- `/shipgang suggest` opens [Plan roles](/docs/plan-roles/). It doesn’t ask Claude to generate a proposal by itself.
-- `/shipgang peers` searches [open terminals](/docs/terminals/). `/shipgang live` opens one-time listeners and managed agents.
-- `/shipgang machines` opens the [Machines tab](/docs/machines/#the-machines-tab). `/shipgang join <address> <code> <pin>` [connects this machine](/docs/machines/#connect-your-machines) with the line from your host, and `/shipgang leave` disconnects it.
-- `/shipgang setup` opens Auto-connect settings without editing files or sending invitations. Use `/shipgang setup <cli>` for `agy`, `codex`, `grok`, `muse`, `opencode` or `claude`.
+- `/shipgang` opens [the pane](/docs/pane/), and can resume the current board.
+- `/shipgang suggest` opens [Plan roles](/docs/plan-roles/) without asking Claude for a proposal.
+- `/shipgang peers` searches [open terminals](/docs/terminals/). `/shipgang live` lists terminals waiting for one message, and your managed agents.
+- `/shipgang machines` opens the [Machines tab](/docs/machines/#the-machines-tab). `/shipgang join <address> <code> <pin>` [connects this machine](/docs/machines/#connect-your-machines) with the host’s line, and `/shipgang leave` disconnects it.
+- `/shipgang add <ssh-name> …` on the host, or `/shipgang join <ssh-name>` on the other machine, [connects over ssh](/docs/machines/#connect-over-ssh). `/shipgang join` alone uses the local join file, or searches Tailscale without one.
+- `/shipgang setup` opens Auto-connect settings, editing nothing. `/shipgang setup <cli>` takes `agy`, `codex`, `grok`, `muse`, `opencode` or `claude`.
 
 ## Check or change sharing
 
-Prefer **Settings → App access** for a review of [who can ask](/docs/terminals/#let-an-app-ask-claude). These commands can change access directly:
+**Settings → App access** shows [who can ask](/docs/apps/) before you change it. These commands change access directly:
 
-- `/shipgang channels` reports interactive sharing here, not the one-way relay or the default for future chats.
-- `/shipgang share <alias>` registers this session for the experimental one-way relay. It doesn’t pair an app. The receiving session’s message policy still applies.
-- `/shipgang share <alias> --interactive --app <app> <code>` pairs an app using its generated command. Verify the request with the app first. Don’t paste a command from a stranger.
-- `/shipgang unshare <app>` revokes one paired app. `/shipgang unshare` attempts to stop interactive sharing here and remove the tracked one-way share. Check the result. To disable future Local sharing, use **Stop all Local** in App access.
+- `/shipgang pair` listens for an app to pair, and `/shipgang pair <name>` under a new or saved name. A new app still needs **Allow**. [Ask from your app](/docs/sdk/).
+- `/shipgang channels` reports interactive sharing in this session only.
+- `/shipgang share <alias>` registers this session for the experimental one-way relay, under the receiver’s message policy. It pairs no app.
+- `/shipgang share <name> --interactive --app <app> [<code>]` allows that app’s pairing request, or the one with that code. Without one, the session listens as that name for 5 minutes so the app can ask again. Check the request with the app first, and never run one a stranger sends.
+- `/shipgang unshare <app>` revokes one paired app. `/shipgang unshare` tries to stop interactive sharing and the one-way share here; check the result. **Stop all Local** in **App access** turns off Local sharing for future sessions.
 
 ## Check the server or watch work
 
-If you have the plugin directory, run these from its root in a shell:
+`agent_new` returns a watch command with the full path of `dist/watch.mjs`. From the folder holding that `dist/`, run in a shell:
 
 ```sh
 node dist/server.mjs --check-agents
 node dist/watch.mjs
 ```
 
-The first command prints CLI availability in that shell’s environment and exits. The second follows the most recently started transcript and switches when a newer one starts. To stay on one log, use the watch command returned by `agent_new` or pass the quoted [transcript path](/docs/files/) to the watcher.
+The first prints CLI availability in that shell’s environment. The second follows the newest [transcript](/docs/files/), switching when a newer one starts. Pass a log’s path to stay on it, or part of a file name to follow the newest log whose name contains it.

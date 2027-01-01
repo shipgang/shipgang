@@ -16,8 +16,7 @@ type Profile = {
   fallbacks?: string[];
 };
 
-// Each CLI's default user-level instruction file. A set selector may move that file, so it blocks the target; a
-// fallback the CLI reads when the file is absent would be displaced by creating it, so it blocks creation.
+// A configured selector can move the target; creating it can also displace a fallback.
 const profiles: Record<AutoCLI, Profile> = {
   agy: {
     name: "Antigravity (agy)", file: ".gemini/config/AGENTS.md",

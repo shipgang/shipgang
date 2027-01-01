@@ -4,7 +4,7 @@ import { UUID } from "../../plugin/shared/channel.ts";
 import { CONNECT } from "./auto-policy.ts";
 import { bootstrap, verifyJoin } from "./bootstrap.ts";
 import { conversation, exchange } from "./conversation.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { LiveError, validText } from "./rendezvous.ts";
 import { target } from "./targets.ts";
 import { fingerprint, Unconfirmed } from "./wire.ts";
@@ -31,14 +31,14 @@ function prompt(ticket: string, routed: boolean) {
     + "If idle, stop. On user request use read HANDLE to resume, say HANDLE with text on stdin, or leave HANDLE to disconnect. No secrets, retries, or other actions.";
 }
 export async function host(dir: string, input: unknown, write: (data: unknown) => void) {
-  if (!record(input) || typeof input.owner !== "string") throw invalid();
+  if (!isRecord(input) || typeof input.owner !== "string") throw invalid();
   const to = input.target === undefined ? undefined : target(input.target);
   const parent = process.ppid;
   const session = await conversation(dir, input.owner, write, async (proof, ticket) => {
     if (to) return verifyJoin(to, proof, ticket);
     const expected = input.expected;
-    if (!record(expected) || expected.cli !== "agy") return true;
-    return record(proof) && (!proof.agy || typeof expected.id === "string" && proof.agy === fingerprint(ticket, expected.id));
+    if (!isRecord(expected) || expected.cli !== "agy") return true;
+    return isRecord(proof) && (!proof.agy || typeof expected.id === "string" && proof.agy === fingerprint(ticket, expected.id));
   });
   const { ticket, identity, close } = session;
   const pulse = setInterval(() => { if (process.ppid !== parent || !process.stdout.write("\n")) close(); }, CHECK_MS);
@@ -59,7 +59,7 @@ export async function host(dir: string, input: unknown, write: (data: unknown) =
   } finally { clearInterval(pulse); close(); }
 }
 export function control(dir: string, input: unknown) {
-  if (!record(input) || typeof input.ticket !== "string" || typeof input.identity !== "string"
+  if (!isRecord(input) || typeof input.ticket !== "string" || typeof input.identity !== "string"
     || typeof input.owner !== "string" || !UUID.test(input.owner) || (input.op !== "disconnect" && input.op !== "send")) throw invalid();
   const { ticket, identity, owner, op, id, text } = input;
   return exchange(dir, ticket, { op, owner, id, text }, identity);

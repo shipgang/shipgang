@@ -5,6 +5,7 @@
 // Usage: node site/captures/harness/run.mjs [--story | --board] [--explore]   (needs Docker; by default it makes the
 // checkout frames and then the demo story's; --explore stops with the pane open and leaves the box running)
 import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -489,15 +490,16 @@ async function machinesFrame() {
   }
   writeFileSync(join(store, "unshared/notes"), "");
 
-  const invitation = execFileSync(node, [join(repo, "plugin/contacts/relay/relay.mjs"), "code"], { encoding: "utf8" });
+  const invitation = execFileSync(node, [join(repo, "plugin/dist/relay.mjs"), "code"], { encoding: "utf8" });
   const [, address, code, pin] = invitation.match(/\/shipgang join (127\.0\.0\.1:\d+) (\S+) (\S+)/);
-  const post = (path, data, key) => JSON.parse(execFileSync("curl", ["-q", "--silent", "--fail", "--insecure", "--pinnedpubkey", "sha256//" + pin,
-    "--config", "-", "https://" + address + path], {
-    input: (key ? 'header = "authorization: Bearer ' + key + '"\n' : "") + "data-raw = " + JSON.stringify(JSON.stringify(data)) + "\n",
+  const post = (data, key) => JSON.parse(execFileSync("curl", ["-q", "--silent", "--fail", "--insecure", "--pinnedpubkey", "sha256//" + pin,
+    "--config", "-", "https://" + address + "/v1"], {
+    input: (key ? 'header = "authorization: Bearer ' + key + '"\n' : "") + "data-raw = " + JSON.stringify(JSON.stringify({ v: 1, ...data })) + "\n",
     encoding: "utf8",
   }));
-  const laptop = post("/join", { machine: "laptop", code });
-  post("/inbox", { project: "checkout", name: "checkout", terminal: "aaaaaa", session: "checkout" }, laptop.key);
+  const key = randomBytes(32).toString("hex");
+  post({ op: "join", machine: "laptop", code, key });
+  post({ op: "receive", name: "checkout", instance: "aaaaaa", abilities: [], holdMs: 0, "x-project": "checkout" }, key);
   await waitFor(s => has("3 of 4 sessions", "Add a machine", "Stop hosting")(s) && paneRow("laptop", "checkout")(s) && !s.includes("/shipgang join"), "the joined laptop");
   await unhover();
   save("machines");

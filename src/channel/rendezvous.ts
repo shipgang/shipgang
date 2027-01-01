@@ -8,7 +8,7 @@ import { directory } from "../messaging/registry.ts";
 import { endpoint } from "../platform/ipc.ts";
 import { lockDirectory } from "../platform/lock.ts";
 import { redact } from "../redaction.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { call, fingerprint, listen, pathFor, Unconfirmed } from "./wire.ts";
 
 export const MAX_TEXT = 4000;
@@ -46,10 +46,10 @@ async function active(path: string) {
   if (status === "live") return identity;
   if (status === "ENOENT") return;
   if (status !== "ECONNREFUSED") throw new LiveError("Live listener unavailable; retry discovery later");
-  try { if (endpoint(path) === identity) await unlink(path); } catch { /* Concurrent cleanup. */ }
+  try { if (endpoint(path) === identity) await unlink(path); } catch {}
 }
 
-// The marker is public to this account. No question, answer or reply key goes on disk.
+// Keep question text, answers and reply keys out of the public marker.
 export async function listeners(dir: string) {
   const result: { name: string; id: string; cli?: string; path: string; identity: string }[] = [];
   if (!await directory(dir)) return result;
@@ -84,7 +84,7 @@ async function once(dir: string, kind: string, key: string, deadline: number, ha
   let final: Result | undefined;
   let drain: NodeJS.Timeout | undefined;
   const server = await listen(dir, kind, fingerprint(kind, key), (message, peer) => {
-    if (final || signal?.aborted || Date.now() >= deadline || !record(message)) return rejected;
+    if (final || signal?.aborted || Date.now() >= deadline || !isRecord(message)) return rejected;
     return handle(message, result => {
       final = result;
       const finish = () => done.resolve(result);
@@ -152,7 +152,7 @@ export async function ask(dir: string, target: string, text: string, ms: number,
     const { path, identity, id } = rows[0];
     if (signal?.aborted || !timely(expiresAt)) return;
     const receipt = await call(path, identity, id, { op: "ask", id, reply, expiresAt, text });
-    if (!record(receipt) || receipt.state !== "accepted" || receipt.id !== id) throw new Unconfirmed();
+    if (!isRecord(receipt) || receipt.state !== "accepted" || receipt.id !== id) throw new Unconfirmed();
     sent = true;
   }, unknown, signal);
   try { return await run; }
@@ -170,7 +170,7 @@ export async function respond(dir: string, ticket: string, action: { reply: stri
   const { path, identity } = target;
   if (!validText(action.text) || !UUID.test(action.reply)) throw new LiveError("Invalid reply");
   const result = await call(path, identity, ticket, { ...action, op: "reply" });
-  if (record(result)) {
+  if (isRecord(result)) {
     if (result.state === "accepted") return { state: "accepted" };
     if (result.state === "rejected") return rejected;
   }

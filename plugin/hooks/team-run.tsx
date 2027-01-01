@@ -124,13 +124,12 @@ function permission($: EngineInterface, e: Pane, ui: TeamUI, p: Pending, frame: 
   const { Box, Button, Text } = $.ui.resolve(e);
   const { rows: space, columns } = geometry(e);
   const { run, current } = ui.snapshot!;
-  // Same rule as a session's review: Allow once only beside where the command runs and under which sandbox.
   const rows = space - 1;
   const page = frame.page;
   const enough = rows > 0 && e.props.bodyColumns >= MIN_WIDTH;
   const access = !run!.sandbox ? "sandbox not specified" : run!.sandbox === "none" ? "no sandbox" : "sandbox " + clean(run!.sandbox);
   const folder = quotedPath(current!.cwd);
-  // A folder cut to its ending could match another one, so a cut folder is also printed whole after the request.
+  // A truncated folder can look like a different path; show it in full in the review.
   const cut = labelCells(access + " · " + folder) > e.props.bodyColumns;
   const lines = enough ? [...permissionLines(p.text, columns), ...(cut ? ["Folder", ...permissionLines(folder, columns)] : [])] : [];
   const total = enough ? Math.ceil(lines.length / rows) : 0;
@@ -147,7 +146,7 @@ function permission($: EngineInterface, e: Pane, ui: TeamUI, p: Pending, frame: 
       return;
     }
     if (typeof action === "number") {
-      // Same reason as a session's review: Returns that arrive together would press Allow once once it takes Next's focus.
+      // Batched Returns can press Allow once after it inherits focus from Next.
       await $.ui.focus({ requestId: PANE, key: "team-discard" }).catch(() => {});
       moveRing("team-discard");
       if (teamStep(frame, action)) await field($, ui, { step: action });
@@ -195,7 +194,6 @@ export async function runPanel($: EngineInterface, e: Pane, ui: TeamUI, t: TeamT
   const ready = canAssign && (remaining === undefined || remaining >= 3) && t.state === "ready" && !t.missing.length
     && !!t.brief.trim() && worker?.state === "idle" && !!worker.offer;
   const runnable = canAssign && (remaining === undefined || remaining >= 3) && t.state === "ready" && !t.missing.length && !!t.brief.trim();
-  // Review run… already covers the assigned worker's agent.
   const agents = runnable ? [...new Set([...pool.rows.filter(w => w.state === "idle" && !w.task).map(w => w.agent),
     ...(pool.launch ? pool.catalog?.map(c => c.agent) ?? [] : [])])].filter(agent => !(ready && worker.agent === agent)) : [];
   const queued = ui.runWith?.task === t.id ? ui.runWith : undefined;

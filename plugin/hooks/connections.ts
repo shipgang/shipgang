@@ -27,7 +27,6 @@ export type Link = {
 const unresolved = new Set<string>();
 export const needsCheck = (row: RunningPeer) => unresolved.has(conversationKey(row));
 const unjoined = (link: Link) => !link.connected && !link.refused && (!link.manual || link.copied);
-// An unknown request blocks only its own peer (needsCheck, links.has): a new invitation cannot repeat it.
 export const pairingBlocked = () => peerPending();
 export function connection(key: string) { return links.get(key); }
 export function connectedRows() { return Array.from(links.values(), link => link.row); }

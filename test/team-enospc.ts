@@ -9,13 +9,9 @@ import type { Session } from "../src/session.ts";
 import { Board } from "../src/team/board.ts";
 import type { TeamResult, TeamRun } from "../plugin/types/index.d.ts";
 
-// Opt-in, outside npm test: fills a private 1 MiB tmpfs, never a bind mount, volume or host temp directory. From the
-// repository root:
-//   tar -cf - package.json src/team src/platform/lock.ts src/platform/errno.ts src/messaging/home.ts src/mcp/team-run.ts test/team-enospc.ts |
-//     docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-//       --user=1000:1000 --tmpfs /tmp:rw,nosuid,nodev,size=16m,mode=1777 \
-//       --tmpfs /team-enospc:rw,nosuid,nodev,size=1m,uid=1000,gid=1000,mode=0700 \
-//       node:22.18.0-bookworm-slim sh -ec 'cd /tmp; tar -xf -; node --test test/team-enospc.ts'
+// Opt-in only: fill a private 1 MiB tmpfs, never a bind mount, volume or host temp directory.
+// Run from the repository root:
+// tar -cf - package.json src/team src/platform/lock.ts src/platform/errno.ts src/messaging/home.ts src/mcp/team-run.ts test/team-enospc.ts | docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=1000:1000 --tmpfs /tmp:rw,nosuid,nodev,size=16m,mode=1777 --tmpfs /team-enospc:rw,nosuid,nodev,size=1m,uid=1000,gid=1000,mode=0700 node:22.18.0-bookworm-slim sh -ec 'cd /tmp; tar -xf -; node --test test/team-enospc.ts'
 const mount = "/team-enospc";
 const capacity = 1024 * 1024;
 const sqliteFull = { errcode: 13 };

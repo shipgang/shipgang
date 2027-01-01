@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { CODE, UUID } from "../../plugin/shared/channel.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { LiveError, validText } from "./rendezvous.ts";
 
 export const vendors = ["agy", "codex", "grok", "muse", "opencode"];
@@ -14,7 +14,7 @@ const TIMEOUT = 4000;
 export const label = (value: unknown) => validText(value) && value.length <= MAX_TITLE && !value.includes("\n") ? value.trim() : "Untitled";
 export const changed = () => new LiveError("Session changed or not ready. Refresh and select again.");
 export function target(value: unknown): Target {
-  if (!record(value) || typeof value.cli !== "string" || !vendors.includes(value.cli) || typeof value.id !== "string" || !UUID.test(value.id)
+  if (!isRecord(value) || typeof value.cli !== "string" || !vendors.includes(value.cli) || typeof value.id !== "string" || !UUID.test(value.id)
     || typeof value.pin !== "string" || !CODE.test(value.pin) || !(value.route === "orca" || value.route === "muse" && value.cli === "muse"
       || value.route === "queue" && value.cli === "codex")) throw changed();
   return { cli: value.cli, id: value.id, route: value.route, pin: value.pin };

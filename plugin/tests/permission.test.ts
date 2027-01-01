@@ -26,8 +26,8 @@ async function open($: Engine, on: On, choices: ("allow" | "reject")[], text = c
     return { value: { isError: true, content: [{ type: "text", text: "Stale request" }] } };
   });
   await $.command.run({ command: "shipgang", args: "", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
+  // The only waiting session: /shipgang opens it at its permission.
   const ui = await $.ui.mount(pane);
-  await ui.press({ key: "row:session" });
   return { ui, row, pending, sent, clock };
 }
 

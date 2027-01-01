@@ -239,7 +239,6 @@ for (const permission of [false, true]) test("Stop during a missing first prompt
   await ui.press({ key: "new" });
   await ui.input({ key: "new-prompt", kind: "change", text: "Only once" });
   await ui.press({ key: "review-launch" });
-  // A list read before the start must not close the agent it starts.
   const held = new Promise<void>(resolve => { state.holdList = () => { state.holdList = undefined; resolve(); return new Promise<void>(done => { release = done; }); }; });
   await clock.advance(450);
   const stale = clock.advance(2000);

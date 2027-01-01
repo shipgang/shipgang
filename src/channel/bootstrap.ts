@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { UUID } from "../../plugin/shared/channel.ts";
 import { codexInvite, codexSessions } from "./codex.ts";
-import { record } from "./questions.ts";
+import { isRecord } from "../../sdk/src/protocol.ts";
 import { running } from "./running.ts";
 import { providerIds } from "./orca-identity.ts";
 import { changed, label, localCommand, selected, vendors, type Candidate, type Target } from "./targets.ts";
@@ -21,16 +21,16 @@ function vendor(name: string) {
 }
 
 export function terminals(data: unknown) {
-  if (!record(data) || data.ok !== true || !record(data.result) || !Array.isArray(data.result.worktrees)
+  if (!isRecord(data) || data.ok !== true || !isRecord(data.result) || !Array.isArray(data.result.worktrees)
     || (data.result.truncated !== undefined && data.result.truncated !== false)
-    || !record(data._meta) || typeof data._meta.runtimeId !== "string" || !data._meta.runtimeId) throw changed();
+    || !isRecord(data._meta) || typeof data._meta.runtimeId !== "string" || !data._meta.runtimeId) throw changed();
   const rows: (Terminal & { pane: string })[] = [];
   const counts = new Map<string, number>();
   for (const tree of data.result.worktrees) {
-    if (!record(tree) || (tree.hostId !== undefined && tree.hostId !== "local")) continue;
+    if (!isRecord(tree) || (tree.hostId !== undefined && tree.hostId !== "local")) continue;
     if (!Array.isArray(tree.agents) || typeof tree.worktreeId !== "string" || !tree.worktreeId) throw changed();
     for (const r of tree.agents) {
-      if (!record(r) || r.hasLivePty !== true) continue;
+      if (!isRecord(r) || r.hasLivePty !== true) continue;
       // An omitted host cannot prove locality or rule out a local collision.
       const pane = JSON.stringify([tree.worktreeId, r.paneKey]);
       for (const key of [r.orcaSessionId, r.address, pane]) {
@@ -66,10 +66,10 @@ export async function resolveIds(rows: Terminal[], targets: Pick<Target, "cli" |
 }
 async function muse() {
   const result = await localCommand("muse", ["sessions", "--json"]);
-  if (!record(result) || !Array.isArray(result.sessions)) throw changed();
+  if (!isRecord(result) || !Array.isArray(result.sessions)) throw changed();
   const rows: Candidate[] = [];
   for (const r of result.sessions) {
-    if (!record(r) || r.sideOf || typeof r.sessionId !== "string" || !UUID.test(r.sessionId)) continue;
+    if (!isRecord(r) || r.sideOf || typeof r.sessionId !== "string" || !UUID.test(r.sessionId)) continue;
     rows.push({ id: r.sessionId, cli: "muse", route: "muse", name: label(r.name),
       pin: fingerprint("muse", JSON.stringify([r.sessionId, r.binaryVersion, r.openedBy])) });
   }
@@ -116,7 +116,7 @@ export async function scanTargets(automatic: boolean) {
 
 // Already-delivered mail can outlive a conversation switch. Revalidate the binding on redemption too.
 export async function verifyJoin(to: Target, proof: unknown, ticket: string) {
-  if (!record(proof)) return false;
+  if (!isRecord(proof)) return false;
   if (to.route === "queue") return proof.thread === fingerprint(ticket, to.id);
   if (to.route === "muse") return proof.muse === fingerprint(ticket, to.id);
   const matches = (await resolveIds(await orca(), [to])).filter(r => r.cli === to.cli && r.id === to.id);
@@ -135,16 +135,15 @@ export async function bootstrap(to: Target, text: string, offered: () => boolean
     selected(await muse(), to);
     if (!offered()) return;
     const result = await localCommand("muse", ["session-message", "send", "--target", to.id, "--json"], text).catch(uncertain);
-    if (!record(result) || result.schema_version !== 1 || result.error_code
-      || !Array.isArray(result.receipts) || !result.receipts.length || !result.receipts.every(record)) throw new Unconfirmed();
+    if (!isRecord(result) || result.schema_version !== 1 || result.error_code
+      || !Array.isArray(result.receipts) || !result.receipts.length || !result.receipts.every(isRecord)) throw new Unconfirmed();
     return;
   }
   const { address } = selected(await resolveIds(await orca(), [to]), to);
   if (!handle(process.env.ORCA_TERMINAL_HANDLE)) throw changed();
   if (!offered()) return;
-  // Immediate delivery only accepts dispatch:<id>, never terminal mail.
   const result = await localCommand("orca", ["orchestration", "send", ...ORCA, "--full", "--from", process.env.ORCA_TERMINAL_HANDLE, "--to", address, "--type", "question",
     "--subject", "ShipGang connection request", "--body-file", "-"], text).catch(uncertain);
-  if (!record(result) || result.ok !== true || !record(result.result) || !record(result.result.message)
+  if (!isRecord(result) || result.ok !== true || !isRecord(result.result) || !isRecord(result.result.message)
     || typeof result.result.message.id !== "string" || !result.result.message.id.trim()) throw new Unconfirmed();
 }

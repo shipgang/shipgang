@@ -1,31 +1,34 @@
 ---
 title: "Plan roles"
 description: "Draft a team, launch one role at a time, and make sure a reviewer sees the right worktree."
-sidebar:
-  order: 8
 ---
 
-Open **Board → Plan roles** or enter `/shipgang suggest`. You don’t need a board. You start each role yourself and pass the results to the next one.
+Plan roles run a small team on one goal, such as two fixes and a judge. Open **Board → Plan roles** or enter `/shipgang suggest`; no board is needed. You start each role yourself and pass its results on.
 
 ## Compare two fixes
 
-Use a trusted Git project with at least one commit. Claude background tasks must be available, and Builders can’t run in plan mode.
+Use a trusted Git project with at least one commit, outside plan mode, with Claude background tasks available.
 
-1. Enter a goal with a testable outcome, such as “Handle an empty input without changing the output for valid inputs.” Choose **Parallel Trials** under the templates. If you see a preview, choose **Edit team draft** or **Draft**.
-2. Open **How to run** (**Guide** in a narrow pane) for the suggested order. Select **Variant A**, enable it if needed and edit the brief. Choose **Review**. Check the task, model, access and project on every page, including **Preview run** or **Review access** if offered. Confirm broader access or worktree edits only if you agree.
-3. **Run #1** starts that role only and may cost money. Review and launch **Variant B** separately. Find Claude results in `/tasks` and ACP results in **Sessions**.
-4. Inspect each diff and run the tests yourself. Paste the relevant findings from both attempts into **Judge**’s brief. Review and run Judge, then decide which changes to keep.
+1. Enter a goal with a testable outcome, such as “Handle an empty input without changing the output for valid inputs.”
+2. Choose the **Parallel Trials** template, then **Draft ›** or **Edit team draft ›**. **How to run ›** shows the order.
+3. Select **Variant A**, enable it if needed, and edit its brief.
+4. Choose **Review Variant A ›**.
+5. Choose **Preview run ›**, or the **Review … access ›** button the page offers. Check the task, model, access and project, and confirm broader access only if you agree.
+6. Choose **Run #1**. It starts Variant A only and may cost money.
+7. Launch **Variant B** the same way, with **Run #2**. Claude results are in `/tasks`, ACP results in **Sessions**.
+8. Inspect each diff and run the tests yourself.
+9. Paste the findings from both into **Judge**’s brief, then run Judge the same way and decide what to keep.
 
-Both Builders use Claude background tasks. Each edits a new Git worktree at the reviewed HEAD. Uncommitted files aren’t included. Builders have file tools but no shell. The worktrees remain after the runs.
-
-**Reviewing a patch?** Select that Builder’s worktree under **Workspace** on the next role for the same goal. Otherwise the reviewer sees the original project. A worktree isn’t a sandbox.
+Each Builder is a Claude background task editing a new Git worktree at the reviewed HEAD, without your uncommitted files. Worktrees remain after the run. For a reviewer to see a Builder’s patch, choose **Use** with that Builder’s worktree under **WORKSPACE**. A worktree isn’t a sandbox.
 
 ## Choose a different team
 
-Choose a template and edit its roles, or use **Add role** to write another brief. For a paid draft, **Ask Claude to plan** sends the goal and candidate information to your main chat. Review the proposed roles before starting any of them.
+Edit a template’s roles, or write one with **+ Add role**. **CLIs ›** shows which agents are installed. **Ask Claude to plan** sends the goal and candidates to the main chat, which may cost money; review its roles before starting any.
 
-Claude Inspectors get read and search tools. Only unmodified Grok and Codex profiles qualify as restricted ACP specialists. They decline permission requests rather than switching to full access. [Ordinary launches](/docs/access/) have different defaults.
+## What a role can do
+
+Claude Inspectors read and search files; Claude Builders also edit files in their worktree. Neither has a shell. Grok and Codex run as restricted specialists, in the `read-only` sandbox and `read-only` mode, and ShipGang declines their permission requests. Only unmodified built-in profiles qualify, and [saved access](/docs/access/) doesn’t apply.
 
 ## Find the running work
 
-Open **Sessions** to see Claude background tasks, managed agents and workers. Open a background task and choose **Stop or view in /tasks** to manage it. If a launch is uncertain, use **Check launch** and check **Sessions** and `/tasks` before risking a duplicate.
+**Sessions** lists Claude background tasks, managed agents and workers; open a background task and choose **Stop or view in /tasks** to manage it. If a launch is uncertain, check **Sessions** and `/tasks` before launching again.

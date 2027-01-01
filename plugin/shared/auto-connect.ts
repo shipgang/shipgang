@@ -42,4 +42,4 @@ export type AutoResult =
   | AutoPreview
   | { op: "applied"; row: AutoRow; backup?: string }
   | { op: "unconfirmed"; recovery?: string }
-  | { op: "error"; message: string; stale?: true; unavailable?: true };
+  | { op: "error"; message: string; stale?: true };

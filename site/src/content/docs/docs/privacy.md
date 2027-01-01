@@ -1,45 +1,45 @@
 ---
 title: "What leaves your machine"
 description: "Trace a task from the pane to a CLI, a model provider or another session, and check what stays on disk."
-sidebar:
-  order: 16
 ---
 
-- **On your machine:** ShipGang coordinates agents locally and keeps [transcripts on disk](/docs/files/). We found no automatic upload of your project or transcripts to a ShipGang service in the plugin code.
-- **At your providers:** Claude, the other agent’s provider or both may see prompts, answers, file contents and command output. What they retain depends on the service and your account.
-- **Sharing starts off:** Local app sharing and Auto-connect rules each require setup. Once you enable sharing, a local app can start a Claude request and gets the reply without asking you again.
+Check who receives your task before you send private work. Claude and the agent’s provider may see prompts, replies, file contents and command output. Your provider and account determine what they retain.
 
 ## Does ShipGang upload anything on its own?
 
-We found no ShipGang analytics endpoint or automatic project or transcript uploads to a ShipGang service in the plugin code. The six standard agent profiles start local processes. The server talks to Claude Code and those processes over standard input and output.
+The plugin starts local agent processes and keeps [transcripts on disk](/docs/files/). We found no analytics endpoint or automatic project or transcript uploads to a ShipGang service in the plugin code. We didn’t monitor network traffic from Claude Code, agents, dependencies or other plugins.
 
-Opening Sessions can scan for local conversations. This can read names, IDs and status, inspect local process metadata, query the Codex control socket and run local Muse or Orca discovery commands. It doesn’t send a task or invitation. **Diagnostics → CLIs** checks executable paths without running vendor commands.
+Codex and Pi can download packages with `npx`. A [WebSocket profile](/docs/configuration/) sends session data to the server you choose, which may be remote.
 
-We reviewed the plugin code. We didn’t monitor network traffic from Claude Code, agents, dependencies or other plugins. They may make requests even during startup. Codex and Pi launches can download packages through `npx`. A custom [WebSocket profile](/docs/configuration/) sends session data to the server you choose, which may be remote. The built-in `grok-ws` address is on this machine.
+Opening **Sessions** can scan local conversations. Discovery can read names, IDs, process metadata and the Antigravity profile folder. It can query the Codex control socket for session status, run Muse or Orca discovery commands and open Orca’s identity database read-only. A scan sends no invitation.
 
 ## Who receives the task?
 
-- **Send as written** passes your text to the chosen agent. ShipGang also supplies the project path when opening the session. It doesn’t attach the main chat history. The agent can still use its own history, instructions and [accessible files](/docs/access/). Direct doesn’t hide the session from Claude: an `agent_list` detail request can return activity and reply excerpts.
-- **Claude adds context** submits the task to the main chat and asks Claude to select relevant context for a brief. The brief goes to the other agent. Its response, tool summaries, questions and transcript path can return to Claude as tool results.
-- **Board workers** receive the reviewed prompt and may reuse earlier tasks in the same session. Team tools can expose messages and assignment details during a run. Claude can read selected board data through [MCP tools](/docs/mcp-tools/).
-- **Planning and setup help** can start Claude turns. A planning request includes your goal and available candidates. Setup help includes CLI rule status and discovery counts. These requests run in your existing chat.
+- **Send as written** gives the agent your text and the project path. ShipGang doesn’t attach the main chat history. The agent can use its own history, instructions and [accessible files](/docs/access/). Claude can still read activity and reply excerpts through `agent_list`.
+- **Claude adds context** sends your request to the main chat. Claude prepares the brief for the agent. Tool results can bring back answers, questions, activity and transcript paths.
+- **Board workers** receive the reviewed prompt. A reused worker can retain earlier tasks. Claude can read board data through [team tools](/docs/mcp-tools/).
+- **Planning** can send your goal and available candidates to Claude. Setup help can send rule status and discovery counts.
 
 ## Which account does an agent use?
 
-**Grok** uses its local configuration and can receive Grok or xAI credentials from the server environment. Enabled Claude plugins can still load in Grok. **Antigravity** and **Muse** use their own CLI setup. **Codex** uses its login, API configuration or gateway. **Pi** and **OpenCode** use the providers you configured in those tools.
+Agents use their CLI configuration and [selected environment variables](/docs/configuration/#what-a-local-agent-inherits). These can include provider credentials. A custom profile can use another server or account.
 
-ShipGang passes [selected environment variables](/docs/configuration/#what-a-local-agent-inherits). Without a sandbox, an agent can read files your OS account can read, including configuration outside the project.
-
-We can’t verify exactly what each version forwards to a provider. Check the provider’s retention and training policies for your account before sending private work.
+Without a sandbox, an agent can read files your OS user can read, including configuration outside the project. Check the provider’s terms before sending private work.
 
 ## What if sharing is on?
 
-A [terminal invitation](/docs/terminals/) includes a connection ticket. A manual request also includes a helper path. A recipient may pass that text and later messages to its model. Don’t post invitations or clipboard contents.
+A [terminal invitation](/docs/terminals/) contains a connection ticket. A manual invitation includes a helper path. The recipient may pass the invitation and later messages to its model. Keep clipboard contents private.
 
-An app question can start Claude through a local relay. The message goes into the chat labelled as coming from an app. Only a paired app is named. With Local, the label says “local app (unverified)”. Claude can read and search the project to answer, except files that commonly hold secrets. If the app asks for work, Claude can also change the project within the session’s permissions. Work that has started can continue after the app stops waiting. The reply goes straight to the app and can quote project files. ShipGang masks text that looks like a secret, but can’t recognize every one.
+[Apps you allow](/docs/apps/) get replies directly. A reply can quote project files or information from your chat. ShipGang masks text that looks like credentials in app replies and shared notes, but it can miss secrets.
 
-If you enable Auto-connect, a receiving CLI can join a direct invitation and return plain text without another prompt from you. That’s separate from Local app sharing.
+## Your machines
 
-Keep [logs and reports](/docs/files/) private, use a trusted account and turn off sharing you no longer need.
+**The relay host can read messages, answers and shared notes.** [Encryption](/docs/machines/#what-is-encrypted) protects the connection. Network observers can still see which machines communicate, when and how much.
 
-If ShipGang shared data you didn’t authorize, [report it privately](/docs/contributing/#report-a-security-issue).
+Other joined machines can see the machine name, shared session names, project names and addresses. They may see how recently you typed. The relay keeps a question’s text until the question ends. The relay can keep the answer for five minutes after the recipient reads it. Keep [relay files and backups](/docs/files/#outside-shipgang-home) private.
+
+**Before using `/shipgang add`**, check the ssh destinations. ShipGang uses your login and runs a shell script on each machine. It checks the relay address with `curl` when available and writes the [join file](/docs/relay/#many-machines). This can replace an unused file or undo a previous **Leave**. The key travels through ssh on standard input.
+
+If Claude Code is present without ShipGang, the script runs `claude plugin marketplace add shipgang/shipgang` and `claude plugin install shipgang@shipgang` there. It doesn’t update an existing install. Fetching the file with `/shipgang join studio` writes it locally without installing anything on the host.
+
+[Report unexpected sharing privately](/docs/contributing/#report-a-security-issue).

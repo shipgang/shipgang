@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AutoAction, AutoCLI, AutoPreview, AutoRequest, AutoResult, AutoRow, InstructionTarget } from "../../plugin/shared/auto-connect.ts";
 import { knownPolicy } from "./auto-policy.ts";
-import { EditError, MAX_BYTES, publish, snapshot, StaleEdit, UnavailableEdit, UnconfirmedEdit } from "./managed-files.ts";
+import { EditError, MAX_BYTES, publish, snapshot, StaleEdit, UnconfirmedEdit } from "./managed-files.ts";
 
 const START = "<!-- shipgang:start -->";
 const END = "<!-- shipgang:end -->";
@@ -102,7 +102,6 @@ export async function managedInstructions(home: string, targets: InstructionTarg
     return { op: "applied", row: { ...target, state }, ...(backup && { backup }) };
   } catch (error) {
     if (error instanceof UnconfirmedEdit) return { op: "unconfirmed", ...(error.recovery && { recovery: error.recovery }) };
-    if (error instanceof UnavailableEdit) return { op: "error", unavailable: true, message: error.message };
     if (error instanceof StaleEdit) return { op: "error", stale: true, message: error.message };
     return { op: "error", message: message(error) };
   }

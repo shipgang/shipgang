@@ -78,13 +78,11 @@ const JSON_FIELD = /["'](?:[\w-]*[_-])?(?:accessToken|refreshToken|clientSecret|
 export const credentialKey = (key: string) => JSON_FIELD.test(JSON.stringify(key) + ":");
 const QUERY_FIELD = /[?&#](?:key|api[_-]?key|(?:access_|refresh_|id_)?token|client_secret|password|signature)=/i;
 const BEARER = /\bBearer(?=\s|$)/i;
-// Config files (INI, YAML, .env, shell) also write these keys in lower or mixed case. Code assigns expressions to the
-// same names, so an unquoted value is masked only when the whole value, less closing punctuation, looks like a literal.
-// A quoted value is always a literal.
+// Bare config values need to look like literals; a quoted value always qualifies.
 const CONFIG_KEY = String.raw`(?<![\w$.'"-])[_-]*(?:[A-Za-z0-9]+[_-])*[A-Za-z0-9]*?(?:secret|token|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key)[ \t]*[=:]`;
+// An ampersand introducing another query parameter ends the current value.
 const CONFIG_VALUE = new RegExp("(" + CONFIG_KEY + String.raw`[ \t]*)(?:"((?:\\.|[^"\\\n]){4,})(?:"|$)|'((?:\\.|[^'\\\n]){4,})(?:'|$)|((?:[^\s"'\`,;()[\]{}<>&\\]|&(?![\w.-]*=)(?=[A-Za-z0-9]))+)(\()?)`, "gi");
-// An & that starts the next query parameter ends the value. Member access, operators, URLs and assignments are
-// code or references, not values.
+// Member access, operators, URLs and assignments are code or references, not literal values.
 const EXPRESSION = /^[=:>$*|?~^@]|\?\.|->|:\/\/|^[A-Za-z_][\w.-]*=[^=]|^(?:!+|\+\+|--)?[A-Za-z_$][\w$]*(?:!?\.#?[\w$]+)+(?:!|\+\+|--)?$/;
 // A name with an operator (x!, !!x, x++) or a Rust path is judged by its parts, not by its symbols.
 const OPERAND = /^(?:!+|\+\+|--)?[A-Za-z_$][\w$]*(?:::[A-Za-z_$][\w$]*)*(?:!|\+\+|--)?$/;
@@ -101,7 +99,6 @@ function literal(value: string) {
   return value.split(/[^A-Za-z0-9]+/).some(part => /\d/.test(part) && !named(part) || /^[A-Z]{16,}$/.test(part));
 }
 function configValue(match: string, field: string, double: string | undefined, single: string | undefined, bare: string | undefined, call: string | undefined) {
-  // Upper-case names have their own rule above.
   if (!/[a-z]/.test(field)) return match;
   const quoted = double ?? single;
   if (quoted !== undefined) {
@@ -331,6 +328,5 @@ export class RedactedStream {
 
 export const singleLine = (s: string) => redact(s).replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trim();
 export const display = (s: string) => singleLine(s).slice(0, MAX_DISPLAY);
-// An agent's own line breaks stay; runs of blank lines shrink to one.
 export const lines = (s: string) => redact(s).split(/\r\n?|\n/)
   .map(line => line.replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();

@@ -34,7 +34,6 @@ export async function inventory(agents: Record<string, AgentSpec>, path = proces
   const dirs = [...new Set(launchPath(path).split(delimiter))];
   const npx = detect(dirs, "npx");
   const [major, minor] = node.split(".").map(Number);
-  // An agent refused for a bad agents.json entry is not configured, so it gets no check.
   const checks = await Promise.all(vendors.filter(agent => agents[agent]).map(async (agent): Promise<CliCheck> => {
     const spec = agents[agent];
     if (!builtin(agent, spec)) return { agent, status: spec?.url ? "attached" : "custom" };

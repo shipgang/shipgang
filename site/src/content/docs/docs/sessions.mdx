@@ -1,38 +1,34 @@
 ---
 title: "Sessions and permissions"
 description: "Read a reply, decide a permission request, send a follow-up, or stop a turn without confusing it with closing the session."
-sidebar:
-  order: 5
 ---
 
 import Terminal from "../../../components/Terminal.astro";
 
-In **Sessions**, open the agent’s card. A session holds the conversation. A turn covers one request and the work that follows. Wait for it to end before sending another task.
+Open a row in **Sessions** to answer the agent, follow up, stop a turn or close the session. A session holds the conversation; a turn is one request and the work that follows it. Let a turn end before you send another task.
 
 ## Answer a request
 
-Check the agent, project and task first. An ordinary question and a tool permission need different responses.
+For a question, type the answer in **Chat** and press Enter. With one single-choice question, clicking a choice fills in the answer.
 
-- **Question:** open **Chat**, type the answer and press Enter or click **Reply**. When there is one question, clicking a choice fills in the answer for you to send. Answering can let the current turn continue.
-- **Permission:** choose **Review** if the request is folded. Read every page with **Next**. **Allow once** applies to this call only and appears only when the agent offers that choice. **Reject** declines the request. The agent may continue. Use **Stop** if you want to cancel the turn.
+For a permission request, choose **Review to allow ›** if it’s folded, and read every page with **Next**. **Allow once** allows this call only, and appears only when the agent offers it and the input is complete. **Reject** declines, and the agent may go on. **Stop** cancels the turn.
 
 <Terminal frame="permission-review" caption="Sample data. OpenCode wants to run npm test -- card-form. “Allow once” applies only to this command." />
 
-Review again after five minutes or if you resize or leave the view. **Allow once** stays hidden when the input is missing, hidden or incomplete. If you can’t verify the action, reject it or stop the turn.
+The review starts over after five minutes, or when you resize the pane or leave the view. If you can’t verify the action, reject it or stop the turn.
 
-If you sent the task **directly**, only you can answer. With **Claude adds context** or **Via Claude**, either you or Claude can answer a supported request while it’s pending. You can [block Claude’s replies](/docs/mcp-tools/#control-what-claude-can-do). [Some agents](/docs/access/) can act without asking.
+Only you can answer a task you sent directly. After **Claude adds context** or **Via Claude**, Claude can answer too, unless you [block its replies](/docs/mcp-tools/#control-what-claude-can-do). [Some agents](/docs/access/) act without asking.
 
 ## Follow up in the same conversation
 
-**Chat** shows excerpts. **Details** shows recent activity, the log path and the files the agent reported. Those files aren’t a list of changes verified on disk.
+Type the next task in **Chat** and press Enter. **Via Claude** has the main chat add context and delegate, using both Claude and the agent. Claude then holds the session for one send or 15 minutes, unless you choose **Details → Revoke handoff**.
 
-- **Send to** the agent (**Send** in less space), or Enter, sends your next task to this agent.
-- **Via Claude** asks the main chat to add context and delegate. Submission to Claude doesn’t prove the agent got the task. This handoff reserves the session for one send: other sends must wait until Claude uses it or 15 minutes pass. To release it sooner, choose **Details → Revoke handoff**.
+**Chat** shows excerpts. **Details** shows recent activity, the log path and the files the agent reported, unchecked on disk. **Details → Rename** renames the session.
 
 ## Stop or close
 
-**Stop turn** (**Stop** on a small pane) asks the agent to stop. It leaves any changes in place. If the status is unclear, click **Check** to refresh. **Retry Stop** sends another cancellation. Inspect the files and any processes the agent started.
+**Stop turn** asks the agent to stop and keeps its changes. If the status is unclear, click **Check**; **Retry Stop** asks again. Inspect the files and any processes the agent started.
 
-**Details → Close session… → Close session** ends the session, even if Claude was using it. While a turn runs, **Details** offers only the stop button, so stop the turn first. Collect results first. Closing just the pane leaves agents running. [Transcripts](/docs/files/) survive session closure.
+**Details → Close session… → Close session** ends the session, even one Claude was using. While a turn runs, stop it first and collect the results. Closing only the pane leaves agents running. [Transcripts](/docs/files/) stay after a session closes.
 
-When Claude Code closes the ShipGang server, ShipGang stops the agents it started. If the server is killed by force (`SIGKILL`), background programs the agents started may keep running. Check for them and stop them by hand.
+When Claude Code closes the ShipGang server, the agents it started stop. If the server is killed by force (`SIGKILL`), programs the agents started in the background may keep running; stop them by hand.

@@ -231,7 +231,6 @@ export async function registerEndpoint(dir: string, input: ShareRequest, options
       throw new Error("Registration attempt already bound");
     }
     const row = { ...data, ...socket, attemptId: data.attemptId ?? existing?.attemptId, instanceId: options?.fresh ? randomUUID() : existing?.instanceId ?? randomUUID() };
-    // Retire superseded bindings, without removing another live instance of the same session.
     const keep = rows.filter((r) => r.socketPath !== data.socketPath && !(r.dev === socket.dev && r.ino === socket.ino));
     if (options?.fresh) markOwner(dir, row.instanceId);
     rows.splice(0, rows.length, ...keep, row);

@@ -5,18 +5,14 @@ const MAX_TEAM_QUESTION = 3000;
 const MAX_PLAN = 4000;
 const MAX_PARAMS = 1500;
 
-// Agent→client requests parked until an explicit reply.
-// Dispatch is by method name: vendor methods are prefixed (`_x.ai/…`), so no per-agent config is needed.
+// Vendor methods are namespaced, so dispatch does not need an agent ID.
 
 export type Pending = { id: string; method: string; params: any; resolve: (result: unknown) => void };
 
 type Handler = {
   direct?: "permission" | "question";
-  /** What Claude sees in the tool result and the transcript. */
   describe(params: any): string;
-  /** Maps Claude's free-text answer to the JSON-RPC result the agent expects. */
   reply(params: any, answer: string): unknown;
-  /** Result that declines the request (agent_cancel / agent_close). */
   decline: unknown;
 };
 
@@ -70,7 +66,6 @@ const permission: Handler = {
   decline: { outcome: { outcome: "cancelled" } },
 };
 
-// Reply shape as Grok 1.0.92 accepts it: outcome accepted|cancelled|skip_interview|chat_about_this.
 const grokAsk: Handler = {
   direct: "question",
   describe(raw) {
@@ -104,7 +99,6 @@ function reviewPlan(raw: unknown) {
   return { text: clipped(redact(text), MAX_PLAN), complete: text.length <= MAX_PLAN && !incomplete(text) };
 }
 
-// Grok's exit-plan reply shape; not yet exercised against a real Grok.
 const grokExitPlan: Handler = {
   describe(raw) {
     const { text, complete } = reviewPlan(raw);
@@ -120,7 +114,7 @@ const grokExitPlan: Handler = {
   decline: { outcome: "abandoned", feedback: "The coordinator cancelled this turn." },
 };
 
-// Unknown requests: shape unverified, so Claude must reply with the exact JSON result.
+// Without a verified reply shape, only an exact JSON result is safe.
 const unknown: Handler = {
   describe(p) { return `Unrecognised request. Params: ${clipped(redact(JSON.stringify(p) ?? "null"), MAX_PARAMS)}\nReply with the JSON result to send back.`; },
   reply(_p, answer) {

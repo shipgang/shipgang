@@ -2,7 +2,6 @@ import type { RenderInput } from "claude-code";
 
 const MIN_WIDTH = 24;
 const MIN_ROWS = 5;
-// The draft needs five rows even when a dock reserves two for navigation.
 export const DRAFT_ONLY_ROWS = MIN_ROWS + 1;
 let layout = "";
 let generation = 0;

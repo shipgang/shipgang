@@ -1,6 +1,6 @@
 {
   "name": "shipgang",
-  "version": "0.6.6",
+  "version": "0.7.0",
   "description": "Claude Code plugin that hands tasks to other coding agents (Grok, Antigravity, Muse Code, Codex, Pi, OpenCode) over the Agent Client Protocol and shows their sessions in one pane",
   "keywords": [
     "claude-code",
@@ -25,19 +25,24 @@
   "engines": {
     "node": ">=22.18"
   },
+  "workspaces": [
+    "sdk"
+  ],
   "scripts": {
     "start": "node src/index.ts",
     "watch": "node src/watch.ts",
     "typecheck": "tsc",
     "typecheck:ui": "tsc -p tsconfig.ui.json",
-    "check:release": "npm run typecheck && npm run typecheck:ui && npm run lint && npm test && npm run test:ui && node scripts/validate-plugins.mjs && npm run test:load",
+    "check:release": "npm run typecheck && npm run typecheck:ui && npm run lint && npm test && npm run test:ui && node scripts/validate-plugins.mjs && npm run test:load && npm run test:sdk",
     "test:load": "node --test --test-timeout=60000 test/load.ts",
-    "lint": "npm run lint:code && npm run lint:imports && npm run test:lint",
+    "test:sdk": "node scripts/sdk-check.mjs",
+    "lint": "npm run lint:code && npm run lint:sdk && npm run lint:imports && npm run test:lint",
     "lint:code": "oxlint .",
+    "lint:sdk": "oxlint --type-aware sdk",
     "lint:imports": "node scripts/lint-imports.mjs",
     "test:lint": "node scripts/test-lint.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test --test-timeout=20000 test/*.spec.ts test/*.spec.mjs && node --test --test-timeout=35000 test/relay-deadline.ts",
+    "test": "node --test --test-timeout=$(node -p 'parseInt(process.versions.node) < 24 ? 90000 : 60000') test/*.spec.ts test/*.spec.mjs && node --test --test-timeout=35000 test/relay-deadline.ts",
     "test:ui": "cd plugin && claude plugin test .",
     "e2e": "node test/e2e.ts"
   },
@@ -53,6 +58,7 @@
     "oxc-parser": "^0.162.0",
     "oxc-resolver": "^11.25.0",
     "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "7.1.2000",
     "typescript": "^7.0.2",
     "ws": "8.23.2",
     "zod": "^4.6.7"

@@ -55,7 +55,6 @@ export class Fleet {
   private closedIds: { id: string; key: string; shortId: string }[] | undefined = [];
   private stopping = false;
 
-  /** agents.json problems found at startup, shown in the pane. */
   readonly configIssues: string[];
   constructor(agents: Record<string, AgentSpec>, configIssues: string[] = []) { this.agents = agents; this.configIssues = configIssues; }
 
@@ -69,7 +68,6 @@ export class Fleet {
       const profile = specialist ? specialistProfile(agent, spec) : access(agent, spec, this.defaults.snapshot, { permission, sandbox }).spec;
       return new Session(agent, profile, cwd, resolveSandbox(agent, profile, sandbox));
     } catch (e) {
-      // No CLI has run yet, so nothing here can carry its output.
       throw e instanceof Refusal ? e : new Refusal(errText(e));
     }
   }
@@ -83,7 +81,7 @@ export class Fleet {
       await s.close();
       throw new SessionIdentityError("The agent returned an unsafe session id or one already in use; existing session preserved");
     }
-    // Never publish a Team session in the map reachable by agent_* or Direct, even during start.
+    // Team sessions must stay inaccessible to agent_* and Direct, even during start.
     if (manager) {
       this.metadata.set(s, { version: 0, created: Date.now(), ...manager });
       this.sessions.set(s.id, s);

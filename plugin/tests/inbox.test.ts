@@ -1,6 +1,7 @@
 import { expect, mock, test, type Engine } from "claude-code/testing";
 import type { AgentInfo, On } from "claude-code";
 import { browser, sameTarget, sessions } from "../hooks/session-list";
+import { isAsk } from "../hooks/model";
 import { dockRows, paneAt } from "./dock-rows";
 import { installChecked } from "./installed";
 import type { AgentRow, Manager } from "../types";
@@ -68,6 +69,12 @@ async function setup($: Engine, on: On, rows: AgentRow[], agents: AgentInfo[] = 
   const refresh = () => $.command.run({ command: "shipgang", args: "", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   await refresh();
   const ui = await $.ui.mount(pane);
+  // These start from the list: with one session waiting /shipgang opens it at its question, and Back leads to the list.
+  const waiting = rows.filter(isAsk);
+  if (waiting.length === 1 && await ui.find({ key: "permission-text" })) {
+    s.reads.length = 0;
+    await ui.press({ key: "row:" + waiting[0]!.id });
+  }
   const press = (key: string) => ui.press({ key });
   const labels = async () => (await ui.findAll({ type: "Text" })).map(n => n.text).join(" ");
   return { ui, s, clock, press, labels, refresh };
@@ -209,7 +216,8 @@ for (const source of ["native", "board"]) test("Slow " + source + " roster canno
   const block = () => { started(); return stall; };
   if (board) s.stallBoard = block;
   else s.stallNative = block;
-  s.rows = [request];
+  // Not a waiting one, which /shipgang would open: this is about the list beside a slow roster.
+  s.rows = [{ ...request, requestKind: undefined }];
   const opening = refresh();
   await ready;
   try {

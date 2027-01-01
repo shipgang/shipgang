@@ -156,8 +156,15 @@ test("losing only the tool connection immediately ends mail and claims without a
   await a.mutate(mail);
   const cursor = (await a.page()).current!.latest;
   await a.control({ op: "reply_run", ...run, ...await a.ref(), requestId: pending.id, answer: "ok" });
-  const { events } = await a.call("team_wait", { board: "work", epoch: 1, cursor, timeout_ms: 3000 });
-  assert.equal(events[0].kind, "session.tools_lost");
+  // The worker closes its tools, then asks again: two pipes, so either event may be first.
+  const seen: string[] = [];
+  for (let after = cursor; !seen.includes("session.tools_lost");) {
+    const { events, cursor: next } = await a.call("team_wait", { board: "work", epoch: 1, cursor: after, timeout_ms: 3000 });
+    assert.ok(events.length, "no tools_lost within 3 s, after " + seen.join(", "));
+    seen.push(...events.map((e: { kind: string }) => e.kind));
+    after = next;
+  }
+  assert.deepEqual(seen.filter(kind => kind !== "session.needs_input"), ["session.tools_lost"]);
   assert.equal((await a.call("team_read", { tab: "inbox" })).events[0].undelivered, true);
   assert.equal((await a.call("team_read", { tab: "claims" })).claims[0].stale, true);
   assert.equal((await a.page()).tasks[0].state, "running");

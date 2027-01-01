@@ -14,11 +14,9 @@ import { LIST_MS, mentions, runTool, SPEC } from "./tool";
 const LIST_WAIT_MS = 1500;
 const UNKNOWN = "Not known whether it was shown here. Offer it again after the reservation runs out.";
 
-/** `previous`: the conversation that ended last, whose threads go on in the next one. */
 type Life = { stopBeat?: () => void; previous: string; asked: number };
 
-// A /clear, a resume or a branch goes on in this process under a new session id with no session.start. Its hook
-// names the new id: $.session.id() still answers the old one after a resume or a branch.
+// Clear, resume and branch can change the ID without session.start; session.id() may stay stale.
 async function begin($: EngineInterface, here: Here, lock: ReadLock, life: Life, relay: Relay, cwd: string, sid?: string) {
   const { typed, title } = here.alive;
   const [id, project, now] = await Promise.all([sid ?? $.session.id(), projectOf($, cwd), $.clock.now()]);
@@ -27,56 +25,48 @@ async function begin($: EngineInterface, here: Here, lock: ReadLock, life: Life,
   if (here.id && here.id !== id) await leave($, here, lock, life, true);
   life.previous = "";
   Object.assign(here, { id, project: project.key, projectName: project.name });
-  // The same person sits at this terminal, so it stays the one they typed in last.
   here.alive = { project: project.key, started: now, beat: now, typed, polled: 0, title, name: project.name };
-  // A first conversation has nothing to undo; a later one may be an id the person had set to not shared.
   if (previous) await follow($, here, relay).catch(() => undefined);
   else here.shared = shared;
   await look($, here).catch(() => undefined);
   life.stopBeat?.();
-  // Asleep, a terminal is on no page, so nobody changes its choice.
   life.stopBeat = $.clock.every(BEAT_MS, () => void look($, here).then(() => here.since ? follow($, here, relay) : undefined).catch(() => undefined)).cancel;
-  // Not awaited: on a big store it reads every record, and a /clear should not wait for that. The old id stays
-  // present until its threads are this one's: an answer to them that comes meanwhile waits, and no other terminal takes it.
+  // Do not block /clear on the store scan. Keep the old ID alive until its reply routes move.
   if (previous && previous !== id) {
     void moveThreads($, previous, id).catch(() => undefined)
       .then(() => $.fs.remove(here.files.alive + "/" + previous + ".json")).catch(() => undefined);
   }
 }
 
-/** What Claude is told about contacts; nothing for a session that has no tools of it. The notes' text ends with the other. */
 async function contextOf($: EngineInterface, here: Here) {
   if (here.since && here.shared && await joined($).catch(() => undefined)) return NOTES_CONTEXT;
   return here.connector && here.tools ? ASK_CONTEXT : undefined;
 }
 
-/** `goesOn`: a /clear, a resume or a branch, after which this terminal has another id. */
-async function leave($: EngineInterface, here: Here, lock: ReadLock, life: Life, goesOn = false) {
+async function leave($: EngineInterface, here: Here, lock: ReadLock, life: Life, continuesInProcess = false) {
   life.stopBeat?.();
   life.stopBeat = undefined;
   const gone = here.id;
-  // Until the next conversation starts, this process is no terminal anyone may pick.
   here.id = "";
   if (gone) life.previous = gone;
-  if (gone && here.since && !goesOn) await $.fs.remove(here.files.alive + "/" + gone + ".json").catch(() => undefined);
+  if (gone && here.since && !continuesInProcess) await $.fs.remove(here.files.alive + "/" + gone + ".json").catch(() => undefined);
   here.pending.clear();
   here.entered.clear();
   await reset($, lock);
 }
 
 export type Terminal = { here: Here; lock: ReadLock; relay: Relay };
-/** Made by the caller, which needs it for the Machines page and the /shipgang words: Claude Code lets a call that takes `on` hand nothing back. */
+// Claude Code does not return state from hook registration; the caller owns it.
 export function terminal(): Terminal {
   const here: Here = {
     id: "", project: "", projectName: "", alive: { project: "", started: 0, beat: 0, typed: 0, polled: 0 }, pending: new Map(), entered: new Set(),
     files: { alive: "", active: "", pruned: "", unshared: "" }, since: 0, shared: true, queue: Promise.resolve(), named: new Map(), specs: [SPEC, SEARCH_SPEC, NOTES_SPEC],
   };
-  return { here, lock: { locked: false }, relay: { terminal: crypto.randomUUID().replaceAll("-", "").slice(0, 6), removed: false } };
+  return { here, lock: { locked: false }, relay: { terminal: crypto.randomUUID().replaceAll("-", "").slice(0, 6), removed: false, held: new Map(), listed: new Map() } };
 }
 
-/** The hooks for agents and apps run beneath these in the same plugin, and Claude Code skips a failing hook per plugin:
- * `after` runs although they threw, and their error is the one thrown. */
-async function though<T>(beneath: Promise<T>, after: () => Promise<void>): Promise<T> {
+// Claude Code skips a failing hook per plugin; run both sides and preserve the inner error.
+async function afterInnerHook<T>(beneath: Promise<T>, after: () => Promise<void>): Promise<T> {
   let result: T;
   try { result = await beneath; } catch (error) {
     await after().catch(() => undefined);
@@ -93,7 +83,6 @@ export function register(on: On, { here, lock, relay }: Terminal) {
 
   on("engine.create", async (_, e, next) => {
     const beneath = await next(e);
-    // What answers when no connector does. deliver is this plugin's own hook; failing it here never says "elsewhere".
     const contacts: Contacts = {
       list: async () => [],
       send: async () => ({ status: "offline", say: "No connector here knows this person." }),
@@ -103,30 +92,26 @@ export function register(on: On, { here, lock, relay }: Terminal) {
     return { ...beneath, contacts };
   });
   on("contacts.deliver", async ($, e) => {
-    // Only a connector delivers. In the queue, so two first messages keep their order.
+    // Serialize setup so two initial connector messages keep their order.
     here.queue = here.queue.then(() => meet($, here));
     return { value: await deliver($, here, lock, e) };
   })
     .catch(() => ({ deny: UNKNOWN }));
 
-  on("session.start", { cwd: ANY }, ($, e, next) => though(next(e), async () => {
+  on("session.start", { cwd: ANY }, ($, e, next) => afterInnerHook(next(e), async () => {
     if (!here.files.alive) here.files = await filesOf($);
-    // The session's id and its choice first: a session that is not shared never asks the relay.
     await begin($, here, lock, life, relay, e.cwd).catch(() => undefined);
     // claude -p never hosts: its relay would end with the one answer.
     await startRelay($, here, lock, relay, e.isInteractive ? () => tend($, relay) : undefined);
     if (here.since) void prune($, here.files).catch(() => undefined);
   }));
-  // The context is built once per conversation, so it costs no turn after the first; a machine that joins later, or
-  // tools that come later, are told with the next prompt.
   const hint: { built: boolean; told?: string } = { built: false };
-  on("classic.SessionStart", { hook_event_name: "SessionStart" }, ($, e, next) => though(next(e), async () => {
-    // After a /clear the next context is built anew and says it itself.
+  on("classic.SessionStart", { hook_event_name: "SessionStart" }, ($, e, next) => afterInnerHook(next(e), async () => {
     if (e.source === "clear") hint.built = false;
     const id = here.id, title = here.alive.title;
     if (e.source === "clear" || e.source === "resume" || e.source === "fork") await begin($, here, lock, life, relay, await $.session.cwd(), e.session_id);
     here.alive.title = e.session_title || undefined;
-    // The relay addresses messages by both: the ask it holds would carry the old ones for up to 25 s.
+    // A held relay ask would keep routing by the old ID or title for up to 25 s.
     if (here.id !== id || here.alive.title !== title) kick(relay);
   }));
   // A /rename reaches the hooks with the next prompt.
@@ -139,8 +124,7 @@ export function register(on: On, { here, lock, relay }: Terminal) {
   });
   mentions(on, here);
   on("session.end", { reason: ANY }, async ($, e, next) => {
-    // Beside the hooks beneath, not before them: Claude Code gives a close one span for all of it, and a relay that
-    // does not answer would leave them none.
+    // Claude Code shares one close deadline across hooks; a slow relay must not starve the others.
     const [ended] = await Promise.all([next(e), leave($, here, lock, life, e.reason === "clear" || e.reason === "resume").then(() => endRelay($, relay, e.reason))]);
     return ended;
   });
@@ -153,12 +137,11 @@ export function register(on: On, { here, lock, relay }: Terminal) {
   });
   on("prompt.submit", { text: ANY }, async ($, e, next) => {
     const now = await $.clock.now();
-    // The engine tells nobody what a loaded plugin hooks, and a connector has people only once its own start is over and
-    // someone signed in. So a session without the tools asks with a prompt, in time for that turn to have them.
+    // The host does not expose installed hooks, and a connector may only list people after sign-in.
     if (!here.tools && now - life.asked >= LIST_MS) {
       life.asked = now;
       const met = $.contacts.list({}).then(people => meet($, here, people), () => undefined);
-      // A prompt does not hang on a connector's slow server: a list that comes later gives the next prompt the tools.
+      // A slow connector must not stall the prompt.
       await Promise.race([met, $.clock.sleep(LIST_WAIT_MS)]);
     }
     const person = e.origin.kind === "composer" || e.origin.kind === "bridge";
@@ -170,7 +153,7 @@ export function register(on: On, { here, lock, relay }: Terminal) {
     if (person) {
       here.alive.typed = now;
       void beat($, here).catch(() => undefined);
-      // The person comes first: their words get a turn without the lock.
+      // Typed words must not wait under the read-only lock.
       if (lock.locked && !e.wait && e.turnId && e.turnId === lock.turn) await $.turn.abort({ turnId: e.turnId }).catch(() => undefined);
     }
     return next(e);
@@ -202,7 +185,7 @@ export function register(on: On, { here, lock, relay }: Terminal) {
     return { result: await searchProject($, e.query) };
   }).catch(() => ({ deny: "Search is unavailable. Use Read." }));
 
-  // Offered as message_contact is: the engine keeps an answer for the conversation, so a join or a shown message must not hide it for good; the run refuses those.
+  // Tool discovery is cached per conversation; enforce delivery and join state at run time.
   on("tool.offer", { tool: NOTES }, (_, e, next) => e.agentId !== undefined || e.subagentType ? { isOffered: false } : next(e))
     .catch(() => ({ isOffered: false }));
   on("tool.run", { tool: NOTES }, async ($, e) => {

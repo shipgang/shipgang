@@ -1,7 +1,4 @@
-// Fake ACP agent over ndjson stdio for offline Session tests.
-// FAKE_MODE: normal (default) | hang-new | resume-fail | two-perms | crash | yolo | slow | slow-text | report | set-mode-fail | config-mode | config-stuck
-// Extra modes: commands | question | excerpt | reject-only
-// Grok-like: sends _x.ai turn_completed (usage) and prompt_complete before the prompt reply.
+// The fake sends Grok completion events before the prompt reply to exercise early settlement.
 import { linkSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 

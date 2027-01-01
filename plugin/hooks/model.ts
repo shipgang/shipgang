@@ -8,6 +8,12 @@ export const active = (r: AgentRow) => r.status === "running" || r.status === "n
 export const short = (r: AgentRow) => r.id.replace(/-/g, "").slice(-ID_SUFFIX);
 export const clean = (s: string) => s.replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trim();
 
+export function isAsk(row: AgentRow) {
+  const kind = row.requestKind ?? row.pending?.kind;
+  return !!row.instance && row.origin !== "team" && row.status === "needs_input"
+    && (kind === "permission" || kind === "question" && !row.accessWarning);
+}
+
 // A normalized label can name a different worktree. Keep quoted paths reversible even at line wraps.
 const HEX = 16;
 export function quotedPath(path: string) {

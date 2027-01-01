@@ -14,16 +14,13 @@ type Target = { session: string; revision: string };
 const PICK_SIZE = 6;
 const MAX_FILTER = 80;
 const SHORT_ROWS = 10;
-// Input label row, action row and one row for a receipt or command hints.
 const EARLIER_ROWS = 4;
 const MAX_REPLY_ROWS = 8;
 const TALL = 20;
 const MAX_PROMPT_ROWS = 4;
 const NARROW = 34;
 const WIDE = 56;
-// Below this height every row carries content; blocks sit flush.
 const GAP_ROWS = 18;
-// Few enough that FILES is on screen when Details opens; the transcript holds the rest.
 const ACTIVITY_ROWS = 3;
 const PREVIEW_CHARS = 2048;
 const RESET = { picker: "", filter: "", offset: 0, confirm: "", rename: "", option: "", notice: "" };
@@ -41,7 +38,6 @@ export function copyPath($: EngineInterface, e: Pane, key: string, path: string,
   }}>{kind === "log" ? "Copy path to full log" : "Copy " + kind + " path"}</Button>;
 }
 
-// The message box and its action row must stay on screen, so the chat takes only the rows left over.
 async function chat($: EngineInterface, e: Pane, ui: ManagerUI, row: AgentRow, room: number) {
   const { Box, Button, Text } = $.ui.resolve(e);
   const { scroll } = e.props;
@@ -58,7 +54,6 @@ async function chat($: EngineInterface, e: Pane, ui: ManagerUI, row: AgentRow, r
     <Text dimColor={dim} maxLines={max}><Text bold color={color}>{who} · </Text>{text}</Text>;
   const asker = (origin: string) => origin === "user" ? "You" : "Claude";
   const config = !row.accessWarning && row.configNotice && <Text color="warning">{row.configNotice}</Text>;
-  // A waiting question is the one thing to act on, so it leads.
   const editorFirst = !!row.pending;
   const editorRows = size.rows + Number(gaps);
   let rest = room - (editorFirst ? 0 : editorRows) - Number(!!config);
@@ -67,10 +62,8 @@ async function chat($: EngineInterface, e: Pane, ui: ManagerUI, row: AgentRow, r
   rest -= Number(current) + Number(more);
   const earlierShown = earlier ? turns.slice(0, -1).slice(-Math.max(1, Math.floor((rest - 2) / EARLIER_ROWS))) : [];
   rest -= earlierShown.length * EARLIER_ROWS;
-  // The agent's reply outranks the task it was given, so the task is cut first.
   const { width } = paneGrid(e);
   const wrapped = (text = "") => text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(labelCells(agent + " · " + line) / width)), 0);
-  // In the shortest panes the chat gives way entirely so the box and its Send stay on screen.
   const lines = Math.max(0, Math.min(MAX_REPLY_ROWS, response ? wrapped(response.slice(0, PREVIEW_CHARS)) : 1, rest > 1 ? rest - Number(!!latest) : rest));
   const prompt = Math.max(0, Math.min(compact ? 1 : scroll.bodyRows < TALL ? 2 : MAX_PROMPT_ROWS, rest - lines));
   return <Box flexDirection="column">
@@ -145,7 +138,6 @@ async function settings($: EngineInterface, e: Pane, ui: ManagerUI, row: AgentRo
   const choiceKey = (id: string) => "config:" + target.revision + ":" + id;
   const picking = row.settings?.find(c => c.writable && choiceKey(c.id) === ui.picker);
   if (!frozen && picking) return { picking: picker($, e, ui, picking, target) };
-  // Mode repeats the session's permission, which the top rows already show beside the sandbox.
   const choices = row.settings?.filter(c => c.id.toLowerCase() !== "mode") || [];
   const actions = <Box flexDirection="column">
     {ui.option === renameKey ? <Box flexDirection="column">
@@ -221,8 +213,6 @@ async function details($: EngineInterface, e: Pane, ui: ManagerUI, row: AgentRow
   </Box>;
 }
 
-// One way back and one main action: everything about the session beyond its chat sits in Details.
-// Every screen below Sessions names where its way back goes and how many asks wait there.
 export function backTo(origin: string, asks: number, narrow: boolean) {
   const place = "‹ " + (narrow && origin === "All sessions" ? "All" : origin);
   return [place, asks > 0 ? narrow ? " " + asks + "!" : " · " + asks + (asks === 1 ? " ask" : " asks") : ""] as const;
@@ -255,12 +245,10 @@ export async function detail($: EngineInterface, e: Pane, ui: ManagerUI, row: Ag
   const named = setting?.options.find(o => o.value === setting.current)?.name || setting?.current || row.telemetry?.mode;
   const mode = named && clean(named);
   const access = [sandbox, mode].filter(Boolean).join(" · ");
-  // The sandbox is what a reader must not miss, so it never yields to the task or the mode.
   const reach = <Box flexShrink={0}><Text color={ink.quiet}>{sandbox || mode}</Text></Box>;
   const rest = sandbox && mode && <Box flexShrink={1}><Text color={ink.quiet} wrap="truncate-end">· {mode}</Text></Box>;
   const name = clean(row.alias || row.agent) + (row.label ? " · " + clean(row.label) : "");
   const stop = !open && active(row) && await turnControl($, e, row, "stop-chat", narrow || short);
-  // Answering needs the question and its choices more than the sandbox and mode, which the Details tab still shows.
   const fold = !open && question && short && !wide;
   const reachRow = !wide && !fold && !!(access || stop);
   const back = <Button plain key="tab:chat" onPress={async () => {

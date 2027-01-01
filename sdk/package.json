@@ -1,0 +1,49 @@
+{
+  "name": "@shipgang/sdk",
+  "version": "0.1.1",
+  "description": "Ask and answer ShipGang sessions from any app or service",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/shipgang/shipgang/tree/main/sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shipgang/shipgang.git",
+    "directory": "sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/shipgang/shipgang/issues"
+  },
+  "keywords": [
+    "shipgang",
+    "claude-code",
+    "agents",
+    "ipc",
+    "relay"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "shipgang-relay": "dist/relay.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p . && cp ../plugin/dist/relay.mjs ../plugin/dist/relay.mjs.LICENSE.txt dist/",
+    "prepack": "npm run --silent build"
+  },
+  "dependencies": {
+    "p-timeout": "8.1.0",
+    "valibot": "1.6.0"
+  }
+}

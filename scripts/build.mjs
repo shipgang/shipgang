@@ -1,14 +1,12 @@
-// Bundles each CLI into self-contained files for the Claude plugin, which is installed by copying
-// plugin/ (no npm install) and so can't resolve node_modules. Usage: node scripts/build.mjs [outdir]
+// A copied plugin has no node_modules; each CLI must be self-contained.
 import { build } from "esbuild";
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// legalComments: "none" drops licence headers from the bundles, so the licences of the packages they
-// include ship as a file beside them. A package with no licence file fails the build.
+// Bundle minification strips licence headers; distribute third-party licences beside the bundles.
 function writeNotices(metafile, file, bundled) {
   const dirs = new Set(Object.keys(metafile.inputs).map(input => input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean));
   if (!dirs.size) return;
@@ -24,7 +22,7 @@ function writeNotices(metafile, file, bundled) {
 
 export async function bundle(outdir) {
   const { metafile } = await build({
-    entryPoints: { channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts" },
+    entryPoints: { channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts", relay: "src/relay/main.ts" },
     outdir,
     absWorkingDir: root,
     outExtension: { ".js": ".mjs" },
@@ -40,6 +38,9 @@ export async function bundle(outdir) {
     metafile: true,
   });
   writeNotices(metafile, join(outdir, "THIRD_PARTY_NOTICES.txt"), "the .mjs files in this directory");
+  // The SDK package ships relay.mjs alone, so it needs the licences of what that one file bundles.
+  const [, relay] = Object.entries(metafile.outputs).find(([path]) => basename(path) === "relay.mjs");
+  writeNotices({ inputs: relay.inputs }, join(outdir, "relay.mjs.LICENSE.txt"), "relay.mjs");
 }
 
 export async function bundleMessage(outfile) {

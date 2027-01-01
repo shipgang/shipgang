@@ -8,21 +8,20 @@ import { ResolverFactory } from "oxc-resolver";
 const layers = {
   types: ["types"],
   shared: ["shared", "types"],
-  config: ["types"],
-  domain: ["domain", "config", "types"],
-  platform: ["platform"],
-  channel: ["channel", "messaging", "domain", "platform", "shared", "contacts"],
-  messaging: ["messaging", "types", "shared", "platform"],
-  team: ["team", "platform", "messaging", "types"],
-  // The manifest's engines range is the one source for the oldest supported Claude Code.
-  mcp: ["mcp", "platform", "team", "domain", "config", "types", "shared", ".claude-plugin"],
-  entry: ["mcp", "domain", "messaging", "config", "types"],
+  config: ["types", "sdk"],
+  domain: ["domain", "config", "types", "sdk"],
+  platform: ["platform", "sdk"],
+  channel: ["channel", "messaging", "domain", "platform", "shared", "contacts", "sdk"],
+  messaging: ["messaging", "types", "shared", "platform", "sdk"],
+  team: ["team", "platform", "messaging", "types", "sdk"],
+  mcp: ["mcp", "platform", "team", "domain", "config", "types", "shared", ".claude-plugin", "sdk"],
+  entry: ["mcp", "domain", "messaging", "config", "types", "sdk"],
   hooks: ["hooks", "types", "shared", "contacts"],
   tests: ["tests", "hooks", "types"],
-  // Messages between machines, in the same plugin: the hooks call it, and it never reaches back into them.
   contacts: ["contacts", "types", "shared"],
-  // The example connector the contacts tests load: a plugin of its own, which depends on this one.
   connector: ["connector", "contacts", "types"],
+  relay: ["relay", "sdk"],
+  sdk: ["sdk"],
 };
 
 function layer(path) {
@@ -33,11 +32,13 @@ function layer(path) {
   if (root !== "src") return root;
   if (["index.ts", "watch.ts", "message.ts", "intent.ts", "worker.ts"].includes(part)) return "entry";
   if (part === "config.ts") return "config";
-  if (part === "channel" || part === "platform" || part === "messaging" || part === "mcp" || part === "team") return part;
+  if (part === "channel" || part === "platform" || part === "messaging" || part === "mcp" || part === "team" || part === "relay") return part;
   return "domain";
 }
 
+// The examples import the SDK by its package name; a fresh checkout has no sdk/dist, so read its source.
 const resolver = new ResolverFactory({
+  alias: { "@shipgang/sdk": [resolve("sdk/src/index.ts")] },
   conditionNames: ["node", "import", "default"],
   extensions: [".ts", ".tsx", ".d.ts", ".js", ".mjs"],
 });

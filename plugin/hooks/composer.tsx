@@ -79,7 +79,6 @@ async function question($: EngineInterface, e: RenderInput<"Pane">, row: AgentRo
   const label = short && !inlinePager ? "▌ ? " : QUESTION_LABEL;
   const available = Math.max(2, width - label.length - 2);
   const items = asked ? choices($, e, row, key, asked) : [];
-  // A structured question takes every row above the reply box, so it pages only when it really does not fit.
   const fit = asked && room !== undefined ? Math.max(1, room - (short ? 1 : 2) - 1) : legacy;
   const lines = asked ? items : permissionLines(pending.text, available, true);
   const paged = lines.length > fit;
@@ -107,7 +106,6 @@ async function question($: EngineInterface, e: RenderInput<"Pane">, row: AgentRo
   </Box>;
 }
 
-// One row per item, so paging never splits a line. A choice fills the reply only when it can answer just one question.
 function choices($: EngineInterface, e: RenderInput<"Pane">, row: AgentRow, key: string, asked: NonNullable<NonNullable<AgentRow["pending"]>["questions"]>) {
   const { Text, Button } = $.ui.resolve(e);
   const width = e.props.bodyColumns;
@@ -127,7 +125,6 @@ function choices($: EngineInterface, e: RenderInput<"Pane">, row: AgentRow, key:
     }
     const options = q.options ?? [];
     const pad = Math.max(0, ...options.map(o => labelCells(o.label)));
-    // A narrow pane gives descriptions their own full-width lines; a side column there leaves one word per row.
     const side = pad + CHOICE_INDENT <= width / 3;
     const indent = side ? pad + CHOICE_INDENT : 2;
     options.forEach((o, i) => {
@@ -171,7 +168,6 @@ export async function loadChatAndFocus($: EngineInterface, target: AgentRow, ser
   return true;
 }
 
-// size.room is the chat's height; size.rows reports the rows drawn below a question so the chat can give way to the box and its Send.
 export async function agentComposer($: EngineInterface, e: RenderInput<"Pane">, row: AgentRow, size: { rows: number; room?: number } = { rows: 0 }) {
   const { Box, Button, Text, Input } = $.ui.resolve(e);
   if (!row.instance || !row.revision) return <Text dimColor>Waiting for session details…</Text>;
@@ -217,7 +213,6 @@ export async function agentComposer($: EngineInterface, e: RenderInput<"Pane">, 
     ? row.commands?.filter(name => name.startsWith(value.slice(1))).slice(0, MAX_HINTS) : undefined;
   const width = e.props.bodyColumns;
   const cells = (text = "") => Math.max(1, Math.ceil(labelCells(text) / Math.max(1, width)));
-  // An empty box draws no actions: two dim buttons side by side read as one.
   const typed = !!value.trim();
   const actions = typed || (inlineReceipt && !!status);
   const cost = tight ? "May cost" : "May cost money";

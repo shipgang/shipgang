@@ -122,7 +122,6 @@ function validPool(pool: TeamPool, query: TeamQuery, target?: TeamTask, run?: Te
         && item.sandboxes.every(required) && (!item.sandbox || item.sandboxes.includes(item.sandbox)))));
 }
 
-// A locked offer starts only with the access the server itself reported.
 export function startable(pool: TeamPool | undefined, choice: { agent: string; permission?: string }) {
   const offer = pool?.catalog?.find(a => a.agent === choice.agent);
   return offer && !(offer.locked && choice.permission !== offer.permission) ? offer : undefined;

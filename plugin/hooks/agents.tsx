@@ -6,7 +6,6 @@ import { managerPage } from "./manager";
 import { getView, selectedId } from "./state";
 import { getManager } from "./manage";
 
-// Screens below Sessions draw their own way back, so the page tabs give way to them.
 export async function sessionScreen($: EngineInterface) {
   const [view, health, selected, ui] = await Promise.all([getView($), diagnostics($), selectedId($), getManager($)]);
   if (health) return true;
@@ -28,6 +27,6 @@ export async function agentsPage($: EngineInterface, e: RenderInput<"Pane">) {
   if (view.starting) return <Text dimColor>Starting…</Text>;
   if (notice) return recovery($, e, notice);
   if (manager) return managerPage($, e, manager, view, chosen);
-  // A list read for another page carries no manager; the next refresh for this page does.
+  // A snapshot from another page may omit manager state.
   return <Text dimColor>Refreshing sessions…</Text>;
 }

@@ -1,12 +1,11 @@
 import type { EngineInterface } from "claude-code";
-import { NAME, UUID } from "../shared/channel";
+import { UUID } from "../shared/channel";
+import { validName } from "./channel-tools";
 
-// v1 was agreed to under "You review every reply".
+// Consent to manually reviewed replies must not authorize automatic replies.
 const KEY = "local-terminal-v2";
 const choice = { plugin: "shipgang", key: "localChoice" } as const;
 const EPOCH_MS = 1000;
-const SHORT_ID = 8;
-export const localName = (id: string) => "session-" + id.slice(0, SHORT_ID);
 export type Preference = { epoch: string; automatic: boolean; version: number };
 
 async function generation($: EngineInterface, revoke?: string) {
@@ -36,20 +35,33 @@ export async function stopAllLocal($: EngineInterface, pref: Preference) {
   await $.store.delete(KEY, { ifVersion: pref.version }).catch(() => {});
 }
 
-export async function sessionChoice($: EngineInterface, sessionId: string, alias = "") {
-  const result = await $.state.set(choice, { sessionId, alias }, { lasts: "transcript" });
+export async function sessionChoice($: EngineInterface, sessionId: string, alias = "", stopped?: true) {
+  const result = await $.state.set(choice, { sessionId, alias, ...stopped && { stopped } }, { lasts: "transcript" });
   if (!result.isSet) throw new Error("Session choice not saved");
 }
 
-export async function automaticLocal($: EngineInterface, expected?: string) {
+// Stop here holds for the session, also for a name it took on purpose, until the person starts sharing in it again.
+export async function stoppedHere($: EngineInterface, sessionId: string) {
+  const held = (await $.state.get(choice)).value;
+  return held?.sessionId === sessionId && held.stopped === true;
+}
+
+// Local is on for this account and can run in this session.
+export async function localHere($: EngineInterface) {
   const saved = await $.store.get(KEY);
   if (typeof saved !== "string" || !UUID.test(saved)) return;
-  const [info, sessionId, held, legacy] = await Promise.all([$.session.info(), $.session.id(), $.state.get(choice),
-    $.state.get({ plugin: "shipgang", key: "share" })]);
-  if (info.isHosted !== false || info.isWorkspaceRemote || !UUID.test(sessionId) || expected && expected !== sessionId
-    || legacy.value?.value) return;
-  const alias = held.value?.sessionId === sessionId ? held.value.alias : localName(sessionId);
-  if (!alias || !NAME.test(alias)) return;
+  const [info, legacy] = await Promise.all([$.session.info(), $.state.get({ plugin: "shipgang", key: "share" })]);
+  if (info.isHosted !== false || info.isWorkspaceRemote || legacy.value?.value) return;
   const pref = await preference($);
-  if (pref.automatic && pref.epoch === saved) return { sessionId, alias, pref };
+  if (pref.automatic && pref.epoch === saved) return pref;
+}
+
+export async function automaticLocal($: EngineInterface, expected: string | undefined, named: () => Promise<string[]>, here?: Preference) {
+  const [sessionId, held] = await Promise.all([$.session.id(), $.state.get(choice)]);
+  if (!UUID.test(sessionId) || expected && expected !== sessionId) return;
+  const pref = here ?? await localHere($);
+  if (!pref) return;
+  // The name chosen on the page for this session, empty once stopped here; otherwise the session's own.
+  const names = held.value?.sessionId === sessionId ? [held.value.alias] : await named();
+  if (names.length && names.every(validName)) return { sessionId, names, pref };
 }

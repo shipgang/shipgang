@@ -21,7 +21,7 @@ function components(path: string) {
   return parts;
 }
 
-// Probe a known name on this volume, without writing a case-test file into the worktree.
+// Detect the volume’s case rules without writing into the worktree.
 function insensitive(path: string, root: BigIntStats) {
   while (dirname(path) !== path) {
     const parent = dirname(path);

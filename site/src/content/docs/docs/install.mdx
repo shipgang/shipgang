@@ -1,51 +1,53 @@
 ---
 title: "Install ShipGang"
-description: "Check release availability, prepare an agent account and verify the plugin connection in Claude Code."
-sidebar:
-  order: 2
+description: "Install ShipGang in Claude Code, update it without restarting Claude Code, or remove it with all its data."
 ---
 
 import Install from "../../../components/release/Install.astro";
 
-<Install />
-
-The plugin includes the server and the terminal pane. Enter plugin commands in Claude Code, not in your shell.
-
-It also carries [messages between your own machines](/docs/machines/), which stay off until you connect them in the **Machines** tab.
-
 ## What you need
 
-- Claude Code 2.1.354 or newer in a terminal. The pane works with the keyboard or the mouse. [Using an older version?](/docs/troubleshooting/#claude-code-is-too-old)
-- Node.js 22.18 or newer. For Pi, use 22.19 or newer.
-- One [supported agent](/docs/agents/) with a login or provider. For the [first task](/docs/first-task/), use a Codex login or gateway.
+- Claude Code 2.1.354 or newer in a terminal, Git and Node.js 22.18 or newer (22.19 for Pi). [Using an older Claude Code?](/docs/troubleshooting/#claude-code-is-too-old)
+- To delegate, [one configured agent](/docs/agents/) with its CLI on `PATH`. Codex and Pi start through `npx`, which may download packages on first use.
 
-Put `node`, `claude` and your agent’s CLI on `PATH` before starting Claude Code. Codex and Pi use `npx` instead of a global CLI. It must be on `PATH` and may download packages.
+## Install
 
-Check [default permissions](/docs/access/) before sending work. Antigravity, Muse Code and Codex start with full access. Agents can charge your account.
+In Claude Code, enter these commands one at a time, and choose **Install for you** when prompted.
 
-## Linux requirements
+<Install />
 
-ShipGang uses these exact paths on Linux. Adding a different location to `PATH` won’t work.
-
-| Program | What happens if it’s missing |
-| --- | --- |
-| `/usr/bin/flock` (util-linux) | Boards, Local sharing, live chat registration and Auto-connect don’t work. |
-| `/usr/bin/python3` | Auto-connect can’t save rules. It leaves the instruction file unchanged. |
-| `/usr/bin/lsof` | **Find terminal** can miss running Antigravity sessions without saying why. |
-| `/usr/bin/mkfifo` (coreutils) | The message relay can’t send messages or deliver questions from local or paired apps. |
-
-The base Ubuntu 24.04 container image includes `flock` and `mkfifo`, but not `python3` or `lsof`.
-
-## If you already have the plugin
-
-1. After installing ShipGang, restart Claude Code. Open `/mcp` and look for `plugin:shipgang:shipgang` marked as connected. Don’t add a second copy of the server manually.
-2. Enter `/shipgang`. You should see the pane. Open **Settings → Diagnostics** and look for **ShipGang connected**.
-3. Click **CLIs**. For Codex, **npx only** means the launcher is available. **Needs npx** means it’s missing. Check your login separately, then try [your first task](/docs/first-task/).
-
-If the command is missing or the server is unavailable, [troubleshoot the connection](/docs/troubleshooting/) before launching anything.
+ShipGang works without a restart. [Send your first task](/docs/first-task/), [ask from an app](/docs/sdk/) or [connect your machines](/docs/machines/). [Pane won’t open?](/docs/troubleshooting/#the-pane-wont-open)
 
 ## Update or remove the plugin
 
-Finish active work and collect results. Stop sharing, close workers and [back up boards](/docs/files/) before changing versions. Keep the pane, server and helpers on the same version. Restart Claude Code after updating. Reloading plugins leaves the running server unchanged.
+Let running agents finish: a new version stops the old server and its agents. If the release notes say the board format changed, [back up boards](/docs/files/) first.
 
-To remove ShipGang, disable or uninstall it in `/plugin`, restart Claude Code and check `/mcp` for duplicate registrations. Don’t assume removal deletes transcripts, settings or board data.
+Enter `/plugin` and choose **Installed → ShipGang → Update now**; Claude Code reloads the plugin in that session. Or, from a shell:
+
+```sh wrap
+claude plugin marketplace update shipgang && claude plugin update shipgang@shipgang
+```
+
+Then enter `/reload-plugins` in every other open session that uses ShipGang.
+
+To remove the plugin, choose **Uninstall** there instead. Transcripts, settings and board data stay on disk.
+
+### Remove everything
+
+1. On a machine that joined your [machines](/docs/machines/), run `/shipgang leave`. On the host, choose **Stop hosting** in **Machines**, or stop the relay you [run without Claude](/docs/relay/).
+2. Turn off **Settings → Auto-connect rules**, which live in other CLIs’ instruction files, and stop sharing in **Settings → App access**.
+3. Close your sessions, saving the reports, transcripts or [boards](/docs/files/#back-up-a-board) you want.
+4. Uninstall ShipGang in `/plugin`, then restart Claude Code.
+5. Delete `~/.shipgang`, `~/.shipgang-panel`, `~/.shipgang-v1`, `~/.shipgang-live`, `~/.shipgang-peers`, `~/.shipgang-machines`, any `SHIPGANG_HOME` folder and `plugins/store/shipgang-machines` in Claude Code’s configuration folder. This can’t be undone, and on a host it deletes the relay certificate that every machine joined with.
+
+Your agents, their logins and their own files stay.
+
+## Linux requirements
+
+ShipGang runs these exact paths on Linux; another location on `PATH` won’t work.
+
+| Program | What happens if it’s missing |
+| --- | --- |
+| `/usr/bin/flock` (util-linux) | Boards, launch defaults, Local sharing, live chat, Auto-connect and the message relay don’t work. |
+| `/usr/bin/lsof` | **Find terminal** can miss running Antigravity sessions without saying why. |
+| `/usr/bin/mkfifo` (coreutils) | The message relay can’t send messages or deliver questions from local or paired apps. |

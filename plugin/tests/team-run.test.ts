@@ -129,7 +129,6 @@ for (const outcome of ["idle", "failed", "failed, then an idle worker", "lost"] 
     { agent: "grok", policy, permission, sandbox: "workspace", sandboxes: ["workspace", "read-only"] },
     { agent: "agy", policy: "Default · CLI rules, no ShipGang sandbox", permission: "default", sandboxes: [] }] };
   state.lost = outcome === "lost";
-  // With another worker assigned and ready, its Review run and Unassign wait out the start too.
   if (outcome === "idle") {
     task.assignee = other;
     Object.assign(state.pool.rows[0]!, { offer, policy });
@@ -139,7 +138,6 @@ for (const outcome of ["idle", "failed", "failed, then an idle worker", "lost"] 
   await click("run-with:grok");
   expect(state.controls).toEqual([{ op: "start_worker", ...ref, agent: "grok", launch: instance, permission, sandbox: "workspace" }]);
   if (outcome === "lost") {
-    // The unknown outcome is the board's own notice; nothing holds the page, so a second press can start again.
     expect(await ui.find({ type: "Text", text: /Outcome unknown · refresh and check the board/ })).toBeDefined();
     state.lost = false;
     await click("run-with:grok");

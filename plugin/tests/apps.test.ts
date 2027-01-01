@@ -4,42 +4,125 @@ import { dockRows, paneAt } from "./dock-rows";
 import { installChecked } from "./installed";
 
 const sessionId = "00000000-0000-4000-8000-000000000001";
-const offer = { alias: "review", app: "dashboard", code: "0123456789abcdef01234567", expires: 300000, pid: 1 };
+const request = { id: "00000000-0000-4000-8000-0000000000aa", app: "dashboard", code: "0123-4567-89AB", expires: 300000 };
 const pane = paneAt(46, 17);
+const STORE = "app-pairings-v1";
+const remembered = (held = false) => ({ [STORE]: { "/project": { lead: { receiver: "a".repeat(32), keys: [{ keyHash: "b".repeat(64), name: "demo" }] } } }, held });
+type Op = Record<string, unknown> & { op?: string };
+const ROW = /^(request|paired|listen|kept):/;
+const PAIRED_DEMO = 'paired:["lead","demo"]', PAIRED_DASHBOARD = 'paired:["review","dashboard"]';
 
-function setup(on: On, automatic = false) {
+// The helper child tells of each request; the page shows it with no press.
+async function asks(state: ReturnType<typeof setup>["state"], clock: ReturnType<typeof setup>["clock"], requests: unknown[]) {
+  state.requests = requests;
+  const last = requests.at(-1) as typeof request;
+  state.lines.push(JSON.stringify({ asks: { app: last.app, code: last.code } }) + "\n");
+  state.wake();
+  for (let i = 0; i < 5; i++) await clock.advance(0);
+}
+
+function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: boolean } = {}) {
   const clock = mock.clock(on);
-  mock.store(on, automatic ? { ...installChecked, "local-terminal-v2": sessionId } : installChecked);
-  const state = { offers: [offer], calls: 0, register: 0, sessionId, tools: [] as string[], served: [] as unknown[], toasts: [] as string[] };
+  const { held = false, ...stored } = seed;
+  mock.store(on, { ...automatic ? { ...installChecked, "local-terminal-v2": sessionId } : installChecked, ...stored });
+  const state = { requests: [] as unknown[], apps: [] as string[], register: 0, sessionId, held, tools: [] as string[], served: [] as Record<string, unknown>[],
+    ops: [] as Op[], toasts: [] as string[], lines: [] as string[], wake: () => {}, opened: 0 };
+  const out = (value: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(value), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
   on("session.start", (_, e) => ({ cwd: e.cwd }));
+  on("session.cwd", () => ({ value: "/project" }));
+  on("session.repo", () => ({ value: null }));
   on("command.register", () => ({ value: { command: "shipgang" } }));
-  on("ui.open", () => ({ value: { isPlaced: true } }));
+  on("ui.open", () => { state.opened++; return { value: { isPlaced: true } }; });
   on("ui.panes", () => ({ value: [] }));
   on("ui.toast", (_, e) => { state.toasts.push(e.text); return { value: undefined }; });
   on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
   on("session.id", () => ({ value: state.sessionId }));
   on("env.get", () => ({ value: "uds:/fixture.sock" }));
   on("process.run", (_, e) => {
-    if (e.argv[2] === "running") return { value: { exitCode: 0, stdout: JSON.stringify({ sessions: [], unavailable: [] }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
-    if (e.argv[2] === "local-epoch") return { value: { exitCode: 0, stdout: JSON.stringify(sessionId), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
-    if (e.argv[2] === "control") {
-      return { value: { exitCode: 0, stdout: JSON.stringify({ ok: true, apps: [] }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    if (e.argv[2] === "running") return out({ sessions: [], unavailable: [] });
+    if (e.argv[2] === "local-epoch") return out(sessionId);
+    if (e.argv[2] === "held") return out({ held: state.held ? JSON.parse(String(e.init?.stdin)).names : [] });
+    if (e.argv[2] === "taken") return out({ taken: [] });
+    expect(e.argv[2]).toBe("control");
+    const body = JSON.parse(String(e.init?.stdin)).data as Op;
+    state.ops.push(body);
+    if (body.op === "state") return out({ listening: !state.held, held: state.held, apps: state.apps, requests: state.requests });
+    if (body.op === "decline") {
+      state.requests = state.requests.filter(r => (r as typeof request).id !== body.id);
+      return out({ ok: true });
     }
-    expect(e.argv[2]).toBe("discover");
-    state.calls++;
-    return { value: { exitCode: 0, stdout: JSON.stringify({ offers: state.offers }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    if (body.op === "allow") {
+      const chosen = state.requests.find(r => (r as typeof request).id === body.id) as typeof request;
+      state.apps.push(chosen.app);
+      state.requests = state.requests.filter(r => r !== chosen);
+      return out({ ok: true, pairings: { receiver: "c".repeat(32), keys: [{ keyHash: "d".repeat(64), name: chosen.app }] } });
+    }
+    // Stopping declines what is open, and the child says so before it goes.
+    if (body.op === "stop" && state.requests.length) {
+      state.requests = [];
+      state.lines.push(JSON.stringify({ changed: true }) + "\n");
+      state.wake();
+    }
+    return out({ ok: true, apps: [] });
   });
   on("process.spawn", async function* (_, e) {
+    if (e.argv[2] === "hold") {
+      yield { stream: "stdout", text: JSON.stringify({ held: !state.held }) + "\n" };
+      await new Promise(() => {});
+    }
     expect(e.argv.slice(1)).toEqual([e.cwd + "/dist/channel.mjs", "serve"]);
-    state.served.push(JSON.parse(String(e.input)));
-    yield { stream: "stdout", text: JSON.stringify({ identity: "1.2" }) + "\n" };
-    await new Promise(() => {});
+    const input = JSON.parse(String(e.input));
+    state.served.push(input);
+    // Local takes the first of its names under the id it was given; a paired name is told once it is held.
+    const local = input.access === "local";
+    const told = { identity: "1.2", locked: !local && !state.held, name: local ? input.names[0] : input.name, receiver: local ? input.receiver : undefined };
+    yield { stream: "stdout", text: JSON.stringify(told) + "\n" };
+    for (;;) {
+      while (state.lines.length) yield { stream: "stdout", text: state.lines.shift()! };
+      await new Promise<void>(resolve => { state.wake = resolve; });
+    }
   });
   on("tool.list", () => ({ value: state.tools.map(name =>
     ({ name, mcp: true, registeredBy: { plugin: "shipgang" } })) as never }));
   on("tool.register", (_, e) => { state.register++; return { value: { tool: "mcp__shipgang__" + e.name } }; });
   return { state, clock };
 }
+
+const listed = (state: { tools: string[] }) => { state.tools = ["submit_answer", "search_project"].map(name => "mcp__shipgang__" + name); };
+const allowed = (state: { ops: Op[] }) => state.ops.filter(o => o.op === "allow");
+
+// Listens as @review from the pairing list, the way a person starts pairing one app.
+// The review pages until the last line that needs reading; Pair appears there.
+async function readAll(ui: Awaited<ReturnType<typeof mount>>) {
+  const seen: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    seen.push(...(await ui.findAll({ type: "Text" })).map(x => x.text ?? ""));
+    if (!await ui.find({ key: "apps-more" })) break;
+    await ui.press({ key: "apps-more" });
+  }
+  return seen.join(" ");
+}
+
+async function listen(ui: Awaited<ReturnType<typeof mount>>, state: { tools: string[] }) {
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  await ui.press({ key: "apps-paired" });
+  await ui.input({ key: "pair-name", kind: "change", text: "review" });
+  await ui.press({ key: "pair-listen" });
+}
+
+test("a name with @ is refused at the field, with why, before any listening", async ($, on) => {
+  const { state } = setup(on);
+  const ui = await mount($);
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  await ui.press({ key: "apps-paired" });
+  await ui.input({ key: "pair-name", kind: "change", text: "re@view" });
+  expect(await ui.find({ key: "pair-listen" })).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: "No @ in a name: other machines see it as name@machine" })).toBeDefined();
+  await ui.input({ key: "pair-name", kind: "change", text: "review" });
+  expect(await ui.find({ key: "pair-listen" })).toBeDefined();
+});
 
 async function mount($: Engine, interactive = true) {
   await $.session.start({ isInteractive: interactive, surface: "terminal", cwd: "/" });
@@ -52,10 +135,8 @@ async function mount($: Engine, interactive = true) {
 
 test("Pair one app precedes account-wide access; choosing the audience neither scans again nor shares", async ($, on) => {
   const { state, clock } = setup(on);
-  state.offers = [];
   const ui = await mount($);
   await ui.press({ key: "settings-apps" });
-  expect(state.calls).toBe(1);
   const choices = await ui.findAll({ type: "Button" });
   expect(choices.findIndex(b => b.key === "apps-paired")).toBeLessThan(choices.findIndex(b => b.key === "apps-local"));
   expect((await ui.find({ key: "apps-local" }))?.text).toContain("Any app on this account");
@@ -64,9 +145,12 @@ test("Pair one app precedes account-wide access; choosing the audience neither s
   await ui.press({ key: "apps-local" });
   expect(state.register).toBe(0);
   expect(await ui.find({ key: "local-review" })).toBeDefined();
-  expect(await ui.find({ key: "app:0" })).toBeUndefined();
-  await ui.input({ key: "local-name", kind: "change", text: "bad name" });
+  expect(await ui.find({ key: `request:${request.id}` })).toBeUndefined();
+  await ui.input({ key: "local-name", kind: "change", text: "   " });
   expect(await ui.find({ key: "local-review" })).toBeUndefined();
+  await ui.input({ key: "local-name", kind: "change", text: "re@view" });
+  expect(await ui.find({ key: "local-review" })).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: "No @ in a name: other machines see it as name@machine" })).toBeDefined();
   await ui.input({ key: "local-name", kind: "change", text: "review" });
   await ui.press({ key: "local-review" });
   const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
@@ -79,14 +163,22 @@ test("Pair one app precedes account-wide access; choosing the audience neither s
   await clock.advance(500);
   await ui.press({ key: "local-share" });
   expect(state.register).toBe(2);
-  expect(state.calls).toBe(1);
   expect(await ui.find({ type: "Text", text: /not listed/ })).toBeDefined();
   await ui.unmount();
 });
 
+test("/shipgang pair listens under the session's name and opens no pane", async ($, on) => {
+  const { state } = setup(on);
+  await $.session.start({ isInteractive: true, surface: "terminal", cwd: "/" });
+  listed(state);
+  const result = await $.command.run({ command: "shipgang", args: "pair", origin: { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
+  expect(result.text).toBe("Listening as @session for 5 minutes. Pair from the app now, then press Allow above the prompt.");
+  expect(state.served).toEqual([expect.objectContaining({ name: "session", access: "pair", project: "/project" })]);
+  expect(state.opened).toBe(0);
+});
+
 test("Local inline: complete policy and exact name before consent", async ($, on) => {
   const { state } = setup(on);
-  state.offers = [];
   const ui = await mount($);
   await ui.press({ key: "settings-apps" });
   await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
@@ -98,52 +190,56 @@ test("Local inline: complete policy and exact name before consent", async ($, on
   for (let i = 0; i < 8 && await ui.find({ key: "apps-more" }); i++) {
     expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
     await ui.press({ key: "apps-more" });
-    if (i === 0) expect(await ui.find({ type: "Text", text: /@session-00000000/ })).toBeDefined();
+    if (i === 0) expect(await ui.find({ type: "Text", text: /@session$/ })).toBeDefined();
   }
   expect(await ui.find({ key: "local-share" })).toBeDefined();
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
   await ui.press({ key: "apps-cancel" });
   expect(state.register).toBe(0);
-  expect(state.calls).toBe(1);
   await ui.unmount();
 });
 
-test("Apps: App access opens on a waiting request; review app, alias, code, cost, session and reply rights before pairing", async ($, on) => {
+test("Apps: Listen as a name, then review app, name, code, cost and reply rights before pairing", async ($, on) => {
   const { state, clock } = setup(on);
   const ui = await mount($);
-  expect(state.calls).toBe(0);
-  await ui.press({ key: "settings-apps" });
-  expect((await ui.find({ key: "app:0" }))?.text).toContain("dashboard");
-  await ui.press({ key: "app:0" });
-  const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
-  for (const part of ["dashboard", "@review", "0123-4567-89AB", "00000000", "paid turns", "project work or files", "straight to the app", "restart"]) expect(text).toContain(part);
+  await listen(ui, state);
+  expect(state.served).toEqual([expect.objectContaining({ name: "review", access: "pair", project: "/project", sessionId })]);
+  expect(await ui.find({ type: "Text", text: /Listening as @review/ })).toBeDefined();
+  expect(await ui.find({ key: "apps-stop" })).toBeDefined();
+  await asks(state, clock, [request]);
+  expect((await ui.find({ key: `request:${request.id}` }))?.text).toContain("dashboard");
+  expect(state.toasts).toContain("dashboard asks to pair with @review");
+  expect(await ui.find({ key: "apps-refresh" })).toBeUndefined();
+  await ui.press({ key: `request:${request.id}` });
+  expect(await ui.find({ key: "apps-pair" })).toBeUndefined();
+  const text = await readAll(ui);
+  for (const part of ["dashboard", "@review", "0123-4567-89AB", "00000000", "paid turns", "project work or files", "straight to the app", "also in later sessions"]) {
+    expect(text).toContain(part);
+  }
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(17);
   await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(0);
+  expect(allowed(state)).toHaveLength(0);
   await ui.press({ key: "apps-cancel" });
-  await ui.press({ key: "app:0" });
+  await ui.press({ key: `request:${request.id}` });
+  await readAll(ui);
   await clock.advance(500);
-  expect(state.calls).toBe(1);
   await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(2);
-  expect(await ui.find({ type: "Text", text: /Tools not listed/ })).toBeDefined();
+  expect(allowed(state)).toEqual([expect.objectContaining({ id: request.id, code: request.code })]);
+  expect(state.toasts.at(-1)).toBe("Paired · return to dashboard");
+  expect((await ui.find({ key: PAIRED_DASHBOARD }))?.text).toContain("Paired");
   expect(await ui.find({ key: "apps-pair" })).toBeUndefined();
-  expect(state.calls).toBe(2);
   await ui.unmount();
 });
 
 test("Apps: inline review shows the full target and match before consent, resize resets consent", async ($, on) => {
   const { state, clock } = setup(on);
-  state.offers = Array.from({ length: 8 }, (_, i) => ({ ...offer, code: String(i) + offer.code.slice(1), app: "d".repeat(31) + i }));
   const ui = await mount($);
-  await ui.press({ key: "settings-apps" });
-  await ui.press({ key: "apps-back" });
-  expect(await ui.find({ key: "apps-local" })).toBeDefined();
-  await ui.press({ key: "apps-paired" });
+  await listen(ui, state);
+  await asks(state, clock, Array.from({ length: 8 }, (_, i) => ({ ...request, id: request.id.slice(0, -1) + i, code: i + request.code.slice(1), app: "d".repeat(31) + i })));
   await ui.redraw({ ...pane.props, placement: "inline", bodyColumns: 24, scroll: { offset: 0, bodyRows: 5 } });
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(5);
   await ui.press({ key: "apps-next" });
-  await ui.press({ key: "app:2" });
+  await ui.press({ key: "request:" + request.id.slice(0, -1) + "2" });
   expect(await ui.find({ key: "apps-pair" })).toBeUndefined();
   const seen: string[] = [];
   for (let i = 0; i < 8 && await ui.find({ key: "apps-more" }); i++) {
@@ -158,53 +254,124 @@ test("Apps: inline review shows the full target and match before consent, resize
   await clock.advance(1000);
   await ui.redraw(pane.props);
   expect(await ui.find({ type: "Text", text: /^Page 1 of/ })).toBeDefined();
-  await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(0);
-  expect(await ui.find({ key: "apps-more" })).toBeDefined();
+  expect(await ui.find({ key: "apps-pair" })).toBeUndefined();
   await ui.redraw({ ...pane.props, bodyColumns: 66, scroll: { offset: 0, bodyRows: 25 } });
   await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(0);
+  expect(allowed(state)).toHaveLength(0);
   await ui.redraw(pane.props);
-  await clock.advance(1000);
   expect(await ui.find({ type: "Text", text: /^Page 1 of/ })).toBeDefined();
-  state.tools = ["submit_answer", "search_project"].map(name => "mcp__shipgang__" + name);
+  await readAll(ui);
+  await clock.advance(1000);
   await ui.press({ key: "apps-pair" });
-  const chosen = state.offers[2]!;
-  expect(state.served).toEqual([expect.objectContaining({ app: chosen.app, alias: chosen.alias, code: chosen.code, sessionId })]);
-  expect(state.toasts.at(-1)).toBe("Paired · return to " + chosen.app);
+  expect(allowed(state)).toEqual([expect.objectContaining({ id: request.id.slice(0, -1) + "2", code: "2123-4567-89AB" })]);
+  expect(state.toasts.at(-1)).toBe("Paired · return to " + "d".repeat(31) + "2");
   await ui.unmount();
 });
 
-test("Apps: noninteractive hosts do not expose app discovery or pairing", async ($, on) => {
+test("Apps: Stop here with a request open ends listening and reads the page again cleanly", async ($, on) => {
+  const { state, clock } = setup(on);
+  const ui = await mount($);
+  await listen(ui, state);
+  await asks(state, clock, [request]);
+  await ui.press({ key: "apps-stop" });
+  for (let i = 0; i < 5; i++) await clock.advance(0);
+  expect(await ui.find({ type: "Text", text: /Grants unknown/ })).toBeUndefined();
+  expect(await ui.find({ key: "apps-stop" })).toBeUndefined();
+  expect(await ui.find({ key: `request:${request.id}` })).toBeUndefined();
+  await ui.unmount();
+});
+
+test("Apps: noninteractive hosts do not expose app pairing", async ($, on) => {
   const { state } = setup(on);
   const ui = await mount($, false);
   expect(await ui.find({ key: "settings-apps" })).toBeUndefined();
-  expect(state.calls).toBe(0);
+  expect(state.served).toHaveLength(0);
   await ui.unmount();
 });
 
-test("Apps: invalid discovery data and a changed session never reach registration", async ($, on) => {
+test("Apps: a malformed request and a changed session never reach the app", async ($, on) => {
   const { state, clock } = setup(on);
-  state.offers = [{ ...offer, app: "wrong name" }, Object.assign({ ...offer }, { kind: "local" })];
   const ui = await mount($);
-  await ui.press({ key: "settings-apps" });
-  expect(await ui.find({ type: "Text", text: /Scan failed/ })).toBeDefined();
-  await ui.press({ key: "apps-paired" });
-  expect(await ui.find({ key: "app:0" })).toBeUndefined();
-  state.offers = [offer];
+  await listen(ui, state);
+  await asks(state, clock, [{ ...request, app: "wrong\u0007name" }]);
+  expect(await ui.find({ type: "Text", text: /Grants unknown/ })).toBeDefined();
+  expect(await ui.find({ key: `request:${request.id}` })).toBeUndefined();
+  // Refresh stays on a page that could not read its list.
+  state.requests = [request];
   await ui.press({ key: "apps-refresh" });
-  await ui.press({ key: "app:0" });
+  await ui.press({ key: `request:${request.id}` });
+  await readAll(ui);
   await clock.advance(500);
   state.sessionId = sessionId.replace(/1$/, "2");
   await ui.press({ key: "apps-pair" });
-  expect(state.register).toBe(0);
-  expect(await ui.find({ type: "Text", text: /Apps changed/ })).toBeDefined();
+  expect(allowed(state)).toHaveLength(0);
+  await ui.unmount();
+});
+
+test("Apps: a remembered name shows its apps with Revoke when nothing listens, and Listen as takes them", async ($, on) => {
+  const { state, clock } = setup(on, false, remembered());
+  const ui = await mount($);
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  const rows = (await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? "")).map(b => b.text);
+  expect(rows).toEqual([expect.stringContaining("demo"), expect.stringContaining("@lead")]);
+  void clock;
+  await ui.press({ key: PAIRED_DEMO });
+  expect(state.toasts.at(-1)).toBe("Revoked demo · it can ask to pair again");
+  // The name keeps its id with no app left; it is listed so that it can be forgotten with one press.
+  const kept = (await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? ""));
+  expect(kept.map(b => b.key)).toEqual(['kept:["lead"]']);
+  await ui.press({ key: 'kept:["lead"]' });
+  expect(state.toasts.at(-1)).toBe("Forgot @lead");
+  expect((await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? ""))).toHaveLength(0);
+  await ui.unmount();
+});
+
+test("Apps: a press acts on the app its row was drawn for, also when a request comes in above it", async ($, on) => {
+  const { state, clock } = setup(on);
+  const ui = await mount($);
+  await listen(ui, state);
+  state.apps = ["dashboard"];
+  await asks(state, clock, [{ ...request, app: "notes" }]);
+  const rows = (await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? "")).map(b => b.key);
+  expect(rows).toEqual([`request:${request.id}`, PAIRED_DASHBOARD]);
+  await ui.press({ key: PAIRED_DASHBOARD });
+  expect(state.ops.filter(o => o.op === "revoke")).toEqual([expect.objectContaining({ app: "dashboard" })]);
+  await ui.unmount();
+});
+
+test("Apps: Listen as starts the remembered name with its pairings; a name held elsewhere cannot be revoked here", async ($, on) => {
+  const { state, clock } = setup(on, false, remembered());
+  const ui = await mount($);
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  await ui.press({ key: 'listen:["lead"]' });
+  void clock;
+  expect(state.served).toEqual([expect.objectContaining({ name: "lead", access: "pair", project: "/project" })]);
+  // The pairings are read once the name is held, not when the child starts.
+  expect(state.ops.filter(o => o.op === "listen")).toEqual([expect.objectContaining({
+    pairings: { receiver: "a".repeat(32), keys: [{ keyHash: "b".repeat(64), name: "demo" }] } })]);
+  expect(await ui.find({ type: "Text", text: /Listening as @lead/ })).toBeDefined();
+  await ui.unmount();
+});
+
+test("Apps: a remembered name held by another live session cannot be revoked or taken here", async ($, on) => {
+  const { state, clock } = setup(on, false, remembered(true));
+  const ui = await mount($);
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  const rows = (await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? "")).map(b => b.text);
+  expect(rows).toEqual([expect.stringContaining("@lead · elsew")]);
+  await ui.press({ key: PAIRED_DEMO });
+  expect(await ui.find({ type: "Text", text: /listening in another session/ })).toBeDefined();
+  await clock.advance(500);
+  expect(await ui.find({ key: "apps-revoke" })).toBeUndefined();
+  expect(state.served).toHaveLength(0);
   await ui.unmount();
 });
 
 test("Persistent scope survives a compact review and is never saved before tool readiness", async ($, on) => {
   const { clock, state } = setup(on);
-  state.offers = [];
   const ui = await mount($);
   await ui.press({ key: "settings-apps" });
   await ui.press({ key: "apps-local" });
@@ -224,35 +391,48 @@ test("Persistent scope survives a compact review and is never saved before tool 
   await ui.press({ key: "local-save" });
   expect(state.register).toBe(2);
   await ui.redraw(pane.props);
+  // A change that failed keeps Refresh to read again.
   await ui.press({ key: "apps-refresh" });
   expect(await ui.find({ type: "Text", text: /Sharing is off here and by default/ })).toBeDefined();
   await ui.unmount();
 });
 
 test("Stopped here shows the default; global stop is reachable from compact pairing", async ($, on) => {
-  const { state } = setup(on, true);
-  state.offers = [];
+  setup(on, true);
   const ui = await mount($);
   await ui.press({ key: "settings-apps" });
   expect(await ui.find({ type: "Text", text: /Sharing is off here, on by default/ })).toBeDefined();
   await ui.press({ key: "apps-local" });
-  await ui.input({ key: "local-name", kind: "change", text: "bad name" });
+  await ui.input({ key: "local-name", kind: "change", text: "   " });
   await ui.redraw({ ...pane.props, bodyColumns: 24, scroll: { offset: 0, bodyRows: 6 } });
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(6);
   await ui.input({ key: "local-name", kind: "change", text: "good" });
   expect(await ui.find({ key: "local-review" })).toBeDefined();
-  state.offers = [];
   await ui.press({ key: "apps-back" });
   await ui.press({ key: "apps-paired" });
   expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(6);
-  state.offers = [offer, { ...offer, app: "app2" }];
-  await ui.press({ key: "apps-refresh" });
-  expect(dockRows(await ui.drawn())).toBeLessThanOrEqual(6);
-  await ui.press({ key: "apps-next" });
   await ui.press({ key: "local-disable-all" });
   expect(await ui.find({ type: "Text", text: /All Local sessions/ })).toBeDefined();
   for (let i = 0; i < 8 && await ui.find({ key: "apps-more" }); i++) await ui.press({ key: "apps-more" });
   expect(await ui.find({ key: "local-stop-all" })).toBeDefined();
+  await ui.unmount();
+});
+
+test("Apps: listening under a name another session holds waits, shows its apps there, and offers no Revoke", async ($, on) => {
+  const { state } = setup(on, false, remembered(true));
+  const ui = await mount($);
+  listed(state);
+  await ui.press({ key: "settings-apps" });
+  await ui.input({ key: "pair-name", kind: "change", text: "lead" });
+  await ui.press({ key: "pair-listen" });
+  const text = (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
+  expect(text).toContain("Waiting for @lead");
+  expect(text).not.toContain("Listening as @lead");
+  expect(state.ops.filter(o => o.op === "listen")).toHaveLength(0);
+  const rows = (await ui.findAll({ type: "Button" })).filter(b => ROW.test(b.key ?? "")).map(b => b.text);
+  expect(rows).toEqual([expect.stringContaining("@lead · elsew")]);
+  await ui.press({ key: PAIRED_DEMO });
+  expect(await ui.find({ key: "apps-revoke" })).toBeUndefined();
   await ui.unmount();
 });
 
@@ -265,4 +445,72 @@ for (const { surface, isInteractive } of [{ surface: "terminal", isInteractive: 
   await clock.advance(2000);
   expect(reads).toBe(0);
   expect(state.register).toBe(0);
+});
+
+const band = { plugin: "shipgang", component: "AbovePrompt", surface: "terminal",
+  props: { isWorking: false, hasSurvey: false, isCollapsed: false, maxRows: 5, bodyColumns: 80, scroll: { offset: 0, bodyRows: 5 }, view: {} } } as const;
+const words = async (ui: { findAll(q: { type: "Text" }): Promise<{ text?: string }[]> }) => (await ui.findAll({ type: "Text" })).map(x => x.text).join(" ");
+
+test("Pair row: the app's name with Allow and No and no code; No turns it down, Allow counts after the dwell, gone at expiry", async ($, on) => {
+  const { state, clock } = setup(on);
+  const ui = await mount($);
+  await listen(ui, state);
+  await asks(state, clock, [request, { ...request, id: request.id.slice(0, -1) + "b", app: "notes", code: "1111-2222-3333" }]);
+  const row = await $.ui.mount(band);
+  const first = await words(row);
+  expect(first).toContain("dashboard wants to pair with @review");
+  expect(first).toContain("It can ask and start work here, also in later sessions.");
+  expect(first).not.toContain(request.code);
+  await row.press({ key: "pair-no" });
+  expect(state.ops.filter(o => o.op === "decline")).toEqual([expect.objectContaining({ id: request.id })]);
+  for (let i = 0; i < 5; i++) await clock.advance(0);
+  await row.redraw(band.props);
+  expect(await words(row)).toContain("notes wants to pair");
+  await row.press({ key: "pair-allow" });
+  expect(allowed(state)).toHaveLength(0);
+  expect(state.toasts.at(-1)).toBe("Read the request first");
+  await clock.advance(500);
+  await row.press({ key: "pair-allow" });
+  expect(allowed(state)).toEqual([expect.objectContaining({ id: request.id.slice(0, -1) + "b" })]);
+  await asks(state, clock, [{ ...request, id: request.id.slice(0, -1) + "c", app: "late", expires: 300_000 }]);
+  await row.redraw(band.props);
+  expect(await words(row)).toContain("late wants to pair");
+  await clock.advance(300_000);
+  await row.redraw(band.props);
+  expect(await row.find({ key: "pair-allow" })).toBeUndefined();
+  await row.unmount();
+  await ui.unmount();
+});
+
+test("Pair row: a long app name gives way, so the ask and both answers stay in the row", async ($, on) => {
+  const { state, clock } = setup(on);
+  const ui = await mount($);
+  await listen(ui, state);
+  const app = "a".repeat(100);
+  await asks(state, clock, [{ ...request, app }]);
+  const row = await $.ui.mount(band);
+  const ask = (await row.findAll({ type: "Text" })).map(x => x.text ?? "").find(text => text.startsWith("aaa")) ?? "";
+  expect(ask.endsWith(" wants to pair")).toBe(true);
+  expect(ask.length).toBeLessThanOrEqual(band.props.bodyColumns - "Allow  No".length - 5);
+  expect(await row.find({ key: "pair-allow" })).toBeDefined();
+  expect(await row.find({ key: "pair-no" })).toBeDefined();
+  await row.unmount();
+  await ui.unmount();
+});
+
+test("Apps: Stop here on a Local session takes one press and says how to turn it on again", async ($, on) => {
+  const { state, clock } = setup(on);
+  listed(state);
+  const ui = await mount($);
+  await ui.press({ key: "settings-apps" });
+  await ui.press({ key: "apps-local" });
+  await ui.press({ key: "local-review" });
+  await readAll(ui);
+  await clock.advance(500);
+  await ui.press({ key: "local-share" });
+  expect(await words(ui)).toContain("Sharing is on here");
+  await ui.press({ key: "local-disable" });
+  expect(state.ops.filter(o => o.op === "stop")).toHaveLength(1);
+  expect(state.toasts.at(-1)).toBe("Local off here · turn it on again in App access");
+  await ui.unmount();
 });

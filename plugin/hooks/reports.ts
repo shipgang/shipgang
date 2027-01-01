@@ -89,7 +89,7 @@ async function deliver($: EngineInterface, receipt: Launch, answer?: string) {
       const report = result.path ?? "Not saved · check /tasks";
       return { ...p, attempts: { ...p.attempts, [receipt.slot]: { ...previous, report } } };
     });
-  } catch { /* The toast remains available if the launch view is gone. */ }
+  } catch {}
   $.ui.toast(result.notice);
 }
 
@@ -145,7 +145,6 @@ async function complete($: EngineInterface, event: TurnCompleteInput) {
     || (!state.waiting.has(id) && (!state.launching || state.claimed.has(id)))) return;
   const initial = state.waiting.get(id);
   const answer = event.reason === "answer" && !event.isAborted && event.answer.length <= LIMIT ? event.answer : undefined;
-  // Keep the first completion without interrupting or extending the roster deadline.
   if (initial && initial.start === undefined) {
     if (initial.launch.report) initial.completed ??= { answer };
     return;

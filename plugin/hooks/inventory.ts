@@ -9,7 +9,6 @@ const check = singleRead();
 export async function inventory($: EngineInterface) {
   const r = await readWithDeadline($, check(() => $.mcp.call(SERVER, "agent_check", {})));
   const { checks, configIssues } = JSON.parse(r.content[0]?.text ?? "") as { checks: CliCheck[]; configIssues?: unknown };
-  // The server leaves out an agent that agents.json refused, and then says why in configIssues.
   const subset = Array.isArray(configIssues) && configIssues.length > 0;
   if (r.isError || !Array.isArray(checks) || (subset ? checks.length > vendors.length : checks.length !== vendors.length)
     || new Set(checks.map(c => c?.agent)).size !== checks.length

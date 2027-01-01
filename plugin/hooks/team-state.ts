@@ -38,7 +38,6 @@ export async function change($: EngineInterface, ui: TeamUI, patch: Partial<Team
     && (!("workerChoice" in patch) || JSON.stringify(state.workerChoice) === JSON.stringify(ui.workerChoice))
     && (!patch.batchReview || (!reading && page?.data === ui.snapshot && state.snapshot?.key === page?.key))
     ? { ...state, ...patch, notice: "" } : state);
-  // A Run with that waited behind another form resumes once that form closes.
   if ("form" in patch && !patch.form) await proceed($).catch(() => undefined);
 }
 
@@ -106,7 +105,7 @@ async function load($: EngineInterface, patch?: Partial<TeamPaneState>, manual =
     await update($, team, state => {
       if (generation !== request) return state;
       const reset = replaced && state.snapshot ? { ...initial, ...lostReceipt(state), back: undefined, form: undefined, notice: "Board changed" } : {};
-      // A folder already named like a board is offered once per folder, so a cleared name stays cleared.
+      // Offer the folder name once so clearing it stays intentional.
       const folder = cwd.split("/").filter(Boolean).at(-1) ?? "";
       const slug = !c && !state.slug && state.cwd !== cwd && SLUG.test(folder) ? folder : state.slug;
       return { ...state, ...reset, slug, attachment: undefined, batchReview: undefined, snapshot: { current: c, key }, cwd, loading: false, error: "", recovery: undefined, deadline };
@@ -183,7 +182,6 @@ export function confirmWorker($: EngineInterface, ui: TeamUI) {
       permission: choice.permission, sandbox: choice.sandbox, mcp: choice.mcp });
 }
 
-/** Starts a worker of that agent, or picks an idle one, for the task; proceed assigns it and opens the run review. */
 export async function runWith($: EngineInterface, ui: TeamUI, t: TeamTask, agent: string) {
   const { current: c, pool } = ui.snapshot ?? {};
   if (writing || c?.mode !== "owner" || !pool || startingWorker(ui) || ui.query.id !== t.id) return;
@@ -199,7 +197,6 @@ export async function runWith($: EngineInterface, ui: TeamUI, t: TeamTask, agent
       ? { runWith: { task: t.id, agent, instance: receipt.instance } } : {});
 }
 
-// A failed start shows its reason and lets another agent be tried at once; only one still starting holds the others.
 export function startingWorker({ runWith, snapshot }: TeamUI) {
   const state = runWith && snapshot?.pool?.rows.find(w => w.instance === runWith.instance)?.state;
   return state === "starting" || state === "idle";
@@ -215,7 +212,7 @@ async function proceed($: EngineInterface) {
   if (ui.query.tab !== "board" || ui.query.id !== want.task || !t) return update($, team, state => ({ ...state, runWith: undefined }));
   if (worker?.state !== "idle" || ui.form) return;
   if (t.assignee !== worker.instance) {
-    // Assign once: a refused assignment leaves its notice, not a loop of retries.
+    // A refusal must not loop through assignment again.
     if (want.assigned) return update($, team, state => ({ ...state, runWith: undefined }));
     await update($, team, state => ({ ...state, runWith: { ...want, assigned: true } }));
     await apply($, { ...ui, runWith: { ...want, assigned: true } }, { op: "assign", id: t.id, instance: worker.instance });

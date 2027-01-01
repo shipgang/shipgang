@@ -13,6 +13,7 @@ function fixture(on: On) {
   on("session.end", (_, e) => ({ sessionId: e.sessionId }));
   on("ui.panes", () => ({ value: [] }));
   on("session.id", () => ({ value: sessionId }));
+  on("session.cwd", () => ({ value: "/project" }));
   on("env.get", { name: "CLAUDE_CODE_MESSAGING_SOCKET" }, () => ({ value: "uds:" + state.socket }));
   on("process.run", (_, e) => {
     const action = e.argv[2];
@@ -27,7 +28,7 @@ test("Interactive pairing is composer-only, needs its listed reply tool and neve
   const state = fixture(on);
   mock.clock(on);
   const registered: string[] = [];
-  const cmd = { ...command, args: "share review --interactive --app demo " + "a".repeat(24) };
+  const cmd = { ...command, args: "share review --interactive --app demo AAAA-AAAA-AAAA" };
   on("tool.list", () => ({ value: [{ name: "mcp__shipgang__team_proposal", description: "test", mcp: true,
     registeredBy: { plugin: "shipgang@fixture", tier: "user" as const } }] }));
   on("tool.register", (_, e) => {

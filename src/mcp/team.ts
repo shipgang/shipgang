@@ -113,7 +113,6 @@ class Selection {
       const workers = this.pool.snapshot(page.current, pane, task);
       if (pane && args.tab === "board" && !args.id && args.queue?.length) this.pool.batches.preview(this.need(), page, args.queue);
       if (args.tab === "workers") page.pool = workers;
-      // A task page offers "Run with <agent>", which may start a worker.
       else if (pane && task) page.pool = { rows: workers.rows, ...(workers.launch && { launch: workers.launch, catalog: workers.catalog }) };
       else if (pane && args.tab === "inbox" && workers.rows.length) {
         page.pool = { rows: workers.rows };
@@ -182,7 +181,7 @@ class Selection {
       case "create": case "start": {
         if (this.stopping || this.opening || this.current) throw new Error("BUSY: leave the current board before selecting another");
         validateProject(a.cwd);
-        // Start creates only a board with no folder yet, so a board whose database went missing still stops at INCOMPLETE.
+        // A missing database in an existing board is INCOMPLETE, not a new board.
         const create = a.op === "create" || a.op === "start" && !boardExists(SHIPGANG_HOME, a.board);
         const workers = create ? new TeamWorkers(this.fleet) : undefined;
         this.opening = Board.open(SHIPGANG_HOME, a.board, a.cwd, create);

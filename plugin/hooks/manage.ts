@@ -87,7 +87,6 @@ export async function manage($: EngineInterface, action: Management & { op: Excl
     if (form) {
       const view = await getView($);
       const entry = view.manager?.catalog.find(v => v.agent === form.agent);
-      // Only a start needs its review; a default saves in one press, and elevated access gets its review from the form.
       if (!form.formId || (!form.confirm && action.op !== "defaults") || original || !view.shown || !view.manager || !entry
         || launchKey(view.manager.server, entry) !== form.option || (await location($)).page !== "agents"
         || (entry.locked && (action.op === "defaults" || (action.op === "create" && action.permission !== entry.permission)))
@@ -109,7 +108,6 @@ export async function manage($: EngineInterface, action: Management & { op: Excl
       if (typeof receipt.session !== "string" || typeof receipt.instance !== "string") throw new Error(UNKNOWN);
       const { session: id, instance, revision } = receipt;
       if ((onCreated || form?.confirm === "model") && (typeof revision !== "string" || !revision.startsWith(instance + ":"))) throw new Error(UNKNOWN);
-      // A specialist owns its receipt, never the Agents selection or its draft.
       if (!specialist) {
         const moved = selected && original !== selected;
         const chooseModel = !moved && form?.confirm === "model";

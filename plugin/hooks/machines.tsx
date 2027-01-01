@@ -1,5 +1,5 @@
 import type { EngineInterface, RenderInput, UiPressArgument } from "claude-code";
-import { at, findRelays, joinRelay, leaveRelay, REFUSED, denied, renameMachine, UNCONFIRMED, type Failure } from "../contacts/hooks/relay";
+import { addBySshNames, at, findRelays, joinRelay, leaveRelay, REFUSED, denied, renameMachine, UNCONFIRMED, type Failure } from "../contacts/hooks/relay";
 import { ink, paneGrid, primaryAction } from "./appearance";
 import { focusedButton, moveRing, onEnter } from "./form-focus";
 import { hostHere, stopHosting } from "../contacts/hooks/relay-host";
@@ -20,7 +20,7 @@ const ADMIN_MS = 10_000;
 const FOCUS_MS = 50;
 
 async function admin($: EngineInterface, args: string[]) {
-  const r = await $.process.run(["node", $.plugin.root + "/contacts/relay/relay.mjs", ...args], { timeoutMs: ADMIN_MS });
+  const r = await $.process.run(["node", $.plugin.root + "/dist/relay.mjs", ...args], { timeoutMs: ADMIN_MS });
   if (r.exitCode !== 0) throw new Error(r.stderr.trim() || "The host did not answer.");
   return r.stdout;
 }
@@ -32,14 +32,13 @@ function ago(now: number, at?: number) {
   return "offline · " + span;
 }
 const open = (n: number) => n + (n === 1 ? " session open" : " sessions open");
+const shellWord = (s: string) => /^[\w./:@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'";
 
-/** `focus`: where focus goes once the change is drawn, since the host hands a vanished button's focus to whatever is
- * next, such as a Remove that removes. */
+// When a button disappears the host can transfer focus to another destructive action.
 function act($: EngineInterface, change: Partial<Page>, then?: () => Promise<unknown>, focus?: () => string) {
   Object.assign(page, { notice: undefined }, change);
   $.ui.invalidate("ui.render");
   const done = then ? then().catch((error: Error) => { page.notice = error.message; }).finally(() => {
-    // The reason shows now; reloading the list waits on the same relay.
     $.ui.invalidate("ui.render");
     return redraw($, change.joining);
   }) : Promise.resolve();
@@ -110,6 +109,19 @@ function add($: EngineInterface) {
     if (line) page.add = line;
     else page.addError = "No invitation code was created.";
   }, () => page.add ? "copy" : "add");
+}
+
+function addOverSsh($: EngineInterface) {
+  const names = (page.ssh ?? "").trim().split(/[\s,]+/).filter(Boolean);
+  if (!names.length || page.sshing) return;
+  return act($, { sshing: true, sshSaid: undefined }, async () => {
+    page.sshSaid = await addBySshNames($, ctx.lock, names).finally(() => { page.sshing = false; });
+  }, () => "ssh-field");
+}
+
+async function copyRun($: EngineInterface, press: UiPressArgument, run: string) {
+  const r = await $.ui.copy({ text: run, surface: press.surface });
+  $.ui.toast(r.isCopied ? "Copied" : "Not copied here. Select the line instead.");
 }
 
 async function copy($: EngineInterface, press: UiPressArgument, line: string) {
@@ -204,6 +216,13 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
   const hostingHere = service.state === "on" && service.line.endsWith(" " + j.pin);
   const host = (hostingHere || (!managed && page.host)) && ok;
   const state = refused ? "▲ connection refused" : down ? "▲ host does not answer" : ok ? "● connected" : "Connecting…";
+  // A machine joined by the file needs no new code to come back, so it leaves at one press.
+  const leave = () => page.leaving ? undefined : act($, { leaving: true }, async () => {
+    const said = await leaveRelay($, ctx.here).finally(() => { page.leaving = false; });
+    page.confirm = undefined;
+    if (said.endsWith(UNCONFIRMED)) page.notice = UNCONFIRMED;
+    else if (j.file) $.ui.toast("Left the relay · /shipgang join brings this machine back");
+  }, () => "join-form");
   const link = (key: string, text: string, press: () => void) => <Button plain key={key} onPress={press}><Text color={ink.focus}>{text}</Text></Button>;
   const head = <Box flexWrap="wrap" justifyContent="space-between" columnGap={2}>
     <Box gap={2} flexWrap="wrap">
@@ -212,15 +231,11 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
     </Box>
     <Box gap={2} flexWrap="wrap">
       {!down && !refused && link("rename", "Rename", () => act($, { rename: j.machine, confirm: undefined, add: undefined }, undefined, () => "rename-field"))}
-      {managed ? stopButton : link("leave", "Leave", () => act($, { confirm: "leave", rename: undefined, add: undefined }, undefined, () => "cancel"))}
+      {managed ? stopButton : link("leave", "Leave", () => j.file ? leave() : act($, { confirm: "leave", rename: undefined, add: undefined }, undefined, () => "cancel"))}
     </Box>
   </Box>;
   const self = page.confirm === "stop" ? stopButton : page.confirm === "leave"
-    ? ask("leave", "Disconnect? This machine's key is deleted here.", page.leaving ? "Leaving…" : "Leave", () => page.leaving ? undefined : act($, { leaving: true }, async () => {
-      const said = await leaveRelay($, ctx.here).finally(() => { page.leaving = false; });
-      page.confirm = undefined;
-      if (said.endsWith(UNCONFIRMED)) page.notice = UNCONFIRMED;
-    }, () => "join-form"), "leave")
+    ? ask("leave", "Disconnect? This machine's key is deleted here.", page.leaving ? "Leaving…" : "Leave", leave, "leave")
     : page.rename !== undefined
       ? <Box key="self" flexDirection="column">
         <Input key="rename-field" label="This machine" value={page.rename} rows={1} submitLabel="save"
@@ -266,7 +281,12 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
         {done && <Button plain key="done" onPress={() => act($, { add: undefined, addError: undefined, copied: false }, undefined, () => "add")}>Done</Button>}
       </Box>
     </Box>
+    <Input key="ssh-field" label={field("Or by ssh")} placeholder="studio me@nas" value={page.ssh ?? ""} rows={1} submitLabel="add"
+      onInput={v => { page.ssh = v; }} onSubmit={v => { page.ssh = v; void addOverSsh($); }} />
+    {page.sshing ? <Text dimColor>Adding over ssh…</Text> : page.sshSaid && <Text wrap="wrap">{page.sshSaid}</Text>}
   </Box>;
+  // The plugin's folder holds its version, so nobody finds it by hand.
+  const run = "node " + shellWord($.plugin.root + "/dist/relay.mjs");
   const machineWidth = Math.min(Math.floor(width / 3), Math.max(MACHINE_WIDTH, ...machines.map(m => m.machine.length + 2)));
   return <Box flexDirection="column" width={frame} paddingX={inset}>
     {title}
@@ -303,5 +323,9 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
       {page.addError && <Text color="error">{page.addError}</Text>}
       <Box><Button plain key="add" onPress={() => add($)}><Text {...primaryAction}> Add a machine </Text></Button></Box>
     </Box>)}
+    {host && <Box marginTop={1} justifyContent="space-between" columnGap={2}>
+      <Box flexShrink={1}><Text dimColor wrap="wrap">{"Without Claude: " + (managed ? "Stop hosting, then run " : "") + run}</Text></Box>
+      <Button plain key="copy-run" onPress={press => copyRun($, press, run)}><Text color={ink.focus}>Copy</Text></Button>
+    </Box>}
   </Box>;
 }

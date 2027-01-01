@@ -41,7 +41,9 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   const other = new Machine();
   const c = await new Session(other, { id: "c", cwd: "/work/c", remote }).start();
   assert.match(await c.slash(said.line.replace("/shipgang ", "")), /^Joined the relay at 127\.0\.0\.1:\d+ as "machine-2"/);
-  assert.match(await c.slash(said.line.replace("/shipgang ", "")), /No join code is open\. On the machine that hosts, open \/shipgang machines and choose Add a machine\./, "a used line");
+  assert.match(await c.slash(said.line.replace("/shipgang ", "")), /^Joined the relay at 127\.0\.0\.1:\d+ as "machine-2"/, "the same machine again with its used line: its key is known");
+  const late = await new Session(new Machine(), { id: "l", cwd: "/work/l", remote }).start();
+  assert.match(await late.slash(said.line.replace("/shipgang ", "")), /No join code is open\. On the machine that hosts, open \/shipgang machines and choose Add a machine\./, "a used line");
   assert.match(await c.slash(""), /^Joined as "machine-2"/, "and the join stays");
   const next = await a.hosting();
   assert.match(next.line, LINE);
@@ -50,9 +52,11 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(m.real, "relay.json"), "utf8")).machines), ["machine", "machine-2"]);
 
   await a.type("a long task");
-  await other.advance(POLL);
+  // Typing can cut a's ask short; a asks again within its second on its machine's clock, and until then the relay takes
+  // a for a terminal that may be gone.
+  await m.advance(1000);
   // b has not asked the relay yet, so the one terminal open there is a.
-  const [toA, ...more] = JSON.parse((await c.use(TOOL)).result).filter(p => /^relay:machine\/shop\/\w{6}$/.test(p.id));
+  const [toA, ...more] = JSON.parse((await c.use(TOOL)).result).filter(p => p.id.startsWith("relay:one:"));
   assert.equal(more.length, 0);
   const waits = /id ([\w-]+)/.exec((await c.use(TOOL, { to: toA.id, text: "For a only" })).result)[1];
   await m.advance(POLL);
@@ -77,7 +81,7 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   // Later run by hand or as a service, with the choice still "on": Stop hosting could not end it.
   await stop(b, m);
   writeFileSync(join(m.real, "host"), "on\n");
-  const byHand = spawn(process.execPath, [fileURLToPath(new URL("../plugin/contacts/relay/relay.mjs", import.meta.url)), "--listen", "127.0.0.1", "--port", String(m.hostPort), "--state", join(m.real, "relay.json")], { stdio: "ignore" });
+  const byHand = spawn(process.execPath, [fileURLToPath(new URL("../plugin/dist/relay.mjs", import.meta.url)), "--listen", "127.0.0.1", "--port", String(m.hostPort), "--state", join(m.real, "relay.json")], { stdio: "ignore" });
   t.after(() => byHand.kill("SIGKILL"));
   await until(() => listens(m.hostPort), "the relay run by hand");
   assert.deepEqual(await b.hosting(), { state: "off", stopped: false, previous: true }, "a joined relay, not one to stop");
@@ -130,7 +134,7 @@ test("Host here pressed in two sessions at once makes one relay with one key; a 
   // A session killed outright tells nobody: the relay sees its parent go.
   const lone = await new Machine().hosts(t);
   writeFileSync(join(lone.real, "host"), "on\n");
-  const argv = [fileURLToPath(new URL("../plugin/contacts/relay/relay.mjs", import.meta.url)), "--hosted", "--listen", "127.0.0.1", "--port", String(lone.hostPort), "--state", join(lone.real, "relay.json")];
+  const argv = [fileURLToPath(new URL("../plugin/dist/relay.mjs", import.meta.url)), "--hosted", "--listen", "127.0.0.1", "--port", String(lone.hostPort), "--state", join(lone.real, "relay.json")];
   const session = spawn(process.execPath, ["-e", `console.log(require("node:child_process").spawn(process.execPath, ${JSON.stringify(argv)}, { stdio: "ignore" }).pid); setInterval(() => {}, 1000);`],
     { stdio: ["ignore", "pipe", "ignore"] });
   const pid = Number(await new Promise(resolve => session.stdout.once("data", resolve)));

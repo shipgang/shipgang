@@ -2,9 +2,9 @@ import { lockUnconfirmed } from "../shared/access";
 import type { EngineInterface, McpToolResult, Timer } from "claude-code";
 import { changeManager, getManager } from "./controls";
 import type { AgentRow, Manager, PanelProtocol, ReadIssue, View } from "../types";
-import { active, badge, PANE, SERVER } from "./model";
+import { active, badge, isAsk, PANE, SERVER } from "./model";
 import { readIssue, readWithDeadline, singleRead } from "./deadline";
-import { location, rescan } from "./peers";
+import { location, navigate, rescan } from "./peers";
 import { refreshMachines } from "./machine-state";
 import { leavePermission, reconcileStops } from "./permission-state";
 import { MAP_MS, mapRow, readMap } from "./map-data";
@@ -44,7 +44,7 @@ function webActivity(line: string) {
   const suffix = '" on Web';
   const text = query.replace(/\\(["\\])/g, "$1");
   if (tail === suffix) return mark + " Web · " + text;
-  // display() can clip the suffix. Show only the quoted excerpt, not an inferred tool name.
+  // A clipped JSON suffix does not establish the tool name.
   if (line.length === PREVIEW_LIMIT && query.startsWith('\\"') && (tail === "\\" || suffix.startsWith(tail))) {
     return mark + " " + text + "…";
   }
@@ -160,7 +160,7 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
     const unavailable: View = { rows: [], shown, notice: "ShipGang unavailable", issue };
     const next: View = panes ? await readWithDeadline($, snapshot($, shown)).catch(async error => {
       unavailable.issue = readIssue(error);
-      // A pane opened right after launch reads before the host has connected the server. That is not a fault yet.
+      // The pane can open before the host connects the server.
       const servers = await $.state.get({ plugin: "engine", key: "servers" }).catch(() => undefined);
       if (servers?.value?.some(s => s.name === SERVER && s.state === "pending")) unavailable.starting = true;
       return unavailable;
@@ -168,8 +168,7 @@ export async function refreshSnapshot($: EngineInterface, tick = false, wait = f
     const at = await $.clock.now();
     if (timer !== polling || generation !== current) return; // A newer send may have started while agent_list was in flight.
     if (!next.notice) lastGood = { at, count: next.rows.length };
-    // An unavailable server is not evidence that all agents stopped.
-    // A server that is still starting is read again on every tick, so the list shows as soon as it is up.
+    // A failed read is not evidence the agents stopped.
     retryTicks = next === unavailable ? next.starting ? 1 : Math.min(MAX_RETRY_TICKS, retryTicks * 2 + 1) : 0;
     skipped = shown && retryTicks === 1 ? 0 : retryTicks;
     if (!pane && !next.notice && !next.rows.some(active)) {
@@ -218,7 +217,7 @@ export function watch($: EngineInterface) {
   retryTicks = skipped = 0;
   let ticks = 0;
   timer = $.clock.every(REFRESH_MS, () => {
-    // Machines reads its relay, not the ACP server, so it keeps refreshing while agent_list backs off.
+    // Before the backoff skip: Machines reads the relay, not agent_list.
     void getView($).then(async view => view.shown && (await location($)).page === "machines" ? refreshMachines($) : undefined).catch(() => undefined);
     if (++ticks % SCAN_TICKS === 0) void getView($).then(view => view.shown ? rescan($) : undefined).catch(() => undefined);
     if (skipped) { skipped--; return; }
@@ -234,14 +233,30 @@ export async function place($: EngineInterface, focus: boolean) {
     columns: large ? WIDE_DOCK : DOCK_WIDTH, rows: large ? TALL_INLINE : INLINE_HEIGHT });
 }
 
-export async function open($: EngineInterface, raise = false) {
+async function show($: EngineInterface, raise: boolean) {
   // Reopening a background tab only retitles it unless we ask the host to raise it.
   const tabs = raise && await readWithDeadline($, readOpenTabs(() => $.ui.panes()), RAISE_MS).catch(() => undefined);
   const hidden = tabs && tabs.some(p => p.id === PANE && p.isPlaced && !p.isShown);
   const pane = await place($, !!hidden);
   watch($);
-  await refresh($);
   return pane.isPlaced;
+}
+
+export async function open($: EngineInterface, raise = false) {
+  const placed = await show($, raise);
+  await refresh($);
+  return placed;
+}
+
+// With one session waiting its question is what the person came for. Opening it answers nothing: its review asks for its own press.
+// A poll in flight holds rows read before the press, so only the read after it can say how many wait.
+export async function openAgents($: EngineInterface, raise = false) {
+  await navigate($, { page: "agents", peer: "" });
+  const placed = await show($, raise);
+  const [only, ...more] = (await refreshSnapshot($, false, true))?.rows.filter(isAsk) ?? [];
+  const opened = !!only && !more.length && (await getManager($)).page === "list" && await selectedId($) !== only.id;
+  if (opened) await toggleAgent($, only.id);
+  return { placed, opened };
 }
 
 export async function toggleAgent($: EngineInterface, id: string) {

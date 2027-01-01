@@ -1,8 +1,7 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import manifest from "../../plugin/.claude-plugin/plugin.json" with { type: "json" };
 
-// The pane's hooks hide these from the model, but a Claude Code older than the engines range can start this
-// server without loading the hooks.
+// Older hosts can start the server without loading the hooks that hide these tools.
 export const PANE_ONLY = new Set(["agent_panel", "agent_manage", "team_control", "team_view", "team_status"]);
 
 type Version = [number, number, number];
@@ -15,20 +14,16 @@ const atLeast = (have: Version, need: Version) => {
   return true;
 };
 
-// plugin.json is the only source; a range other than ">=x.y.z" leaves no minimum and every client is refused.
 const range = (manifest as { engines?: Record<string, string> }).engines?.["claude-code"];
 export const MIN_CLAUDE_CODE = /^>=\s*\d+\.\d+\.\d+$/.test(range ?? "") ? range!.replace(/^>=\s*/, "") : undefined;
 
-// Only a Claude Code that reports a version within the range gets pane tools. Other or unreadable clients
-// have no ShipGang pane, so hiding the tools costs them nothing.
 export function paneAllowed(client: unknown) {
   const info = client as { name?: unknown; version?: unknown } | undefined;
   const need = parse(MIN_CLAUDE_CODE), have = parse(info?.version);
   return info?.name === "claude-code" && !!need && !!have && atLeast(have, need);
 }
 
-// Call before registering tools. Pane tools stay disabled until initialized names a supported Claude Code;
-// the list_changed then also reaches a client that listed tools before sending initialized.
+// Clients can list tools before initialized and need the later list_changed.
 export function gatePaneTools(server: McpServer) {
   const gated: RegisteredTool[] = [];
   const register = server.registerTool.bind(server) as (...args: unknown[]) => RegisteredTool;

@@ -1,34 +1,28 @@
 ---
 title: "Find your way around the pane"
-description: "Find a running session, spot pending requests, or check the connection without starting another task."
-sidebar:
-  order: 4
+description: "Open the ShipGang pane, move around it, find a session, spot pending requests and check the connection."
 ---
 
 import Terminal from "../../../components/Terminal.astro";
 
-Type `/shipgang` in Claude Code. Look beside the chat or above the prompt. Reopening it may take you back to **Board** or an unfinished form. Select **Sessions** to see your agents.
+The pane lists your agents and their requests, and opens the board, your machines and the settings. Type `/shipgang` in Claude Code to open it beside the chat or above the prompt. It can reopen on **Board** or an unfinished form; select **Sessions** for your agents.
 
-The pane works with the mouse or the keyboard. With the mouse, use a terminal that passes clicks and scrolling to Claude Code, and click the field you want if typing still goes to the main chat. With the keyboard, press Ctrl+X then Tab to move into the pane. Move with the arrow keys or Tab, press Enter to choose, and press Esc to return to the chat. **Wider** and **Narrower** request more or less space. At narrow widths, **Home** means Sessions, **PCs** means Machines and **Setup** means Settings.
+To move into the pane, click it or press Ctrl+X then Tab. Clicks work in a terminal that passes them to Claude Code. Move with the arrow keys or Tab, press Enter to choose and Esc to return to the chat.
 
-Open **Machines** to [connect your other machines](/docs/machines/) and choose which sessions they see. You can also type `/shipgang machines` in the chat.
+The tabs are **Sessions**, **Machines**, **Board** and **Settings**, which read **Home**, **PCs**, **Board** and **Setup** in a narrow pane. **Settings** holds **Auto-connect rules**, **App access**, [Launch defaults](/docs/choosing-an-agent/#save-access-for-future-launches) and **Diagnostics**.
 
 <Terminal frame="sessions" view="pane" caption="Sample data. Two agents are waiting. Choose Answer for the Grok question or Permission for the OpenCode request." />
 
 ## Find one session
 
-1. Click a session row to open it. The name is followed by the CLI and status when there’s space.
-2. **All sessions** appears when the list overflows or there are recently closed sessions. Search by name, CLI, project or ID. Combine words to distinguish similar sessions, or scroll or page through the results.
-3. Use **Reset** to clear the search, **Refresh** to check again, or **‹ Sessions** to return.
-
-Opening Sessions from the terminal can scan for local conversations. Searching the list doesn’t send them anything. For a conversation you started elsewhere, try [Find terminal](/docs/terminals/).
+Click a session row to open it; the name is followed by the CLI and status when there’s space. **All sessions** appears when the list overflows or holds recently closed sessions. Type in **Search** to filter, **Reset** to clear it, **Refresh** to check again and **‹ Sessions** to return. For a conversation you started outside ShipGang, use [Find terminal](/docs/terminals/).
 
 ## Find work that needs you
 
-The **asks** count tells you how many managed agents are waiting. Look for **Answer** or **Permission** (**Review** in a narrow pane) to [answer a question or review a command](/docs/sessions/). For a dedicated worker, open **Board → Workers** on the [Board](/docs/board/).
+The **asks** count beside the tabs shows how many managed agents are waiting. If one is waiting, opening **Sessions** goes straight to its request, and approves nothing. With several, choose a row marked **Answer** or **Permission** and [answer it](/docs/sessions/#answer-a-request). A board worker’s requests are on its task in [Board](/docs/board/).
 
 ## Check status
 
-Open a Claude background task and choose **Stop or view in /tasks** to manage it. [Recently closed sessions](/docs/files/) appear at the end of **All sessions**.
+To manage a Claude background task, open it and choose **Stop or view in /tasks**.
 
-**Settings → Diagnostics** checks the connection. **Retry** checks status without repeating a task. **CLIs** looks for installed programs. If the pane only has an old count, [restore the connection](/docs/troubleshooting/) before acting on it.
+**Settings → Diagnostics** checks the connection to the ShipGang server, and **Retry** checks again without repeating a task. **CLIs** looks for agent CLIs on `PATH`, without checking logins. If the pane shows only an old count, [restore the connection](/docs/troubleshooting/) before you act on it.

@@ -8,7 +8,7 @@ export type Manager = {
   protocol: "manager-v1"; server: string;
   accessIssue?: true;
   configIssue?: string;
-  // locked: set by the pane when this build cannot confirm the server's wording of the current access.
+  // locked: the pane cannot verify the server’s access policy.
   catalog: (LaunchAccess & { agent: string; sandboxes: string[]; policy: string; locked?: true })[];
   history: { agent: string; alias?: string; instance: string; transcript: string; transcriptIncomplete?: string; by: string }[];
 };
@@ -47,7 +47,7 @@ export type AgentRow = {
   cwd: string;
   sandbox: string;
   transcript: string;
-  /** Why the file is missing output. The path above stays plain: the pane copies it. */
+  /** Why output is missing; transcript stays a copyable path. */
   transcriptIncomplete?: string;
   status: "running" | "needs_input" | "lost" | "failed" | "done" | "closed";
   label?: string;
@@ -229,41 +229,32 @@ export type TeamSnapshot = {
   dependents: number[]; impact: number[];
 };
 
-// The contract between ShipGang and a connector: a project's plugin that knows people, signs them in and
-// carries their messages. A connector answers list, send and status by hooking them, at a hook always { value } or
-// { deny }, and passes on what is not its own. It calls deliver for each message waiting for this machine.
+// Connectors hook list, send and status; return { value } or { deny } and pass on unknown addresses.
+// Call deliver for each message waiting for this machine.
 
-/** "question" may be answered once; "reply" and "notice" are only shown, so two sessions never answer each other. */
+/** Only questions can be answered, once; replies and notices never trigger another answer. */
 export type ContactKind = "question" | "reply" | "notice";
 
-/** `replyTo` is the id of the question a reply answers; the connector sends the reply to whoever asked it. */
+/** A reply carries the question’s id and goes to its sender. */
 export type ContactBody = { kind: "question" | "notice"; replyTo?: undefined; text: string } | { kind: "reply"; replyTo: string; text: string };
 
-/** `id`: an address the connector defines, with its name in front: "team:lead". */
+/** Connector-prefixed address, e.g. "team:lead". */
 export type ContactPerson = { id: string; name: string; note?: string };
 
-/** `id` is made by the sender and stable: a retry sends the same id and gets the first result. */
+/** Retries reuse the sender’s id and get its first result. */
 export type ContactOut = ContactBody & { id: string; to: string; thread: string };
 
 export type ContactSent = { status: "sent" | "denied" | "signin" | "offline" | "unknown"; say?: string };
 
-/**
- * A thread the receiver has never seen is a first message, not one for another machine. `session`: the sender named
- * one terminal, so only the session with this id may show it; while it is not open here, deliver says "elsewhere".
- */
+/** An unknown thread is a first message. If session is named, return elsewhere unless that terminal is open here. */
 export type ContactIn = ContactBody & { id: string; from: string; name: string; thread: string; session?: string };
 
-/**
- * "delivered": shown in a terminal of this machine, now or before; acknowledge it.
- * "waiting": not shown here now, but a terminal of this machine should take it; keep the reservation and offer it
- * again at each look.
- * "elsewhere": no terminal here shows it or holds it; it may go to another machine at once.
- * deliver throws only on a fault, or when it cannot tell whether the message was shown; the connector then offers it
- * again after its reservation runs out.
- */
+/** delivered: already shown here; acknowledge. On fault or uncertainty, deliver throws; reoffer after the reservation expires.
+ * waiting: not shown yet, but a terminal here should take it; keep the reservation and reoffer.
+ * elsewhere: no terminal here shows or holds it; try another machine now. */
 export type ContactDelivered = { status: "delivered" | "waiting" | "elsewhere" };
 
-/** Asked by any session, not only the one that sent the message. */
+/** Any session can ask, not just the sender. */
 export type ContactState = { state: "queued" | "shown" | "answered" | "ended" | "unknown"; say?: string };
 
 export type Contacts = {
@@ -286,6 +277,7 @@ declare module "claude-code" {
     "mcp__plugin_shipgang_shipgang__team_control": { payload: string; intent: string };
     "mcp__shipgang__submit_answer": { ticket: string; answer: string };
     "mcp__shipgang__search_project": { query: string };
+    "mcp__shipgang__listen_as": { name?: string };
     "mcp__shipgang__team_proposal": { ticket: string; members: unknown; links: unknown };
     "mcp__shipgang__search_for_contact": { query: string };
     "mcp__shipgang__shared_notes": { save?: string; corrects?: string; find?: string };
@@ -293,7 +285,7 @@ declare module "claude-code" {
   }
   interface PluginState {
     "shipgang": {
-      /** True while this session's turn shows a contact's message and only reads. The app-message lock may hold the same turn. */
+      /** The contact turn is read-only; an app message may hold a second lock. */
       reading: boolean;
       view: Shaped<View>;
       manager: Shaped<ManagerUI>;
@@ -304,7 +296,8 @@ declare module "claude-code" {
       reviewing: string;
       permissionStops: Shaped<Record<string, StopReceipt>>;
       share: Shaped<Share | null>;
-      localChoice: { sessionId: string; alias: string };
+      localChoice: { sessionId: string; alias: string; stopped?: true };
+      localId: { sessionId: string; receiver: string; alias: string };
       nav: Shaped<Navigation>;
       planner: Shaped<Planner>;
       teamAlert: Shaped<{ enabled: boolean; unread: number; attention?: number }>;

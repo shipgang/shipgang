@@ -28,9 +28,8 @@ function directory(create: boolean) {
   return dir;
 }
 
-// Binding to the parent process means an MCP request alone cannot make a pane submission; the helper must run as a
-// sibling of this server. That is no boundary within the OS account: a model's shell can exec the helper as a sibling
-// too. Only the hook keeps the pane-only tools from the model, so a host that does not load the hook offers them.
+// The helper must be a sibling; an MCP call alone cannot mint proof.
+// This is not a same-user boundary: a shell can run the helper. Host hooks hide the tools.
 function digest(action: IntentAction, nonce: string) {
   if ("payload" in action) {
     const fields = ["manager-v1", process.ppid, action.payload, nonce];
