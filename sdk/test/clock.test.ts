@@ -1,6 +1,7 @@
 // A relay whose clock differs from the machines': both sides time a message from leftMs, not from the relay's deadline.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { dir, freshLine, fullName, gang, machine, ready, startRelay } from "./relay-fixture.ts";
@@ -27,11 +28,14 @@ test("with the relay's clock an hour behind, the receiver still claims and the a
 test("with the relay's clock an hour ahead, the handler is stopped at the deadline, not an hour later", async t => {
   const relay = await relayOff(t, HOUR);
   const service = await gang("ahead", machine(false), relay.line);
-  let stopped = 0;
-  await service.receive((_q, { signal }) => new Promise(resolve => signal.addEventListener("abort", () => resolve((stopped = Date.now(), null)))), { machines: true });
+  const stopped = Promise.withResolvers<number>();
+  await service.receive((_q, { signal }) => new Promise(resolve => signal.addEventListener("abort", () => { stopped.resolve(Date.now()); resolve(null); })), { machines: true });
   const asker = await gang("asker", machine(false), relay.next());
   const began = Date.now();
   const outcome = await asker.ask(await fullName(asker, "ahead"), "slow?", { waitMs: 2_000 });
   assert.equal(outcome.state, "ended");
-  assert.ok(stopped > 0 && stopped - began < 10_000, "the handler's signal ended " + (stopped ? stopped - began + " ms" : "never"));
+  // The handler's own clock starts when the question arrives, so the asker can hear of the end first.
+  const at = await Promise.race([stopped.promise, sleep(10_000, undefined, { ref: false })]);
+  assert.ok(at !== undefined, "the handler's signal did not end within 10 s of the deadline");
+  assert.ok(at - began >= 1_900, "the handler was stopped after " + (at - began) + " ms");
 });
