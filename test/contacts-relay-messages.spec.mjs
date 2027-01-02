@@ -47,7 +47,16 @@ test("a terminal is called by its session name at its machine and picked with @;
   assert.match(doubled[0], /^Api-dev~[0-9a-f]{4}@laptop$/);
   assert.match(doubled[1], /^api-dev~[0-9a-f]{4}@laptop$/);
   assert.equal(doubled[2], "shop@laptop", "no title: the project's name");
+  // The board's Shares list says the name this machine's sessions have elsewhere.
+  const shown = async () => (await a1.machines()).shares.rows.map(r => r.as && r.as + "@laptop").sort();
+  await m.advance(BEAT);
+  assert.deepEqual(await shown(), doubled);
   await a2.rename("sửa lỗi");
+  await both(m, b.m);
+  assert.deepEqual(await shown(), await names());
+  await a1.act({ act: "machine-share", session: "a3", share: false });
+  assert.deepEqual((await a1.machines()).shares.rows.filter(r => !r.as).map(r => r.id), ["a3"], "one kept here has no name elsewhere");
+  await a1.act({ act: "machine-share", session: "a3", share: true });
   await both(m, b.m);
   assert.deepEqual(await names(), ["api-dev@laptop", "shop@laptop", "sửa-lỗi@laptop"]);
   assert.deepEqual(await tb.mention("@sửa"), [], "typing never waits for the list");
@@ -95,7 +104,7 @@ test("a removed machine can no longer send or take messages, and the others stop
   await ta.complete();
   assert.match((await tb.use(TOOL, { to: laptop, text: "Still there?" })).result, /^Not sent: signin/);
   await b.m.advance(POLL);
-  assert.match(await tb.slash(""), /no longer knows "desk"/);
+  assert.match(await tb.slash(""), /^\S+ removed this machine\. Not joined to a relay\./);
   assert.equal((await people(ta)).some(p => p.name.includes("desk")), false);
   await a.m.advance(POLL * 2);
   assert.equal(count(ta, "Still there?"), 0);
@@ -267,7 +276,7 @@ test("a terminal waits at the relay: a message comes at once, a /clear asks agai
   assert.ok(await ticking(() => running(b2) === 1), "the other terminal waits at the relay");
   await lan.cli("remove", "desk");
   assert.ok(await ticking(() => running() === 0 && b2.toasts.length === 1), "a Remove ends the wait, and the terminal hears it");
-  assert.match(await b2.slash(""), /no longer knows "desk"/);
+  assert.match(await b2.slash(""), /^\S+ removed this machine\. Not joined to a relay\./);
 });
 
 test("at the most notes kept, a corrected note stays with its corrections; a find shows the correction that has the word", async t => {
@@ -393,6 +402,27 @@ test("a session set to not shared leaves the other machine's list and gets nothi
   assert.equal((await a3.share(true)).shared, false, "its file cannot be removed");
   assert.equal((await a4.share(true)).shared, true);
   assert.deepEqual([a3.tools, a4.tools.length, await open()], [[], 3, 2]);
+});
+
+test("a session switched off in Shares cannot be reached at the exact address another machine still has", async t => {
+  const lan = await lanRelay(t);
+  const a = await joinedMachine(lan, "laptop", lan.firstCode, ["a1", "a2"]);
+  const b = await joinedMachine(lan, "desk", await lan.newCode(), ["b"]);
+  const [a1, a2] = a.terms, tb = b.terms[0];
+  await a1.rename("private");
+  await both(a.m, b.m);
+  const to = await idOf(tb, "private@laptop");
+  assert.match((await tb.use(TOOL, { to, text: "Before" })).result, /^Sent/);
+  await both(a.m, b.m, a.m);
+  assert.equal(count(a1, "Before"), 1, "the address reaches it while it is shared");
+  await a1.complete();
+  await both(a.m, b.m);
+  // As the board's switch does, from another session of that machine.
+  await a2.act({ act: "machine-share", session: "a1", share: false });
+  await a.m.advance(BEAT);
+  for (const text of ["After", "Once more"]) assert.match((await tb.use(TOOL, { to, text })).result, /^Not sent: denied\. Terminal private@laptop is closed or not shared\. Nothing was sent\./);
+  await both(a.m, b.m, a.m);
+  for (const s of [a1, a2]) assert.deepEqual([count(s, "After"), count(s, "Once more")], [0, 0], "neither it nor the one beside it gets the words");
 });
 
 test("a message for a busy terminal outlives a relay restart and shows there", async t => {

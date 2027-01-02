@@ -6,6 +6,7 @@ import { answerLock, busyFor, endTurn, enter, leave, noteTyped, received, ticket
 import { readWithDeadline } from "./deadline";
 import { forget, pairedAs, pairingsOf, projectOf, remember, rememberedIn, storedIn } from "./remembered";
 import { keepId, ownId, saveId } from "./own-name";
+import { reportApps, type App } from "./live-feed";
 
 const CLOSE_MS = 500;
 const HELPER_MS = 2500;
@@ -29,6 +30,8 @@ let listenedAs: string | undefined;
 let asked = 0;
 export const askedCount = () => asked;
 let kept: string | undefined;
+// For the board: what the last state read said, and when each app last asked or first asked to pair.
+const seen = { apps: [] as string[], listening: false, asked: new Map<string, number>(), since: new Map<string, number>() };
 
 async function control($: EngineInterface, current: Host, body: object) {
   if (await $.session.id() !== current.sessionId || current !== host) throw new Error("Stale channel");
@@ -41,11 +44,25 @@ async function control($: EngineInterface, current: Host, body: object) {
   return JSON.parse(result.stdout);
 }
 
-function retire(current: Host) {
+function retire($: EngineInterface, current: Host) {
   if (host !== current) return;
   host = pending = undefined;
   waiting = [];
   revision++;
+  Object.assign(seen, { apps: [], listening: false, asked: new Map(), since: new Map() });
+  reportApps($, []);
+}
+
+function appsNow(): App[] {
+  const current = host;
+  if (!current) return [];
+  const { alias, local } = current;
+  const reach = seen.listening ? { connected: true as const } : {};
+  const last = (name: string) => seen.asked.has(name) ? { asked: seen.asked.get(name)! } : {};
+  // Under Local every app may ask, and one is known only by the name it gave when it did.
+  if (local) return [...seen.asked.keys()].map((name): App => ({ name, alias, state: "open", ...reach, ...last(name) }));
+  return [...seen.apps.map((name): App => ({ name, alias, state: "paired", ...reach, ...last(name) })),
+    ...waiting.map((r): App => ({ name: r.app, alias, state: "asking", id: r.id, code: r.code, asked: seen.since.get(r.id)! }))];
 }
 
 export async function endChannel($: EngineInterface, reason?: string) {
@@ -59,7 +76,7 @@ export async function endChannel($: EngineInterface, reason?: string) {
   if (!current) return false;
   // A stream return can queue behind an outstanding pull. Revoke before waiting for teardown.
   const stopped = current.identity && await readWithDeadline($, control($, current, { op: "stop" }), CLOSE_MS).catch(() => undefined);
-  retire(current);
+  retire($, current);
   const closing = current.child.return({ code: null, signal: null });
   if (stopped?.ok === true) void closing.catch(() => undefined);
   else await readWithDeadline($, closing, CLOSE_MS);
@@ -79,10 +96,8 @@ async function told($: EngineInterface, current: Host, line: string) {
     if (validName(app) && typeof code === "string" && CODE.test(code)) $.ui.toast(app + " asks to pair with @" + current.alias);
   } else if (!("changed" in event) || event.changed !== true) return false;
   if ("locked" in event) revision++;
-  else {
-    asked++;
-    void readRequests($, current);
-  }
+  else asked++;
+  void readRequests($, current);
   $.ui.invalidate("ui.render");
   return true;
 }
@@ -98,7 +113,7 @@ async function monitor($: EngineInterface, current: Host) {
     }
   } catch {}
   finally {
-    if (current === host) { retire(current); $.ui.toast("Interactive sharing stopped"); $.ui.invalidate("ui.render"); }
+    if (current === host) { retire($, current); $.ui.toast("Interactive sharing stopped"); $.ui.invalidate("ui.render"); }
   }
 }
 
@@ -140,17 +155,32 @@ export async function heldNames($: EngineInterface, project: string, names: stri
 async function readRequests($: EngineInterface, current: Host) {
   if (current !== host) return;
   const read = ++reads;
-  const state = await control($, current, { op: "state" }).catch(() => undefined);
+  const [state, now] = await Promise.all([control($, current, { op: "state" }).catch(() => undefined), $.clock.now()]);
   // A slower, older read would bring back a request that has ended since.
   if (current !== host || read !== reads) return;
   const found: unknown = state?.requests;
   waiting = Array.isArray(found) ? found.filter(isRequest).slice(0, MAX_REQUESTS) : [];
+  const apps: unknown = state?.apps;
+  seen.apps = Array.isArray(apps) ? apps.filter(validName).slice(0, MAX_APPS) : [];
+  seen.listening = state?.listening === true;
+  seen.since = new Map(waiting.map(r => [r.id, seen.since.get(r.id) ?? now]));
+  reportApps($, appsNow());
   $.ui.invalidate("ui.render");
 }
 
 export const pairRequests = () => host && !host.local ? waiting.map(r => ({ ...r, alias: host!.alias })) : [];
 
-// What the row above the prompt does: one request, allowed or turned down.
+export async function answerAppFromBoard($: EngineInterface, ask: unknown, allow: unknown): Promise<{ state: "done" | "refused"; say: string }> {
+  const now = await $.clock.now();
+  const request = waiting.find(r => r.id === ask);
+  if (!request || request.expires <= now || typeof allow !== "boolean") return { state: "refused", say: "Request expired." };
+  const { ok, message } = await answerRequest($, request.id, allow);
+  // A program of this user can place the same answer, so an app let in is always said at the terminal too.
+  if (ok && allow) $.ui.toast(message);
+  return { state: ok ? "done" : "refused", say: message };
+}
+
+// The pane and the board answer the same request in the receiver.
 export async function answerRequest($: EngineInterface, id: string, allowed: boolean): Promise<Outcome> {
   const current = host;
   if (!current || current.local) return failed(staleView);
@@ -401,7 +431,19 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
     }
     return { ok: true, message: (local ? "Sharing @" : "Listening as @") + next.alias };
   } catch { return failed("Channel change unconfirmed. Check /shipgang channels before retrying."); }
-  finally { changing = false; }
+  finally {
+    changing = false;
+    // A revoke tells no event; the board must still lose the wire.
+    if (host) void readRequests($, host);
+  }
+}
+
+/** The board's cut of an app's wire: what /shipgang unshare <app> does. */
+export async function unshareFromBoard($: EngineInterface, app: string): Promise<{ state: "done" | "refused"; say: string }> {
+  const current = host;
+  if (!current || current.local) return { state: "refused", say: "no app is paired here" };
+  const { ok, message } = await change($, { kind: "revoke", app, alias: current.alias });
+  return { state: ok ? "done" : "refused", say: message };
 }
 
 // The pending question can change across an await.
@@ -441,6 +483,8 @@ export function channelHooks(on: On) {
     // Without pairing an app names itself; a paired app's name is the one the person allowed.
     const q: Question = pending = { ...rest, app: current.local ? found.app + " (unverified)" : found.app, notice: kind === "notice" };
     received(q);
+    seen.asked.set(found.app, await $.clock.now());
+    reportApps($, appsNow());
     const text = questionPrompt(q, asked, await $.clock.now());
     const result = await next({ ...e, text: frame(text) });
     if (result.consumed !== undefined) await closeOpen($, q, { op: "busy" });

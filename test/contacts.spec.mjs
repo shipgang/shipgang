@@ -251,6 +251,20 @@ test("a question locks its turn to reading; the answer goes back once", async t 
   assert.equal((await a.use("Bash", { command: "ls" })).result, "ran");
 });
 
+test("the board hears of each contact this terminal talks with, by its address: its question shown, answered, then asked", async t => {
+  const r = await relay(t), m = new Machine();
+  const a = await terminal(m, r, "a").start();
+  const met = [];
+  a.mine.here.onContact = (who, said, what) => met.push([who.id, said, what.sent?.status]);
+  const id = await sent(r);
+  await m.advance(POLL);
+  assert.equal(a.shown(id), 1);
+  assert.match((await a.use(TOOL, { replyTo: id, text: "main" })).result, /^Sent/);
+  await a.complete();
+  assert.match((await a.use(TOOL, { to: "example:lead", text: "and the tests?" })).result, /^Sent/);
+  assert.deepEqual(met, [["example:lead", "asks", undefined], ["example:lead", "answered", "sent"], ["example:lead", "asked", "sent"]]);
+});
+
 test("the reading turn can search the project, never its secrets, and only while a message is shown", async t => {
   const r = await relay(t), m = new Machine();
   const files = [["/work/a/src/cart.ts", "// total\nexport const total = 1;"], ["/work/a/.env", "TOTAL=not-a-real-secret cart"],

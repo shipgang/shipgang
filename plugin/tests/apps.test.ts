@@ -21,7 +21,7 @@ async function asks(state: ReturnType<typeof setup>["state"], clock: ReturnType<
   for (let i = 0; i < 5; i++) await clock.advance(0);
 }
 
-function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: boolean } = {}) {
+function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: boolean } = {}, env: Record<string, string> = {}) {
   const clock = mock.clock(on);
   const { held = false, ...stored } = seed;
   mock.store(on, { ...automatic ? { ...installChecked, "local-terminal-v2": sessionId } : installChecked, ...stored });
@@ -37,7 +37,7 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
   on("ui.toast", (_, e) => { state.toasts.push(e.text); return { value: undefined }; });
   on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
   on("session.id", () => ({ value: state.sessionId }));
-  on("env.get", () => ({ value: "uds:/fixture.sock" }));
+  on("env.get", (_, e) => ({ value: env[e.name] ?? "uds:/fixture.sock" }));
   on("process.run", (_, e) => {
     if (e.argv[2] === "running") return out({ sessions: [], unavailable: [] });
     if (e.argv[2] === "local-epoch") return out(sessionId);
@@ -56,6 +56,10 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
       state.apps.push(chosen.app);
       state.requests = state.requests.filter(r => r !== chosen);
       return out({ ok: true, pairings: { receiver: "c".repeat(32), keys: [{ keyHash: "d".repeat(64), name: chosen.app }] } });
+    }
+    if (body.op === "revoke") {
+      state.apps = state.apps.filter(name => name !== body.app);
+      return out({ ok: true, empty: !state.apps.length, pairings: { receiver: "c".repeat(32), keys: [] } });
     }
     // Stopping declines what is open, and the child says so before it goes.
     if (body.op === "stop" && state.requests.length) {
@@ -512,5 +516,84 @@ test("Apps: Stop here on a Local session takes one press and says how to turn it
   await ui.press({ key: "local-disable" });
   expect(state.ops.filter(o => o.op === "stop")).toHaveLength(1);
   expect(state.toasts.at(-1)).toBe("Local off here · turn it on again in App access");
+  await ui.unmount();
+});
+
+function boardSlot($: Engine, on: On, clock: ReturnType<typeof setup>["clock"]) {
+  const reports: Record<string, unknown>[] = [];
+  let slot: unknown;
+  on("classic.FileChanged", () => ({}));
+  on("mcp.call", (_, e) => {
+    if (e.tool === "live_report") reports.push(e.args as Record<string, unknown>);
+    const text = e.tool === "live_take" ? JSON.stringify(slot ? { request: slot } : {}) : "ok";
+    if (e.tool === "live_take") slot = undefined;
+    return { value: { content: [{ type: "text", text }], isError: false } };
+  });
+  async function send(act: Record<string, unknown>) {
+    const id = crypto.randomUUID();
+    slot = { v: 1, id, at: clock.now(), ...act };
+    // The request slot of uds:/fixture.sock, named as the server names its live file.
+    await $.classic.FileChanged({ file_path: "/home/me/.shipgang/v1/live/76c8b7cf-c824-9a61-8dd3-28434a5ca6e9.req", event: "change" });
+    for (let i = 0; i < 10; i++) await clock.advance(0);
+    const answers = reports.flatMap(r => (r.answers ?? []) as { id: string; state: string }[]);
+    return answers.find(a => a.id === id)?.state;
+  }
+  return { reports, send };
+}
+
+test("the board hears of the apps paired here and the pairings that wait, and its cut of a wire revokes as /shipgang unshare does", async ($, on) => {
+  const { state, clock } = setup(on, false, {}, { HOME: "/home/me" });
+  const { reports, send } = boardSlot($, on, clock);
+  state.apps = ["notes"];
+  const ui = await mount($);
+  await listen(ui, state);
+  for (let i = 0; i < 5; i++) await clock.advance(0);
+  const apps = () => reports.filter(r => r.apps).at(-1)?.apps as { name: string; state: string; asked?: number }[] | undefined;
+  expect(apps()).toEqual([{ name: "notes", alias: "review", state: "paired", connected: true }]);
+  await asks(state, clock, [request]);
+  expect(apps()?.map(a => [a.name, a.state])).toEqual([["notes", "paired"], ["dashboard", "asking"]]);
+  expect(apps()?.[1]).toEqual(expect.objectContaining({ id: request.id, code: request.code, asked: expect.any(Number) }));
+  expect(await send({ act: "unshare", app: "notes" })).toBe("done");
+  expect(state.ops.filter(o => o.op === "revoke")).toEqual([{ op: "revoke", app: "notes", sessionId }]);
+  await ui.unmount();
+});
+
+test("the board answers only this session's open app request, with its own code, and an Allow is said at the terminal", async ($, on) => {
+  const { state, clock } = setup(on, false, {}, { HOME: "/home/me" });
+  const { send } = boardSlot($, on, clock);
+  const ui = await mount($);
+  await listen(ui, state);
+  const second = { ...request, id: request.id.slice(0, -1) + "b", app: "notes", code: "ABCD-1234-0000" };
+  const answer = (ask: string, allow: boolean) => send({ act: "app-answer", ask, allow });
+  await asks(state, clock, [request, second]);
+  expect(await answer(second.id, false)).toBe("done");
+  expect(state.ops.filter(o => o.op === "decline")).toEqual([{ op: "decline", id: second.id, sessionId }]);
+  expect(await answer(second.id, true)).toBe("refused");
+  const before = state.toasts.length;
+  expect(await answer(request.id, true)).toBe("done");
+  expect(state.toasts.slice(before)).toEqual([expect.stringContaining("Paired dashboard with @review")]);
+  expect(allowed(state)).toEqual([{ op: "allow", id: request.id, code: request.code, sessionId }]);
+  expect(await answer(request.id, false)).toBe("refused");
+  expect(state.apps).toEqual([request.app]);
+  await ui.unmount();
+});
+
+test("the pane can answer before the board; a new request for the same app never inherits that answer", async ($, on) => {
+  const { state, clock } = setup(on, false, {}, { HOME: "/home/me" });
+  const { send } = boardSlot($, on, clock);
+  const ui = await mount($);
+  await listen(ui, state);
+  await asks(state, clock, [request]);
+  const row = await $.ui.mount(band);
+  await row.press({ key: "pair-no" });
+  const next = { ...request, id: request.id.slice(0, -1) + "c", expires: clock.now() + 1000 };
+  await asks(state, clock, [next]);
+  await clock.advance(500);
+  expect(await send({ act: "app-answer", ask: request.id, allow: true })).toBe("refused");
+  await clock.advance(500);
+  for (const allow of [true, false]) expect(await send({ act: "app-answer", ask: next.id, allow })).toBe("refused");
+  expect(allowed(state)).toHaveLength(0);
+  expect(state.ops.filter(o => o.op === "decline")).toHaveLength(1);
+  await row.unmount();
   await ui.unmount();
 });

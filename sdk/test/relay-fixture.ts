@@ -7,6 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openGang, type Gang } from "../src/gang.ts";
+import { parseInvite } from "../src/invite.ts";
 
 export const main = fileURLToPath(new URL("../../src/relay/main.ts", import.meta.url));
 export const dir = mkdtempSync("/tmp/sg-relay-");
@@ -21,14 +22,20 @@ export const otherState = join(mkdtempSync(join(dir, "other-")), "relay.json");
 export const other = { proc: startRelay(otherState), line: "" };
 export let line = "";
 
-// The join line it prints, and the join file of its key command beside its state.
+// The relay prints an invite; these specs join with the one-address line it still takes.
+const INVITE = /\/shipgang join (sg1\.\S+)\n/;
+function oneAddress(printed: string) {
+  const i = parseInvite(INVITE.exec(printed)?.[1] ?? "");
+  return i.addresses[0] + ":" + i.port + " " + i.code + " " + i.pin;
+}
+
+// The join line of the invite it prints, and the join file of its key command beside its state.
 export async function ready(proc: typeof relay, stateFile: string) {
   const found = await new Promise<string>((resolve, reject) => {
     let out = "";
     proc.stdout.on("data", chunk => {
       out += String(chunk);
-      const m = /\/shipgang join (\S+ \S+ \S+)/.exec(out);
-      if (m?.[1]) resolve(m[1]);
+      if (INVITE.test(out)) resolve(oneAddress(out));
     });
     proc.once("exit", code => reject(new Error("the relay stopped with " + code)));
   });
@@ -49,9 +56,8 @@ after(async () => {
 // A new one-use join line, as the relay's code command gives it.
 export function freshLine(stateFile = state) {
   const out = execFileSync(process.execPath, [main, "code", "--state", stateFile], { encoding: "utf8" });
-  const found = /\/shipgang join (\S+ \S+ \S+)/.exec(out);
-  assert.ok(found?.[1], "the code command prints a join line");
-  return found[1];
+  assert.match(out, INVITE, "the code command prints an invite");
+  return oneAddress(out);
 }
 
 // A machine of its own: a home with the join file copied in, as a person would.

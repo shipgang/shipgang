@@ -1,4 +1,4 @@
-import { test, type TestContext } from "node:test";
+import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -7,9 +7,13 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { AgentRow, Manager } from "../plugin/types/index.d.ts";
-import { Fleet } from "../src/mcp/fleet.ts";
 import type { Session } from "../src/session.ts";
 import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
+
+// Before the import below reads it, or the agents made here leave their transcripts in the person's own folder.
+const shipgangHome = process.env.SHIPGANG_HOME = mkdtempSync(join(tmpdir(), "sg-manager-home-"));
+after(() => rmSync(shipgangHome, { recursive: true, force: true }));
+const { Fleet } = await import("../src/mcp/fleet.ts");
 
 const root = join(import.meta.dirname, "..");
 const fake = join(root, "test/fake-agent.mjs");

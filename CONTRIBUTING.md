@@ -14,7 +14,9 @@ npm run check:release
 
 The second command runs the `claude` on `PATH` once, through `script` and with a throwaway config, so it writes `plugin/.claude-plugin/types/` for its version. Skip it if that folder exists.
 
-The release check runs type checks, lint, `npm test` (the Node.js tests in `test/`), `npm run test:ui` (the plugin tests in `plugin/tests/`), plugin validation, a load test and the SDK check, over the whole tree. CI runs it without provider credentials. **Don’t build first:** the tests check that the committed bundles match the source. `npm run e2e` is separate: it sends real prompts to Grok, which can charge your account.
+The release check runs type checks, lint, `npm test` (the Node.js tests in `test/`), `npm run test:ui` (the plugin tests in `plugin/tests/`), plugin validation, a load test and the SDK check, over the whole tree. CI runs it without provider credentials. **Don’t build first:** the tests check that the committed bundles match the source.
+
+**`npm run e2e` sends real prompts to Grok and can charge your account.** Keep `scripts/e2e.ts` outside `test/` so `node --test` won’t run it by default. Each run gets its own folder under `.e2e/` or `SHIPGANG_E2E_PARENT` if set.
 
 ## Work on the plugin
 

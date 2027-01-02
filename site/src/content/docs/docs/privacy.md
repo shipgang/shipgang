@@ -42,4 +42,25 @@ Other joined machines can see the machine name, shared session names, project na
 
 If Claude Code is present without ShipGang, the script runs `claude plugin marketplace add shipgang/shipgang` and `claude plugin install shipgang@shipgang` there. It doesn’t update an existing install. Fetching the file with `/shipgang join studio` writes it locally without installing anything on the host.
 
+## Finding machines nearby
+
+From the first time you open the [board](/docs/web/), ShipGang listens for nearby machines while a Claude Code session is open. A machine on its own or hosting a group announces itself about every five seconds. A machine that joins another host says so for about 20 seconds, then only listens.
+
+Turn off **See machines nearby and be seen by them** on the board to stop sending and listening for announcements.
+
+The announcement is signed and holds:
+
+- the [name you chose](/docs/machines/#rename-this-machine), saved [on disk](/docs/files/#outside-shipgang-home), or the machine’s short host name by default;
+- its public key, which other machines use to check the announcement and to invite it;
+- when it hosts, the port other machines connect to, the pin of its certificate, and whether any other machine is in its group;
+- its LAN and Tailscale addresses, up to eight;
+- the time it was signed;
+- when it has invited machines, their public keys.
+
+It holds nothing about your sessions, projects or files. While an invitation is open, the two machines also send each other signed packets directly, with the pin and the random numbers the code on both screens is made from.
+
+It goes to the local network by UDP multicast on port 47621, one hop only, through Wi-Fi and Ethernet connections with a private address, not through VPN, Docker or virtual machine networks. When Tailscale runs, it also goes to each online machine on your tailnet except iOS and Android devices. ShipGang runs `tailscale status` once a minute to list them.
+
+Anyone on that network can read the name, key and addresses. ShipGang listens on UDP port 47621 and takes announcements only from private LAN and Tailscale addresses.
+
 [Report unexpected sharing privately](/docs/contributing/#report-a-security-issue).

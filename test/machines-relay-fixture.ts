@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { promisify } from "node:util";
+import { parseInvite } from "../sdk/src/invite.ts";
 import { joinRelay, parseJoinLine, relayCall, type JoinFile, type JoinLine, type RelayTarget } from "../sdk/src/relay.ts";
 
 export const BUNDLE = join(import.meta.dirname, "../plugin/dist/relay.mjs");
@@ -27,6 +28,13 @@ export function tempHome(t: TestContext) {
   return home;
 }
 
+// The relay prints an invite; these specs join with the one-address line it still takes.
+const INVITE = /\/shipgang join (sg1\.\S+)\n/;
+export function oneAddress(printed: string): JoinLine {
+  const i = parseInvite(INVITE.exec(printed)?.[1] ?? "");
+  return parseJoinLine(i.addresses[0] + ":" + i.port + " " + i.code + " " + i.pin);
+}
+
 /** The built relay in a throwaway HOME on loopback, killed and deleted after the test. as: the name of a link it is
  * started through, as npm installs it. */
 export async function relay(t: TestContext, as?: string) {
@@ -44,8 +52,7 @@ export async function relay(t: TestContext, as?: string) {
     return await new Promise<JoinLine>((resolve, reject) => {
       c.stdout.on("data", (chunk: Buffer) => {
         out += chunk;
-        const line = /Claude Code: (.+)/.exec(out)?.[1];
-        if (line) resolve(parseJoinLine(line));
+        if (INVITE.test(out)) resolve(oneAddress(out));
       });
       c.once("exit", () => reject(new Error("the relay did not start: " + out)));
     });
@@ -58,7 +65,7 @@ export async function relay(t: TestContext, as?: string) {
   }
   t.after(async () => { await stop("SIGKILL"); rmSync(home, { recursive: true, force: true }); });
   const cli = async (...args: string[]) => (await run(process.execPath, [entry, ...args, "--state", state], { env: { PATH: process.env.PATH ?? "", HOME: home } })).stdout;
-  const newCode = async () => parseJoinLine(/On another machine, in Claude Code: (.+)/.exec(await cli("code"))![1]!);
+  const newCode = async () => oneAddress(await cli("code"));
   return { home, start, stop, cli, newCode, line: await start(), printed: () => out, signal: (s: NodeJS.Signals) => child?.kill(s) };
 }
 

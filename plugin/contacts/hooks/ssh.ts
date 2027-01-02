@@ -36,7 +36,7 @@ async function ssh($: EngineInterface, name: string, stdin: string): Promise<Ran
 const PLACE = [
   "set -uf; umask 077",
   'say() { printf "shipgang %s\\n" "$*"; }',
-  // Only an address the joining side takes, as privateIp in relay-where.ts: an IP, no name, no zone, nothing public.
+  // Only an address the joining side takes, as privateIp in address.ts: an IP, no name, no zone, nothing public.
   "priv() (",
   "  case $1 in 127.0.0.1|::1) exit 0;; *:*) case $1 in *[!0-9a-fA-F:]*) exit 1;; [fF][cCdD][0-9a-fA-F][0-9a-fA-F]:*) exit 0;; esac; exit 1;; esac",
   "  case $1 in *[!0-9.]*|.*|*.|*..*|*.*.*.*.*) exit 1;; *.*.*.*) ;; *) exit 1;; esac",

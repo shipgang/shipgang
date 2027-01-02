@@ -3,7 +3,7 @@ title: "Run a relay without Claude"
 description: "Keep your machines connected without an open Claude session, distribute a join file or replace the host’s key."
 ---
 
-Run the relay in a shell to keep your machines connected when Claude Code closes. For a host where you leave Claude open, use [Host here](/docs/machines/#connect-your-machines) instead.
+Run the relay in a shell to keep your machines connected when Claude Code closes. For a host where you leave Claude open, use [Host here](/docs/machines/#connect-from-the-machines-tab) instead.
 
 ## Start the relay
 
@@ -16,7 +16,7 @@ On the machine where you chose **Host here**:
 
 The relay prints its addresses and a one-time invitation. Leave the shell open. After a plugin update, copy the command again because its path includes the version.
 
-For an SDK-only host, run `npm exec -- shipgang-relay` in the folder where you [installed the SDK](/docs/sdk/#install-the-sdk). Check the [host requirements](/docs/machines/#connect-your-machines) first. The relay listens on port 47621 by default, on private addresses only, never on a public one. Use `--port` for another port or `--listen` to select a private LAN or Tailscale address.
+For an SDK-only host, run `npm exec -- shipgang-relay` in the folder where you [installed the SDK](/docs/sdk/#install-the-sdk). Check the [host requirements](/docs/machines/#connect-from-the-machines-tab) first. The relay listens on port 47621 by default, on private addresses only, never on a public one. Use `--port` for another port or `--listen` to select a private LAN or Tailscale address.
 
 ## Many machines
 

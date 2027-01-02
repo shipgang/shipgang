@@ -11,6 +11,7 @@ import { inventory } from "./mcp/discovery.ts";
 import { registerTeam } from "./mcp/team.ts";
 import { registerPanel } from "./mcp/panel.ts";
 import { gatePaneTools } from "./mcp/host-gate.ts";
+import { startLive } from "./mcp/live.ts";
 
 // Grok loads Claude plugin MCP servers; standing down prevents recursive agent launches.
 if ((process.env.SHIPGANG_CHILD || process.env.GROK_SESSION_ID) && !process.env.SHIPGANG_ALLOW_NESTED) {
@@ -38,7 +39,7 @@ const MAX_WAIT = 600_000;
 
 const waitMs = (v?: number) => Math.min(Math.max(v ?? DEFAULT_WAIT, 0), MAX_WAIT);
 
-const server = new McpServer({ name: "shipgang", version: "0.7.0", title: "ShipGang" });
+const server = new McpServer({ name: "shipgang", version: "0.8.0", title: "ShipGang" });
 const agentNames = Object.keys(agents);
 const waitArg = z.number().optional().describe(`How long to block, ms (default ${DEFAULT_WAIT}, max ${MAX_WAIT}). On timeout status is "running" and the agent keeps working.`);
 const sessionArg = z.string().describe("Session id or unique prefix/suffix. For a pane handoff use its exact shipgang: handle as session, once for send and unchanged for wait/reply. Never substitute a different id.");
@@ -75,6 +76,7 @@ server.registerTool("agent_send", {
   },
 }, tool(async ({ session, text, label, wait_ms }, signal) => {
   const s = await fleet.send(session, text, label);
+  live?.handoff(s, label);
   return render(await s.wait(waitMs(wait_ms), signal), s.agent);
 }));
 
@@ -117,6 +119,8 @@ const panel = process.argv[2] === "--panel";
 if (panel) gatePaneTools(server);
 registerPanel(server, fleet, panel);
 const team = panel ? registerTeam(server, fleet) : undefined;
+// Only the server the hooks talk to writes: it alone hears this session's messages.
+const live = panel ? startLive(server, fleet) : undefined;
 
 let stopping = false;
 const shutdown = async () => {

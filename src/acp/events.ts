@@ -21,7 +21,8 @@ export class Events {
   accessWarning?: string;
   private readonly startupYolo = new Set<string>();
   private readonly waiters = new Set<() => void>();
-  wake() { for (const w of this.waiters) w(); }
+  onWake?: () => void;
+  wake() { for (const w of this.waiters) w(); this.onWake?.(); }
 
   // Abandoned MCP waits must leave the output for the next call.
   async wait<T>(ms: number, signal: AbortSignal | undefined, running: () => boolean, snapshot: () => T) {

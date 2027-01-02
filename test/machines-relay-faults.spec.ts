@@ -57,7 +57,7 @@ test("a thousand wrong codes close the open one", async t => {
   for (let i = 0; i < 999; i++) await relayCall(r.line, { v: 1, op: "join", code: "ZZZZZ-ZZZZZ", key, machine: "x" });
   const last = await relayCall(r.line, { v: 1, op: "join", code: "ZZZZZ-ZZZZZ", key, machine: "x" });
   assert.match(String((last.error as { message?: string }).message), /Wrong code/);
-  await assert.rejects(joinRelay(r.line, "laptop"), /No join code is open/);
+  await assert.rejects(joinRelay(r.line, "laptop"), /This invite has ended/);
 });
 
 test("a send or a join the relay could not write never comes back after a restart", async t => {

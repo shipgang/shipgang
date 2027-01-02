@@ -31,13 +31,17 @@ import { changeManager, getManager } from "./controls";
 import { active, isAsk, PANE } from "./model";
 import { register as machines, terminal } from "../contacts/hooks/main";
 import { machinesPage } from "./machines";
+import { liveFeed, liveStart } from "./live-feed";
+import { startMachineWatch } from "./machine-acts";
+import { boardActs } from "./board-acts";
 import { initMachines, toggleShare } from "./machine-state";
 import { command as machinesCommand } from "../contacts/hooks/relay";
 
 let interactive = false;
 let localTerminal = false;
 let ownsCommand = true;
-const ARGS = "[machines | join <address> <code> <pin> | join <ssh name> | add <ssh name>… | leave | setup [cli] | suggest | peers | live | pair [name] | share <alias> | channels | unshare [app]]";
+const WEB_MS = 15_000;
+const ARGS = "[web | machines | join <address> <code> <pin> | join <ssh name> | add <ssh name>… | leave | setup [cli] | suggest | peers | live | pair [name] | share <alias> | channels | unshare [app]]";
 async function openWaiting($: EngineInterface, raise = false) {
   const { placed, opened } = await openAgents($, raise);
   if (opened) forgetRing(await $.clock.now());
@@ -53,6 +57,8 @@ export const register: Register = on => {
   channelHooks(on);
   takeHooks(on, here.here);
   reportHooks(on);
+  liveFeed(on, here.here);
+  boardActs(on, here);
   on("session.start", async ($, e, next) => {
     resetSettings();
     resetSessions();
@@ -66,6 +72,7 @@ export const register: Register = on => {
       await recoverStops($);
       await showDiagnostics($, false);
       await resumeNotifications($);
+      startMachineWatch($, here);
       const form = await getManager($);
       if (form.busy) await changeManager($, { busy: "", confirm: "", notice: "Reloaded · check Sessions before retrying" });
       else if (form.page === "new" && form.confirm) await changeManager($, { confirm: "" });
@@ -81,6 +88,7 @@ export const register: Register = on => {
     }
     if (interactive && ((await $.ui.panes()).some(p => p.id === PANE) || (await getView($)).rows.some(active))) watch($);
     const result = await next(e);
+    void liveStart($, e.cwd).catch(() => {});
     if (localTerminal) {
       scheduleLocal($);
       noticeOutdated($).catch(() => {});
@@ -143,6 +151,13 @@ export const register: Register = on => {
     deny: "Reserved for the terminal pane. Use agent_send or agent_reply.",
   })).catch(() => ({ deny: "Terminal pane guard failed" }));
 
+  on("tool.offer", { tool: /^mcp__plugin_shipgang_shipgang__live_(?:report|take)$/ }, () => ({ isOffered: false }))
+    .catch(() => ({ isOffered: false }));
+  // Reports leave after the hook returned, so they reach this guard as this plugin's own calls.
+  on("tool.call", { tool: /^mcp__plugin_shipgang_shipgang__live_(?:report|take)$/ }, (_, e, next) =>
+    next.origin.plugin === "shipgang" ? next(e) : { deny: "Reserved for ShipGang's own hooks." })
+    .catch(() => ({ deny: "Live report guard failed" }));
+
   on("tool.offer", { tool: "mcp__plugin_shipgang_shipgang__agent_manage" }, () => ({ isOffered: false }))
     .catch(() => ({ isOffered: false }));
 
@@ -165,6 +180,11 @@ export const register: Register = on => {
   on("command.run", { command: "shipgang" }, async ($, e, next) => {
     if (!ownsCommand) return next(e);
     const args = e.args.trim();
+    if (args === "web") {
+      if (!localTerminal || e.origin.kind !== "composer") return { text: "Type /shipgang web in your Claude Code terminal.", isTextDisplayOnly: true };
+      const result = await $.process.run(["node", $.plugin.root + "/dist/web.mjs"], { cwd: $.plugin.root, timeoutMs: WEB_MS }).catch(() => undefined);
+      return { text: result?.exitCode === 0 ? result.stdout : "Could not open the board. Run /shipgang web to try again.", isTextDisplayOnly: true };
+    }
     if (/^pair(?:\s|$)/.test(args)) {
       if (!interactive || e.origin.kind !== "composer") return { text: "Use the interactive terminal to pair apps." };
       return { text: await openPairing($, args.slice("pair".length).trim() || undefined), isTextDisplayOnly: true };

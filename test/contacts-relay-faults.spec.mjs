@@ -154,7 +154,7 @@ test("a terminal of a removed machine is told once, without opening the Machines
   await a.m.advance(150_000);
   assert.ok(a1.fetched.filter(p => p === "/receive").length >= 3);
   assert.deepEqual(a1.toasts, ["This machine was removed from the relay · /shipgang"]);
-  assert.match(await a1.slash(""), /no longer knows "laptop"/);
+  assert.match(await a1.slash(""), /^\S+ removed this machine\. Not joined to a relay\./);
 });
 
 test("a key an app of this machine joined with again is used at once, with nothing kept from the old one", async t => {

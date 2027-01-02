@@ -14,25 +14,30 @@ const layers = {
   channel: ["channel", "messaging", "domain", "platform", "shared", "contacts", "sdk"],
   messaging: ["messaging", "types", "shared", "platform", "sdk"],
   team: ["team", "platform", "messaging", "types", "sdk"],
-  mcp: ["mcp", "platform", "team", "domain", "config", "types", "shared", ".claude-plugin", "sdk"],
+  mcp: ["mcp", "live", "platform", "team", "domain", "config", "types", "shared", ".claude-plugin", "sdk"],
+  live: ["live", "platform", "sdk"],
+  board: ["board", "live", "platform", "shared", "sdk"],
+  orca: ["orca", "board", "live", "platform", "shared"],
   entry: ["mcp", "domain", "messaging", "config", "types", "sdk"],
   hooks: ["hooks", "types", "shared", "contacts"],
   tests: ["tests", "hooks", "types"],
   contacts: ["contacts", "types", "shared"],
   connector: ["connector", "contacts", "types"],
   relay: ["relay", "sdk"],
+  web: ["web", "board", "live", "platform", "messaging", "channel", "sdk", "shared"],
   sdk: ["sdk"],
 };
 
 function layer(path) {
   const file = path.replace(/^plugin\//, "");
   const [root, part] = file.split("/");
+  if (root === "src" && part === "web") return part;
   if (file.startsWith("skills/relay-message/scripts/hooks/")) return "hooks";
   if (file.startsWith("test/contacts-example/connector/")) return "connector";
   if (root !== "src") return root;
   if (["index.ts", "watch.ts", "message.ts", "intent.ts", "worker.ts"].includes(part)) return "entry";
   if (part === "config.ts") return "config";
-  if (part === "channel" || part === "platform" || part === "messaging" || part === "mcp" || part === "team" || part === "relay") return part;
+  if (part === "channel" || part === "platform" || part === "messaging" || part === "mcp" || part === "team" || part === "relay" || part === "live" || part === "board") return part;
   return "domain";
 }
 
@@ -99,7 +104,8 @@ function check(file) {
 }
 
 const { ignorePatterns } = JSON.parse(readFileSync(".oxlintrc.json", "utf8"));
-const exclude = ["**/node_modules", ".git", ...ignorePatterns];
+// internal is another repository, which only some checkouts have.
+const exclude = ["**/node_modules", ".git", "internal", ...ignorePatterns];
 for (const file of globSync("**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}", { exclude })) {
   check(file.split(sep).join("/"));
 }

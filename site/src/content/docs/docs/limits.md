@@ -14,6 +14,8 @@ Use Claude Code in a terminal on macOS or Linux. Check the [Linux requirements](
 
 Boards require macOS or Linux for locking. Managed launches require a project path starting with `/`, which excludes native Windows drive paths. We haven’t verified WSL, the VS Code extension’s panel or the desktop app. In VS Code, try the integrated terminal.
 
+We’ve connected machines with an invitation between Linux containers and between two boards on one Mac, not yet between separate computers on a LAN or tailnet. If yours don’t find each other, [use an invite line](/docs/machines/#if-the-other-machine-doesnt-appear).
+
 ## What the pane can see
 
 - **Files** shows changes the agent reported. Check the actual diff and tests before accepting work. An interrupted turn can leave edits behind.

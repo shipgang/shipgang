@@ -5,14 +5,14 @@ description: "Let one app or every app on your account ask Claude, reuse a name 
 
 Pair one app with an open Claude Code session, or turn on Local sharing for every app running as your OS user. Both start off. Check saved choices in **Settings → App access**.
 
-**Only share with apps you trust.** An app can request work that changes files. Each message can start a paid turn, and replies go straight to the app. Pairing records consent, but other programs running as you can also type into your terminal.
+**Only share with apps you trust.** An app can request work that changes files. Each message can start a paid turn, and replies go straight to the app. Pairing records consent, but other programs running as you can also type into your terminal or answer the request for you.
 
 ## Pair one app
 
 1. Enter `/shipgang pair` in Claude Code. To choose a name, use `/shipgang pair checkout` instead. Omit the `@`.
 2. Ask from the app within five minutes. [Try the SDK example](/docs/sdk/).
-3. Check the app’s name above the prompt. If the app shows a code, compare it in **Settings → App access** before approving.
-4. Choose **Allow** to approve the app for this and later sessions, or **No** to decline. To use the keyboard, press Ctrl+X, then Tab, then Enter on **Allow**.
+3. Check the app’s name above the prompt. If the app shows a code, compare it in **Settings → App access** or on the [board](/docs/web/) before approving.
+4. There or on the board, choose **Allow** to approve the app for this and later sessions, or **No** to decline. To use the keyboard, press Ctrl+X, then Tab, then Enter on **Allow**.
 
 **Allow** works after a short pause. Each request expires after five minutes. A name holds up to eight apps, waiting requests included. Once you pair one, the session keeps listening.
 

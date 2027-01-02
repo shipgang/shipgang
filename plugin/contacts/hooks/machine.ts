@@ -9,7 +9,7 @@ const DAY_MS = 86_400_000;
 // A closed conversation may be resumed much later; the marker costs no payload.
 const UNSHARED_KEEP_MS = 365 * DAY_MS;
 
-export type Alive = { project: string; started: number; beat: number; typed: number; polled: number; title?: string; name?: string; unshared?: true };
+export type Alive = { project: string; started: number; beat: number; typed: number; polled: number; title?: string; name?: string; unshared?: true; mark?: string };
 export type Thread = { session: string; at: number; asked?: string; moved?: boolean };
 export type Offer = { at: number };
 export type Showing = { session: string; at: number };

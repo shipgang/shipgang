@@ -30,8 +30,11 @@ These paths are relative to `~/.shipgang` unless you set [`SHIPGANG_HOME`](/docs
 | `teams/<board>/board.sqlite` | Board data | [Board](/docs/board/) |
 | `access/defaults.json` | Saved launch permissions | **Settings → Launch defaults** |
 | `agents.json` | Optional agent profiles | [Configuration](/docs/configuration/) |
+| `v1/live/` | What each open session shows on the board, with its last hour of **Talk** | [The board](/docs/web/) |
 
 ShipGang creates private transcript directories (`0700`) and logs (`0600`). Keep `access/` at `0700` and `defaults.json` at `0600`.
+
+The files in `v1/live/` are private too. For messages with other machines they hold the first 200 characters, with what looks like a credential masked. When a session closes, its **Talk** and contacts stay there so that `claude --resume` can bring them back. The first session you start more than an hour later deletes them.
 
 ## Back up a board
 
@@ -57,7 +60,7 @@ Changing `SHIPGANG_HOME` doesn’t move these folders. Keep them private. In par
 | `~/.shipgang/v1` | SDK sockets, pairing keys and machine memberships |
 | `~/.shipgang-live` | Terminal conversations and invitations |
 | `~/.shipgang-peers` | One-way message relay files |
-| `~/.shipgang-machines` | Hosting choice, join file, relay key and certificate, notes and waiting messages |
+| `~/.shipgang-machines` | [Machine name](/docs/machines/#rename-this-machine) in `~/.shipgang-machines/name`, hosting choice, join file, relay key and certificate, notes and waiting messages |
 
 Claude Code also keeps session activity and sharing markers under `plugins/store/shipgang-machines` in its configuration directory. Manage [app access](/docs/apps/) and [machine sharing](/docs/machines/) before removing data.
 

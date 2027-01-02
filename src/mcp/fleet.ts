@@ -54,6 +54,7 @@ export class Fleet {
   private readonly metadata = new WeakMap<Session, RecordState>();
   private closedIds: { id: string; key: string; shortId: string }[] | undefined = [];
   private stopping = false;
+  onChange?: () => void;
 
   readonly configIssues: string[];
   constructor(agents: Record<string, AgentSpec>, configIssues: string[] = []) { this.agents = agents; this.configIssues = configIssues; }
@@ -85,6 +86,8 @@ export class Fleet {
     if (manager) {
       this.metadata.set(s, { version: 0, created: Date.now(), ...manager });
       this.sessions.set(s.id, s);
+      s.onChange = () => this.onChange?.();
+      this.onChange?.();
     } else this.dedicated.set(s.id, s);
   }
 
@@ -125,6 +128,12 @@ export class Fleet {
       meta.version++;
     }
     return meta;
+  }
+
+  // Unlike state(), never expires a reservation: a viewer's read must not change the session.
+  live(s: Session) {
+    const meta = this.metadata.get(s);
+    return meta && { instance: meta.instance, alias: meta.alias, owner: meta.owner };
   }
 
   binding(s: Session) {
@@ -211,6 +220,7 @@ export class Fleet {
     await s.close(by);
     if (this.sessions.get(s.id) !== s) return;
     this.sessions.delete(s.id);
+    this.onChange?.();
     // Evicting even one ID could silently redirect an old key. Fall back to exact IDs instead.
     if (this.closedIds && (this.closedIds.length >= CLOSED_LIMIT || s.id.length > MAX_CLOSED_ID)) this.closedIds = undefined;
     this.closedIds?.push({ id: s.id, key: s.id.replace(/-/g, ""), shortId: s.shortId });

@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { pairingCLIs } from "../../plugin/shared/auto-connect.ts";
 import { CODE, UUID } from "../../plugin/shared/channel.ts";
 import { isRecord } from "../../sdk/src/protocol.ts";
 import { LiveError, validText } from "./rendezvous.ts";
 
-export const vendors = ["agy", "codex", "grok", "muse", "opencode"];
+export const vendors = pairingCLIs;
 export type Target = { cli: string; id: string; route: "orca" | "queue" | "muse"; pin: string };
 export type Candidate = Target & { name: string; mapped?: boolean; blocked?: boolean; noSender?: boolean };
 const MAX_TITLE = 200;

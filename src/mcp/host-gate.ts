@@ -2,7 +2,7 @@ import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server
 import manifest from "../../plugin/.claude-plugin/plugin.json" with { type: "json" };
 
 // Older hosts can start the server without loading the hooks that hide these tools.
-export const PANE_ONLY = new Set(["agent_panel", "agent_manage", "team_control", "team_view", "team_status"]);
+export const PANE_ONLY = new Set(["agent_panel", "agent_manage", "team_control", "team_view", "team_status", "live_report", "live_take"]);
 
 type Version = [number, number, number];
 const parse = (text: unknown): Version | undefined => {

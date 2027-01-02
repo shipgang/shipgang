@@ -61,9 +61,13 @@ Replace `<marketplace>` with the listed marketplace. Start a new session. A conn
 4. Let running agents finish before [updating the plugin](/docs/install/#update-or-remove-the-plugin).
 5. If the server is still unavailable after `/reload-plugins`, reconnect it in `/mcp`. [Reconnecting ends its sessions](/docs/sessions/#stop-or-close).
 
+## Another machine doesn’t appear on the board
+
+[Check why](/docs/machines/#if-the-other-machine-doesnt-appear), or connect it with the invite line from **Add a machine with an invite**.
+
 ## Host does not answer
 
-Open **Machines** on the host. If you chose **Host here**, keep an interactive Claude Code session open there. If you started the relay in a shell, check that it’s still running.
+Open **Machines** on the host. If you chose **Host here**, or pressed **Invite** or **Add a machine with an invite** on the board, keep an interactive Claude Code session open there. If you started the relay in a shell, check that it’s still running.
 
 Check that both machines can reach the same private network. “This machine has neither a Tailscale nor a LAN address now” means the host needs a private network connection. If the address changed, [update the other machines](/docs/relay/#move-or-restore-the-host).
 
@@ -79,7 +83,7 @@ Enter `/shipgang join` on the affected machine. Check for **connected** in **Mac
 
 The relay no longer accepts this machine’s membership key. Check with the host before trying to rejoin.
 
-If you still want this machine connected, [use a fresh invitation](/docs/machines/#connect-your-machines). A machine that joined by file can use `/shipgang join` with the current file.
+If you still want this machine connected, [use a new invite line](/docs/machines/#if-the-other-machine-doesnt-appear). A machine that joined by file can use `/shipgang join` with the current file.
 
 ## Another machine answers
 

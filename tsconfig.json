@@ -11,6 +11,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "scripts/e2e.ts"],
   "exclude": ["test/contacts-example"]
 }

@@ -3,10 +3,10 @@ import type { ContactOut, ContactPerson, ContactSent, ContactState } from "../..
 import { deliver, rest, type Delivery, type Here } from "./deliver";
 import type { ReadLock } from "./lock";
 import { read } from "./machine";
-import { nameOf, PREFIX } from "./names";
-import { ask, at, denied, failure, HOLD_MS, joined, reasonOf, said, unsent, v1, type Answer, type Joined, type Relay } from "./relay-net";
+import { MARK, nameOf, PREFIX } from "./names";
+import { ask, at, denied, failure, HOLD_MS, joined, kick, reasonOf, said, unsent, v1, type Answer, type Joined, type Relay } from "./relay-net";
 import { JOIN_HOW } from "./relay-where";
-import { trouble } from "./membership";
+import { learnRoutes, trouble } from "./membership";
 
 export const POLL_MS = 4000;
 const RETRY_MS = 4000;
@@ -16,6 +16,8 @@ const CLAIM_PAUSE_MS = 1000;
 // The plugin's own: a question waits for its answer as long as the relay keeps it.
 const WAIT_MS = 7 * 86_400_000;
 const RECEIPT_BYTES = 24;
+// A relay's addresses change when its machine moves: asked at the start and then this often.
+const ROUTES_MS = 3_600_000;
 const GROUP_BYTES = 8;
 const ADDRESS = /^relay:(one|group):(\S{1,300})$/;
 export const askKey = (id: string) => "relay-ask/" + id;
@@ -24,7 +26,8 @@ type Asked = { receipt: string; at: number };
 type Claimed = { claim: string; at: number };
 type Offer = { offer?: unknown; id?: unknown; to?: unknown; from?: unknown; name?: unknown; kind?: unknown; text?: unknown; thread?: unknown; replyTo?: unknown;
   state?: unknown; reason?: unknown; shown?: unknown };
-export type Joins = { byFile: () => Promise<void>; denied: (j: Joined) => Promise<number> };
+/** denied: why is the relay's words. */
+export type Joins = { byFile: () => Promise<void>; denied: (j: Joined, why?: string) => Promise<number> };
 
 export const isTerminal = (id: string) => id.startsWith(PREFIX + "one:");
 const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
@@ -50,14 +53,21 @@ export async function atRelay($: EngineInterface, relay: Relay, ms: number) {
 
 /** What the relay gave this terminal belongs to one membership: after a join, or under another relay or key, it goes. */
 export async function startOver($: EngineInterface, relay: Relay) {
-  relay.address = relay.group = relay.busy = relay.under = undefined;
+  relay.address = relay.group = relay.busy = relay.under = relay.routesAt = undefined;
   relay.waits = false;
   for (const id of relay.held.keys()) await $.store.delete(claimKey(id)).catch(() => undefined);
   relay.held.clear();
   relay.listed.clear();
 }
+// Not the address: the same relay at another one keeps what it gave.
+const underOf = (j: Joined) => j.pin + " " + j.key;
+/** Another session joined: this one asks there now, not once its pause ends, a minute long after a removal. */
+export async function catchUp($: EngineInterface, relay: Relay) {
+  const j = await joined($);
+  if (j && relay.under !== underOf(j)) kick(relay);
+}
 async function current($: EngineInterface, relay: Relay, j: Joined) {
-  const under = j.base + " " + j.pin + " " + j.key;
+  const under = underOf(j);
   if (relay.under === under) return;
   if (relay.under !== undefined) await startOver($, relay);
   relay.under = under;
@@ -126,7 +136,7 @@ export async function poll($: EngineInterface, here: Here, lock: ReadLock, relay
   await current($, relay, j);
   const body = { op: "receive", name: nameOf(here), instance: relay.terminal, group: await groupOf(here.project), abilities: [],
     // A message this terminal did not take yet is decided again soon, not after a full hold; nor is its first, which brings its group.
-    holdMs: relay.waits || relay.address === undefined ? 0 : HOLD_MS, claims: [...relay.held.values()].map(h => h.claim), "x-project": here.projectName,
+    holdMs: relay.waits || relay.knocking || relay.address === undefined ? 0 : HOLD_MS, claims: [...relay.held.values()].map(h => h.claim), "x-project": here.projectName,
     ...here.alive.typed && { "x-typed": here.alive.typed } };
   const r: Answer | undefined = await Promise.race([ask($, j, body, relay, () => here.shared), woken(relay)]).catch(async (error: unknown) => {
     // Busy was the last answer of a relay that now does not answer: a question says it is not at the relay.
@@ -138,7 +148,7 @@ export async function poll($: EngineInterface, here: Here, lock: ReadLock, relay
     throw error;
   });
   if (!r) return 0;
-  if (reasonOf(r) === "denied") return joins.denied(j);
+  if (reasonOf(r) === "denied") return joins.denied(j, said(r));
   // Too many receivers of this machine: said by /shipgang, as nothing reaches this terminal until one closes.
   relay.busy = reasonOf(r) === "busy" ? said(r) ?? "it has too many receivers of this machine." : undefined;
   // A question waiting for an address ends on a fresh busy too: one asked just after a place came free is sent.
@@ -146,8 +156,10 @@ export async function poll($: EngineInterface, here: Here, lock: ReadLock, relay
   if (r.error) throw new Error(said(r));
   relay.removed = false;
   relay.address = typeof r.address === "string" ? r.address : undefined;
+  here.alive.mark = relay.address?.slice(0, MARK);
   relay.group = typeof r.groupAddress === "string" ? r.groupAddress : undefined;
   if (relay.address !== undefined) { relay.atRelay?.resolve(); relay.atRelay = undefined; }
+  await routesNow($, relay, j);
   const over = new Set(Array.isArray(r.ended) ? r.ended : []);
   for (const [id, held] of relay.held) if (over.has(held.claim)) {
     relay.held.delete(id);
@@ -157,6 +169,14 @@ export async function poll($: EngineInterface, here: Here, lock: ReadLock, relay
   for (const m of (Array.isArray(r.messages) ? r.messages : []) as Offer[]) if (!await offered($, here, lock, relay, j, m)) shown = false;
   relay.waits = !shown;
   return shown ? 0 : RETRY_MS;
+}
+
+async function routesNow($: EngineInterface, relay: Relay, j: Joined) {
+  const now = await $.clock.now();
+  if (relay.routesAt !== undefined && now - relay.routesAt < ROUTES_MS) return;
+  relay.routesAt = now;
+  const r = await v1($, j, j.key, { op: "x-routes", name: "session" }).catch(() => undefined);
+  await learnRoutes($, j.pin, r?.routes).catch(() => undefined);
 }
 
 export async function relayList($: EngineInterface, here: Here, relay: Relay): Promise<ContactPerson[] | string> {

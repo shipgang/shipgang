@@ -2,7 +2,7 @@ import type { EngineInterface } from "claude-code";
 import type { ContactPerson } from "../../types/index";
 import { beat, equip, strip, type Here } from "./deliver";
 import { alive } from "./machine";
-import { PREFIX } from "./names";
+import { nameOf, PREFIX } from "./names";
 import { asked, joined, kick, v1, type Joined, type Relay } from "./relay-net";
 import { relayList, shownAt } from "./relay-messages";
 
@@ -10,7 +10,9 @@ const STARTS = "share-new";
 const CLOSE_MS = 2000;
 export const NOT_SHARED = "This session is not shared with your other machines. Its tick on the Machines page (/shipgang machines) turns it on.";
 
-export type SessionHere = { id: string; name: string; project: string; shared: boolean; self: boolean };
+/** as: the name other machines show for it, once it is at the relay. */
+export type SessionHere = { id: string; name: string; project: string; shared: boolean; self: boolean; as?: string };
+export type OpenSession = { id: string; name: string };
 export type SharedOn = { machine: string; sessions: string[] };
 
 // Other terminals share only the marker file. A read or write failure must not enable sharing.
@@ -27,12 +29,18 @@ export async function setStartsShared($: EngineInterface, on: boolean) {
   else await $.store.set(STARTS, false);
 }
 
-export async function sessionsHere($: EngineInterface, here: Here): Promise<SessionHere[]> {
+/** open: what the board shows here, as a session writes itself down only once a join has woken it. One that never wakes keeps its row:
+ * a row too many is better than a session shared and not listed. */
+export async function sessionsHere($: EngineInterface, here: Here, open: OpenSession[] = []): Promise<SessionHere[]> {
   const { found } = await alive($, here.files.alive);
+  for (const s of open) if (!found.has(s.id)) found.set(s.id, { project: "", started: 0, beat: 0, typed: 0, polled: 0, title: s.name });
   if (here.id) found.set(here.id, here.alive);
   const off = new Set((await $.fs.list(here.files.unshared).catch(() => [])).map(f => f.name));
-  return [...found].sort(([i, a], [j, b]) => Number(j === here.id) - Number(i === here.id) || b.typed - a.typed || (i < j ? -1 : 1))
-    .map(([id, a]) => ({ id, name: a.title || a.name || "project", project: a.name ?? "", shared: id === here.id ? here.shared : !off.has(id), self: id === here.id }));
+  const rows = [...found].sort(([i, a], [j, b]) => Number(j === here.id) - Number(i === here.id) || b.typed - a.typed || (i < j ? -1 : 1))
+    .map(([id, a]) => ({ id, name: a.title || a.name || "project", project: a.name ?? "", shared: id === here.id ? here.shared : !off.has(id), self: id === here.id,
+      mark: a.mark, at: nameOf({ alive: a, projectName: a.name ?? "" }) }));
+  const known = rows.filter(r => r.shared && r.mark);
+  return rows.map(({ mark, at, ...r }) => ({ ...r, ...(r.shared && mark && { as: known.some(k => k.id !== r.id && k.at.toLowerCase() === at.toLowerCase()) ? at + "~" + mark : at }) }));
 }
 
 export async function setShared($: EngineInterface, here: Here, relay: Relay, id: string, on: boolean) {

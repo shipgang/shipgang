@@ -5,20 +5,16 @@ import { UUID } from "../../plugin/shared/channel.ts";
 import { codexInvite, codexSessions } from "./codex.ts";
 import { isRecord } from "../../sdk/src/protocol.ts";
 import { running } from "./running.ts";
+import { orcaCli } from "../../plugin/shared/auto-connect.ts";
+import { handle, isOrcaSession, orcaRoster } from "./orca-roster.ts";
 import { providerIds } from "./orca-identity.ts";
 import { changed, label, localCommand, selected, vendors, type Candidate, type Target } from "./targets.ts";
 import { LiveError } from "./rendezvous.ts";
 import { fingerprint, Unconfirmed } from "./wire.ts";
 import { isErrno } from "../platform/errno.ts";
 
-const handle = (v: unknown): v is string => typeof v === "string" && v.startsWith("term_") && UUID.test(v.slice("term_".length));
 const ORCA = ["--environment", "local", "--json"];
 type Terminal = Candidate & { address: string };
-function vendor(name: string) {
-  if (name === "antigravity") return "agy";
-  if (name === "opencode2") return "opencode";
-  return name;
-}
 
 export function terminals(data: unknown) {
   if (!isRecord(data) || data.ok !== true || !isRecord(data.result) || !Array.isArray(data.result.worktrees)
@@ -38,8 +34,8 @@ export function terminals(data: unknown) {
       }
       if (tree.hostId !== "local" || typeof r.agentType !== "string" || r.restoredUnconfirmed || r.structuredHostOwned
         || typeof r.address !== "string" || !handle(r.address) || typeof r.paneKey !== "string" || !r.paneKey
-        || typeof r.orcaSessionId !== "string" || !UUID.test(r.orcaSessionId)) continue;
-      const cli = vendor(r.agentType), id = r.orcaSessionId, address = r.address;
+        || !isOrcaSession(r.orcaSessionId)) continue;
+      const cli = orcaCli(r.agentType), id = r.orcaSessionId, address = r.address;
       if (!vendors.includes(cli) || address === process.env.ORCA_TERMINAL_HANDLE) continue;
       const pin = fingerprint("orca", JSON.stringify([data._meta.runtimeId, tree.worktreeId, r.paneKey, address, id, cli]));
       rows.push({ cli, id, pane, name: label(r.conversationName ?? r.displayName ?? r.taskTitle), route: "orca", pin, address,
@@ -50,11 +46,11 @@ export function terminals(data: unknown) {
     counts.get(row.id) === 1 && counts.get(row.address) === 1 && counts.get(pane) === 1 ? [row] : []);
 }
 async function orca() {
-  return terminals(await localCommand("orca", ["worktree", "ps", "--limit", "1000", ...ORCA]));
+  return resolveIds(terminals(await orcaRoster()));
 }
-export async function resolveIds(rows: Terminal[], targets: Pick<Target, "cli" | "id">[], home?: string) {
+export async function resolveIds(rows: Terminal[], home?: string) {
   if (!rows.length) return rows;
-  const ids = await providerIds(targets, home).catch(() => undefined);
+  const ids = await providerIds(rows.map(r => r.id), home).catch(() => undefined);
   for (const row of rows) {
     const native = ids?.get(row.id);
     if (!native || native.cli !== row.cli) continue;
@@ -62,7 +58,8 @@ export async function resolveIds(rows: Terminal[], targets: Pick<Target, "cli" |
     row.pin = fingerprint(row.pin, native.id);
     row.mapped = true;
   }
-  return rows;
+  // Legacy Orca ids need a native UUID before they can be invitation targets.
+  return rows.filter(row => UUID.test(row.id));
 }
 async function muse() {
   const result = await localCommand("muse", ["sessions", "--json"]);
@@ -109,7 +106,6 @@ export async function scanTargets(automatic: boolean) {
     process.env.SHIPGANG_MUSE || existsSync(join(homedir(), ".local/bin/muse")) ? scan("muse", muse) : [],
     !automatic || handle(process.env.ORCA_TERMINAL_HANDLE) ? scan("orca", orca) : [],
   ]);
-  await resolveIds(panes, [...detected.sessions, ...codex, ...local]);
   const sessions = [...codex, ...local, ...panes.map(({ cli, id, route, pin, name, blocked, noSender, mapped }) => ({ cli, id, route, pin, name, blocked, noSender, mapped }))];
   return { sessions: combineTargets(detected.sessions, sessions), unavailable: [...detected.unavailable, ...unavailable] };
 }
@@ -119,7 +115,7 @@ export async function verifyJoin(to: Target, proof: unknown, ticket: string) {
   if (!isRecord(proof)) return false;
   if (to.route === "queue") return proof.thread === fingerprint(ticket, to.id);
   if (to.route === "muse") return proof.muse === fingerprint(ticket, to.id);
-  const matches = (await resolveIds(await orca(), [to])).filter(r => r.cli === to.cli && r.id === to.id);
+  const matches = (await orca()).filter(r => r.cli === to.cli && r.id === to.id);
   const context = to.cli === "codex" ? proof.thread : proof[to.cli];
   if (matches[0]?.mapped && context && context !== fingerprint(ticket, to.id)) return false;
   return matches.length === 1 && matches[0].pin === to.pin && fingerprint(ticket, matches[0].address) === proof.terminal;
@@ -139,7 +135,7 @@ export async function bootstrap(to: Target, text: string, offered: () => boolean
       || !Array.isArray(result.receipts) || !result.receipts.length || !result.receipts.every(isRecord)) throw new Unconfirmed();
     return;
   }
-  const { address } = selected(await resolveIds(await orca(), [to]), to);
+  const { address } = selected(await orca(), to);
   if (!handle(process.env.ORCA_TERMINAL_HANDLE)) throw changed();
   if (!offered()) return;
   const result = await localCommand("orca", ["orchestration", "send", ...ORCA, "--full", "--from", process.env.ORCA_TERMINAL_HANDLE, "--to", address, "--type", "question",

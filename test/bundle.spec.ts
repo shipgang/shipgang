@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MIN_CLAUDE_CODE } from "../src/mcp/host-gate.ts";
 // @ts-expect-error plain JS build script
-import { bundle, bundleLive, bundleMessage } from "../scripts/build.mjs";
+import { bundle, bundleBoard, bundleLive, bundleMessage } from "../scripts/build.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const server = join(root, "plugin/dist/server.mjs");
@@ -52,22 +52,22 @@ test("building a checkout with spaces from another cwd emits all executables", t
   const build = join(base, "scripts/build.mjs");
   copyFileSync(join(root, "scripts/build.mjs"), build);
   mkdirSync(join(base, "plugin"));
-  for (const dir of ["src", "plugin/shared", "node_modules"]) symlinkSync(join(root, dir), join(base, dir), "dir");
+  for (const dir of ["src", "orca", "plugin/shared", "node_modules"]) symlinkSync(join(root, dir), join(base, dir), "dir");
   const out = join(base, "build output");
   const result = spawnSync(process.execPath, [build, out], { cwd: tmpdir(), encoding: "utf8", timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "channel.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "relay.mjs", "relay.mjs.LICENSE.txt", "report.mjs", "server.mjs", "watch.mjs", "worker.mjs"]);
+  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "board", "channel.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "orca.mjs", "relay.mjs", "relay.mjs.LICENSE.txt", "report.mjs", "server.mjs", "watch.mjs", "web.mjs", "worker.mjs"]);
 });
 
 test("committed bundles match src (run npm run build)", async () => {
   const out = mkdtempSync(join(tmpdir(), "sg-dist-"));
-  await Promise.all([bundle(out), bundleLive(join(out, "live.mjs")), bundleMessage(join(out, "message.mjs"))]);
+  await Promise.all([bundle(out), bundleLive(join(out, "live.mjs")), bundleMessage(join(out, "message.mjs")), bundleBoard(join(out, "board"))]);
   const shipped: Record<string, string> = {
     "live.mjs": "plugin/skills/live-chat/scripts/live.mjs",
     "live.mjs.LICENSE.txt": "plugin/skills/live-chat/scripts/live.mjs.LICENSE.txt",
     "message.mjs": "plugin/skills/relay-message/scripts/message.mjs",
   };
-  for (const f of readdirSync(out)) {
+  for (const f of readdirSync(out, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => join(e.parentPath, e.name).slice(out.length + 1))) {
     const path = shipped[f] ?? "plugin/dist/" + f;
     assert.ok(readFileSync(join(out, f)).equals(readFileSync(join(root, path))), `${path} is stale`);
   }

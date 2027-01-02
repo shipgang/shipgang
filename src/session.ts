@@ -45,6 +45,7 @@ export class Session {
   report?: SpecialistReport;
   onTeamInput?: () => void;
   get pending() { return this.requests.pending ?? null; }
+  set onChange(listener: () => void) { this.events.onWake = listener; }
   get configEpoch() { return this.options.epoch; }
   get configNotice() { return this.options.notice; }
   summary() { return this.options.summary(); }

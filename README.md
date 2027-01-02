@@ -22,6 +22,8 @@ Run these lines one at a time in Claude Code. Choose **Install for you** when pr
 
 Then [send your first task](https://shipgang.dev/docs/first-task/). [Install and update](https://shipgang.dev/docs/install/) has the details. You can also [ask Claude from your own app](https://shipgang.dev/docs/sdk/) or [connect your own machines](https://shipgang.dev/docs/machines/).
 
+Run `/shipgang web` to see [local sessions and recent messages](https://shipgang.dev/docs/web/) in your browser.
+
 ## What you review
 
 You see the requests an agent sends, though an agent can also act without asking. When Claude delegates, Claude can answer them too: [control what Claude can do](https://shipgang.dev/docs/mcp-tools/#control-what-claude-can-do).
@@ -30,7 +32,7 @@ You see the requests an agent sends, though an agent can also act without asking
 
 ## Limits
 
-[ShipGang 0.7.0](CHANGELOG.md) is early. Boards need macOS or Linux. Agents in the same folder can overwrite each other’s work, so give each writer its own worktree. [Known limits](https://shipgang.dev/docs/limits/) lists the rest.
+[ShipGang 0.8.0](CHANGELOG.md) is early. Boards need macOS or Linux. Agents in the same folder can overwrite each other’s work, so give each writer its own worktree. [Known limits](https://shipgang.dev/docs/limits/) lists the rest.
 
 [Documentation](https://shipgang.dev/docs/) · [Privacy](https://shipgang.dev/docs/privacy/)
 

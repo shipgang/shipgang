@@ -27,7 +27,7 @@ export async function setup(t, parent, options = {}) {
   const children = [];
   const hooks = {};
   const tools = [];
-  const { channelCommand, endChannel, channelHooks, takeHooks, grants, updateGrant, scheduleLocal, openPairing, answerRequest, pairRequests } = await import(source + "#" + randomUUID());
+  const { channelCommand, endChannel, channelHooks, takeHooks, grants, updateGrant, scheduleLocal, openPairing, answerAppFromBoard, answerRequest, pairRequests } = await import(source + "#" + randomUUID());
   // The terminal state the contacts hooks keep: the title the person gave and the project's name.
   const named = { alive: { title: options.title }, projectName: options.projectName ?? "project" };
   const on = (event, ...args) => {
@@ -162,6 +162,7 @@ export async function setup(t, parent, options = {}) {
   }
   return { $, hooks, start, cleanup, home, client, pair, arrive, question, sessionId, children, named, state, grants: () => grants($),
     change: (view, choice) => updateGrant($, view, choice), run: args => channelCommand($, args), end: reason => endChannel($, reason),
+    boardAnswer: (id, allow) => answerAppFromBoard($, id, allow, Date.now()),
     pairHere: name => openPairing($, name), answer: (id, allowed) => answerRequest($, id, allowed), requests: () => pairRequests() };
 }
 

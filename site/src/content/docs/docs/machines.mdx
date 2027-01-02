@@ -1,32 +1,95 @@
 ---
 title: "Ask another machine"
-description: "Ask another Claude Code session over your LAN or tailnet, choose which sessions to share and exchange project notes."
+description: "Connect your other machines from the board, ask their Claude Code sessions, choose which sessions to share and exchange project notes."
 ---
 
+import BoardPicture from "../../../components/BoardPicture.astro";
 import Terminal from "../../../components/Terminal.astro";
 
-Ask a Claude Code session on your desktop a question from your laptop. One machine hosts the relay that carries the messages. **Connect only machines you own and trust.** Check [what other machines and the host can see](/docs/privacy/#your-machines).
+Ask a Claude Code session on your desktop a question from your laptop. **Connect only machines you own and trust.** Check [what other machines can see](/docs/privacy/#your-machines).
 
 ## Connect your machines
 
-Choose a host that stays on, such as a desktop named `studio`. It needs a private LAN or Tailscale address and `openssl` to create its certificate. Each machine needs a `curl` that lists `--pinnedpubkey` in `curl --help all`, and on Linux [these programs](/docs/install/#linux-requirements).
+[Install ShipGang](/docs/install/) on both machines, on the same network or the same tailnet. Then:
 
-1. [Install ShipGang](/docs/install/) on the host.
-2. Enter `/shipgang machines` in Claude Code there.
-3. Choose **Host here**.
+1. Type `/shipgang web` in Claude Code on each machine. If macOS asks whether the app may find and connect to devices on your local network, choose **Allow**.
+2. On one machine, press **Invite** beside the other machine.
+3. On the other machine, check that both screens show the same code, then press **Accept**.
 
-Keep an interactive Claude Code session open on the host. When the last session closes, the other machines lose contact.
+<BoardPicture name="nearby" theme="both" alt="The machine studio, alone, with three machines nearby: mini with Invite, nas saying Press Invite on nas, and attic, invited and waiting." caption="Made-up machines. mini can be invited. nas already has machines of its own, so it invites this one. attic was invited and hasn’t answered yet." />
 
-If you already use ssh between the machines, [connect over ssh](#connect-over-ssh). Otherwise, use an invitation:
+Press **Accept** only if you pressed **Invite** yourself. The card names the sessions this machine will share, and says so when each session you open later is shared too. The other machines can message them, and they may act on those messages. To leave one out, turn it off under **Will share** first. The code can take a few seconds to appear. If the card says **Code: could not compare.**, press **Invite again** on the sending machine for a new code or use an [invite line](#if-the-other-machine-doesnt-appear).
 
-1. Install ShipGang on the other machine.
-2. On the host, choose **Copy** beside the line starting with `/shipgang join`.
-3. Paste the whole line into Claude Code on the other machine and press Enter.
-4. Check for **connected** in **Machines**.
+The invitation stays at the top of the other machine’s board for ten minutes. To cancel it, press **Take back** on the machine that sent it.
 
-The line has the host’s address, a code and the relay’s pin. It works once for ten minutes. Choose **Add a machine** on the host for another invitation.
+<BoardPicture name="invited" theme="both" layout="stack" alt="An invitation at the top of the board: mini invites this machine to join. Both screens show 482 913. mini and the machines with it can then message 5 sessions here, which may act on it: shop-lead, shop-web, shop-api, 2 more; also each session you open later. Accept and Refuse." />
 
-You can also paste the line into **Machines → Join**. **Find on Tailscale** lists peers that answer as relays on port 47621. It needs the Tailscale CLI running. Choose a peer to enter just the code.
+**Refuse** says no and blocks that machine here: its invitations and requests to join stop showing, and its card on your board says **blocked**. **Unblock** on that card lets it invite this machine again. The inviting machine’s board shows this one as **refused**.
+
+Once connected, each board shows the other machine and each machine can message the other’s shared sessions. The machine that invited the other carries the messages, so keep Claude Code open there. When its last session closes, the other machines lose contact until a session opens there again. This guide calls that machine the host.
+
+A machine nearby that already hosts other machines says “Press Invite on *name*”: press **Invite** on that machine to bring this one in. Only the host can invite: on the other machines, a machine nearby says which machine can invite it.
+
+A machine on your own Tailscale account that hosts shows **Connect**. One on another Tailscale account says to press **Add a machine with an invite** there and paste its line here.
+
+## If the other machine doesn’t appear
+
+Use an invite line instead:
+
+1. On the board, press **Add a machine with an invite**. If the button beside the line doesn’t say **Copied**, press **Copy**.
+2. On the other machine, paste the whole line into **Have an invite?** on its board. There’s no need to press **Join**. Or paste the line into Claude Code and press Enter.
+
+<BoardPicture name="add" theme="both" alt="The Add a machine with an invite box: an invite line starting with /shipgang join, a button that says Copied, how long it works, For several machines and Ask me before a machine joins." caption="A made-up invite line." />
+
+The line works once, for ten minutes. Pasted again, it is refused: ask for a new one on the machine that made it. Closing the box leaves the invite open. Reopen it to copy the same line, or press **End now** on this machine’s card to cancel it.
+
+A machine may not appear because:
+
+- No Claude Code session is open there, or its board was never opened. ShipGang finds machines only while Claude Code runs, from the first time the board opens.
+- macOS keeps the app ShipGang runs in off the local network. The board says so. [Allow the app](#finding-machines-on-the-network), then open the board again.
+- The Wi-Fi keeps devices apart, as guest and public networks often do. Machines there may not find each other. Put both on your own network or on Tailscale.
+- Another program on that computer holds UDP port 47621. The board says so.
+- **See machines nearby and be seen by them** is off on either machine.
+
+## Invite several machines
+
+In **Add a machine with an invite**, check **For several machines**. The line then works for a day, for as many machines as paste it. **End now** ends it; machines already in stay in.
+
+Turn on **Ask me before a machine joins** to let nobody in without you. A machine that pastes the line waits at the top of your board, both screens show the same code, and nothing is shared until you press **Accept**. It also holds for a machine you invited with **Invite**: its card says “You invited it.” **Refuse** keeps that machine out. One that came through **Invite** on the board is blocked here, as when you refuse an invitation. One that pasted the line can’t ask again from the same address for ten minutes unless it brings an invite.
+
+While you wait to join, **Stop joining** on your board takes the request off both boards. If the host doesn’t answer, it may still show the request for up to ten minutes. If the host refuses, your machine is on its own again. Its board says which host said no.
+
+## Remove a machine
+
+On the host, press **Remove** beside the machine and confirm. This blocks its membership key and ends any open invite line for several machines. It can’t reach sessions here, but answers it already has stay with it.
+
+A machine that joined by invitation is on its own again. Its board says which host removed it. To let it back in, give it a new invite line. If you lost the machine, [replace the join key too](/docs/relay/#replace-or-disable-the-join-key).
+
+## Pause hosting or leave
+
+**On the host, Leave ends the group for everyone.** Each of the other machines needs a new invitation to come back.
+
+To pause instead, choose **Stop hosting** in the pane’s **Machines** tab. The other machines keep their keys and reconnect automatically when you choose **Host here** again.
+
+On a machine that joined, **Leave** disconnects only that machine. ShipGang deletes its local membership key. To join by file again, enter `/shipgang join` there or `/shipgang add` on the host.
+
+To leave, press **Leave** on the board and confirm. The command `/shipgang leave` does the same **without asking first**.
+
+With the board open on the host, ShipGang stops hosting about a minute after the last other machine leaves or is removed. An open invitation or a pending request to join keeps the host running. This doesn’t stop a [relay you run in a shell](/docs/relay/).
+
+## Finding machines on the network
+
+ShipGang starts [looking for nearby machines](/docs/privacy/#finding-machines-nearby) the first time you open the board.
+
+To stop sending and listening for announcements, turn off **See machines nearby and be seen by them** on the board. Other machines can still join with an invite line.
+
+macOS asks once whether the app ShipGang runs in, such as your terminal app, may find devices on your local network. Apple’s Terminal and SSH logins aren’t asked ([Apple’s note on local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). To allow it later, turn the app on in **System Settings > Privacy & Security > Local Network**.
+
+## Connect from the Machines tab
+
+Enter `/shipgang machines` in Claude Code. Choose **Host here**, then **Copy** beside the line starting with `/shipgang join`. Paste it into Claude Code on the other machine and check for **connected** in **Machines**. **Find on Tailscale** lists the machines on your tailnet that host. Choose one to enter just its code.
+
+The host needs a private LAN or Tailscale address and `openssl` to create its certificate. Each machine needs a `curl` that lists `--pinnedpubkey` in `curl --help all`, and on Linux [these programs](/docs/install/#linux-requirements). The invite line holds the host’s addresses, a code and the pin of its certificate.
 
 ## Connect over ssh
 
@@ -37,7 +100,13 @@ Choose one direction. Type these commands in Claude Code’s terminal input:
 - On the host, enter `/shipgang add laptop nas` to send the join file to both machines. Alternatively, enter the names in **Or by ssh** beside the invitation. Review [what ShipGang writes and installs](/docs/privacy/#your-machines) first.
 - On the laptop with ShipGang installed, enter `/shipgang join studio` to fetch the host’s file.
 
-If a machine belongs to another relay, enter `/shipgang leave` there first. Check the result for each machine. After a fresh install, start a Claude Code session on that machine. Open sessions [check for the file automatically](/docs/relay/#many-machines).
+If a machine belongs to another relay, [check what leaving will disconnect](#pause-hosting-or-leave) before entering `/shipgang leave` there. Check the result for each machine. After a fresh install, start a Claude Code session on that machine. Open sessions [check for the file automatically](/docs/relay/#many-machines).
+
+## Rename this machine
+
+Press this machine’s name on the board. Type the name you want other machines to see and press Enter. You can do this even before you join. Once connected, you can also choose **Rename** in the pane’s **Machines** tab.
+
+Use the name the board shows for future messages. For example, `My Mini` becomes `my-mini`. Messages already addressed to a terminal can still arrive.
 
 ## Ask with @
 
@@ -53,13 +122,16 @@ If the other terminal is working, the message can wait for the turn to finish. A
 
 ## Choose which sessions are shared
 
-Joined machines share new sessions by default. In **Machines → Share from this machine**, clear the checkbox beside a session to hide it. For more than six sessions, use **Show N more**, where N is the remaining count.
+Joined machines share new sessions by default. To hide a session from the other machines:
+
+- On the board, open the **Shares** line under this machine’s name and turn the session off. Until this machine is connected, the line says **Will share**.
+- In the pane, clear the checkbox beside the session in **Machines → Share from this machine**. For more than six sessions, use **Show N more**, where N is the remaining count.
 
 <Terminal frame="machines" view="pane" caption="Sample data. The host studio shares three sessions with laptop. The session named notes stays private. New sessions start shared." />
 
 An unshared session receives no messages from other machines and has no tools for messaging them or sharing notes. Project connectors still work. Allow about five seconds for a change made in another terminal.
 
-**New sessions** sets the default without changing open sessions. A saved opt-out survives `/clear` and resume. Check **Share from this machine** after resuming or forking a session.
+Change the default with **New sessions start shared** on the board or **New sessions** in the pane. Open sessions keep their settings. A saved opt-out survives `/clear` and resume. Check **Share from this machine** after resuming or forking a session.
 
 ## Shared notes
 
@@ -78,10 +150,7 @@ The relay keeps up to 2,000 notes and corrections in total, with up to 50 correc
 
 Enter `/shipgang machines` to see the connection, local sharing choices and other machines’ open sessions or last activity. If the pane can’t open, the command can list reachable terminals as text.
 
-- **Rename** changes the machine’s name. Use the new name for future messages. Messages already addressed to a terminal can still arrive.
-- **Leave** or `/shipgang leave` disconnects this machine and deletes its local membership key. It joins by file again only when you enter `/shipgang join` there or `/shipgang add` on the host.
-- On a host started with **Host here**, choose **Stop hosting** instead of **Leave**. Other machines keep their keys and reconnect when you choose **Host here** again.
-- **Remove** on the host blocks a machine’s key. If you lost the machine, [replace the join key too](/docs/relay/#replace-or-disable-the-join-key).
+On the host, use **Stop hosting** to [pause the group](#pause-hosting-or-leave) or **Remove** to [disconnect one machine](#remove-a-machine). On a machine that joined, choose **Leave** to disconnect it.
 
 ## What the other side can and cannot do
 
@@ -93,7 +162,7 @@ These limits apply to Claude Code sessions. [SDK receivers](/docs/sdk/) decide w
 
 ## What is encrypted
 
-TLS protects messages in transit. The joining machine checks the relay’s key against the pin in the invitation or join file. **Find on Tailscale** can get the pin from a peer on your tailnet.
+TLS protects messages in transit. The joining machine checks the relay’s key against the pin in the invite line or join file. From the board, the pin comes in the other machine’s signed announcement. **Find on Tailscale** can get the pin from a peer on your tailnet.
 
 See [relay privacy](/docs/privacy/#your-machines) for what remains visible.
 

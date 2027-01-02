@@ -39,7 +39,7 @@ test("a join code works once, not closed by wrong tries; only private addresses"
   assert.deepEqual([kept.host, kept.port, kept.pin, kept.member, /^[\da-f]{64}$/.test(kept.key)], ["127.0.0.1", Number(lan.address.split(":")[1]), lan.pin, "laptop", true]);
   assert.match((await a.terms[0].use(TOOL)).result, /^No contacts\. .*; \/shipgang machines shows whether the relay answers\.$/, "alone at its relay");
   const b = await joinedMachine(lan, "desk", lan.firstCode, ["b"]);
-  assert.match(b.text, /^Not joined: No join code is open/, "the second machine with the same code");
+  assert.match(b.text, /^Not joined: This invite already let laptop in\./, "the second machine with the same code");
   const code = await lan.newCode();
   for (let i = 0; i < 6; i++) assert.match(await b.terms[0].slash(joinLine(lan, "22222-2222" + i, "desk")), /Wrong code/);
   assert.match(await b.terms[0].slash("join " + lan.address + " " + code + " desk"), /^Copy the whole line the relay shows/, "no pin, and not on the tailnet");
@@ -56,12 +56,12 @@ test("/shipgang join looks through Tailscale for a relay, and joins one by its n
   const m = new Machine();
   const s = await new Session(m, { id: "a", cwd: "/work/laptop/a", remote }).start();
   const peers = {
-    p1: { HostName: "Relay-Box", DNSName: "relay-box.example-tailnet.ts.net.", TailscaleIPs: ["100.101.102.103", "fd7a:115c:a1e0::3"], Online: true },
+    p1: { HostName: "Relay-Box", DNSName: "relay-box.example-tailnet.ts.net.", TailscaleIPs: ["100.101.102.103", "fd7a:115c:a1e0::3"], Online: true, UserID: 7 },
     p2: { HostName: "printer", DNSName: "printer.example-tailnet.ts.net.", TailscaleIPs: ["100.101.102.104"], Online: true },
     p3: { HostName: "phone", DNSName: "phone.example-tailnet.ts.net.", TailscaleIPs: ["100.101.102.105"], Online: false },
   };
   let state = "Stopped";
-  s.processRun = argv => argv[1] === "status" ? { exitCode: 0, stdout: JSON.stringify({ BackendState: state, Self: {}, Peer: peers }), stderr: "" } : undefined;
+  s.processRun = argv => argv[1] === "status" ? { exitCode: 0, stdout: JSON.stringify({ BackendState: state, Self: { UserID: 7 }, Peer: peers, User: { 7: { LoginName: "me@example.com" } } }), stderr: "" } : undefined;
   // The tailnet is make-believe: the relay box is this test's relay, and the printer answers nothing.
   s.route = url => url.replace("100.101.102.103:47621", lan.address).replace("100.101.102.104:47621", "127.0.0.1:9");
   // Stopped, Tailscale still lists the peers it last saw as online.
@@ -99,7 +99,7 @@ test("joined machines see every machine and when it was last seen; a code comes 
   assert.ok(kept > 0 && kept <= left.seen, "kept on disk, to the hour");
   assert.match((await lan.cli("list")).text, /laptop .*seen \d+ s ago {2}0 open/);
   const code = await lan.cli("code");
-  assert.match(code.text, /^Join code: ([A-Z0-9]{5}-[A-Z0-9]{5}) \(one use, 10 min\)\nOn another machine, in Claude Code: \/shipgang join 127\.0\.0\.1:\d+ \1 [\w+/]{43}=\n$/);
+  assert.match(code.text, /^Join code: ([A-Z0-9]{5}-[A-Z0-9]{5}) \(one use, 10 min\)\nOn another machine, in Claude Code: \/shipgang join sg1\.\S+\n$/);
 });
 
 const JOIN = "/home/me/.shipgang-machines/join";

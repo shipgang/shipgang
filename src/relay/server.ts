@@ -6,7 +6,10 @@ import { dirname, join } from "node:path";
 import { createHost, type Caller, type Clock, type Host } from "../../sdk/src/host.ts";
 import { checkRequest, errorBody, FIELDS, isRecord, LINE_BYTES, ShipGangError, socketFields, VERSION, VERSIONS, type Receive } from "../../sdk/src/protocol.ts";
 import { kindOf } from "../../sdk/src/relay.ts";
-import { Members, same, showCode } from "./members.ts";
+import { inviteRoutes } from "./invite-routes.ts";
+import { showCode } from "./invites.ts";
+import { Members } from "./members.ts";
+import { same, UNKNOWN } from "./words.ts";
 import { addresses, certificate, hostPort, holdFolder, type Tls } from "./net.ts";
 import { Notes } from "./notes.ts";
 import { present, Terminals } from "./present.ts";
@@ -15,10 +18,10 @@ import { fileStore } from "./store.ts";
 // Works for a Claude Code user and an SDK user alike, from any folder.
 export const CODE_COMMAND = "npm exec --package=@shipgang/sdk -- shipgang-relay code";
 export type Options = { port: number; listen: string[]; state: string; hosted: boolean; cli: string; instance?: string; clock?: Clock };
-type Own = (machine: string, id: string, d: Record<string, unknown>, now: number) => object | Promise<object>;
+type Own = (machine: string, id: string, d: Record<string, unknown>, now: number, from: string) => object | Promise<object>;
 
 const ABILITIES = ["inbox"];
-const OWN_FIELDS = new Set([...FIELDS, "code", "cluster", "machine", "words", "corrects", "who", "project"]);
+const OWN_FIELDS = new Set([...FIELDS, "code", "cluster", "knock", "machine", "words", "corrects", "who", "project"]);
 const DAY = 86_400_000;
 const PROJECT_MAX = 80;
 const ARRIVE_MS = 10_000;
@@ -48,9 +51,11 @@ export async function serve(o: Options) {
   const dir = dirname(o.state);
   // Before anything is read: a second relay of one folder would offer each message twice.
   const hold = await holdFolder(dir);
-  const members = new Members(o.state, join(dir, "join"), o.hosted ? "On the machine that hosts, open /shipgang machines and choose Add a machine." : "On the relay machine run: " + CODE_COMMAND);
+  const members = new Members(o.state, join(dir, "join"), o.hosted ? "Ask for a new one on the machine that made it." : "On the relay machine run: " + CODE_COMMAND);
   const notes = new Notes(o.state.replace(/(\.json)?$/, "-notes.json"));
   const terminals = new Terminals();
+  // Memory only, and only the kind: members need not learn each other's addresses.
+  const cameBy = new Map<string, "lan" | "tailscale">();
   const holding = new Map<string, Set<AbortController>>();
   const store = fileStore(join(dir, "messages.json"));
   const host: Host = await createHost({ name: "ShipGang relay", access: "member", abilities: ABILITIES, store, closeSilentMs: DAY, clock: o.clock,
@@ -60,11 +65,12 @@ export async function serve(o: Options) {
 
   function machines(now: number) {
     return Object.entries(members.state.machines).map(([machine, m]) =>
-      ({ machine, terminals: terminals.openCount(m.id, now), seen: m.seen, joined: m.joined }));
+      ({ machine, terminals: terminals.openCount(m.id, now), seen: m.seen, joined: m.joined, ...cameBy.has(m.id) && { route: cameBy.get(m.id) } }));
   }
 
   async function withdraw(id: string) {
     terminals.dropMember(id);
+    cameBy.delete(id);
     for (const held of holding.get(id) ?? []) held.abort();
     await host.withdraw(id);
   }
@@ -98,27 +104,31 @@ export async function serve(o: Options) {
       if (r.machine !== machine) say(machine + " is now " + r.machine + ".");
       return r;
     }],
-    ["x-machines", (machine, _, _d, now) => ({ me: machine, machines: machines(now).map(m => ({ machine: m.machine, terminals: m.terminals, seen: m.seen })) })],
+    ["x-machines", (machine, _, _d, now) => ({ me: machine, machines: machines(now).map(m => ({ machine: m.machine, terminals: m.terminals, seen: m.seen, ...m.route && { route: m.route } })) })],
+    ["x-routes", (_machine, _id, _d, _now, from) => ({ routes: routesFor(from) })],
   ]);
   const advertised = [...ownOps.keys()].filter(op => op.startsWith("x-"));
 
-  async function asMember(bearer: string, d: Record<string, unknown>, signal: AbortSignal): Promise<object> {
+  async function asMember(bearer: string, d: Record<string, unknown>, signal: AbortSignal, from: string): Promise<object> {
     const found = members.byKey(bearer);
-    if (!found) throw new ShipGangError("denied", "This machine has not joined, or was removed.");
+    if (!found) throw new ShipGangError("denied", members.keyRemoved(bearer) ?? UNKNOWN);
     const [machine, m] = found;
     const now = Date.now();
     members.touch(m, now);
+    const kind = kindOf(from);
+    if (kind === "LAN" || kind === "tailscale") cameBy.set(m.id, kind === "LAN" ? "lan" : "tailscale");
+    else cameBy.delete(m.id);
     const ours = typeof d.op === "string" ? ownOps.get(d.op) : undefined;
-    if (ours) { own(d); return ours(machine, m.id, d, now); }
+    if (ours) { own(d); return ours(machine, m.id, d, now, from); }
     const caller: Caller = { from: m.id, name: socketFields(d).name + "@" + machine };
-    if (d.op === "receive") return received(caller, m.id, d, signal);
+    if (d.op === "receive") return received(caller, m.id, d, signal, bearer);
     const out = await host.handle(caller, d, signal);
     if (d.op === "close" && typeof d.instance === "string") terminals.close(m.id, d.instance);
     return out;
   }
 
   /** The receivers a list shows, and the machines page, come from who is waiting or asked lately. */
-  async function received(caller: Caller, member: string, d: Record<string, unknown>, signal: AbortSignal) {
+  async function received(caller: Caller, member: string, d: Record<string, unknown>, signal: AbortSignal, bearer: string) {
     // Only a receive the host takes counts as a terminal that is open.
     const { instance } = checkRequest(d, host.limits, new Set(ABILITIES)) as Receive;
     const known = terminals.get(member, instance) !== undefined;
@@ -132,7 +142,7 @@ export async function serve(o: Options) {
       // Both sources live as long as this call (the response and holding keep them), so Node 22's collection of any() sources does not apply.
       const out = await host.handle(caller, d, AbortSignal.any([signal, held.signal]));
       refused = "error" in out;
-      if (!members.nameOf(member)) throw new ShipGangError("denied", "This machine has not joined, or was removed.");
+      if (!members.nameOf(member)) throw new ShipGangError("denied", members.keyRemoved(bearer) ?? UNKNOWN);
       return out;
     } finally {
       mine.delete(held);
@@ -143,7 +153,7 @@ export async function serve(o: Options) {
     }
   }
 
-  async function v1(bearer: string, d: unknown, signal: AbortSignal): Promise<object> {
+  async function v1(bearer: string, d: unknown, signal: AbortSignal, from: string): Promise<object> {
     try {
       if (!isRecord(d)) throw new ShipGangError("invalid", "a request is one JSON object");
       if (d.op === "hello") {
@@ -153,44 +163,88 @@ export async function serve(o: Options) {
       if (d.op === "join") {
         own(d);
         // Every start of an app on a joined machine asks again.
-        const { known, ...r } = members.join(d, Date.now());
-        if (!known) say(r.member + " joined.");
-        return r;
+        const r = members.join(d, Date.now(), from);
+        if ("pending" in r) {
+          if (r.fresh) say(r.fresh.machine + " at " + from + " asks to join" + (r.code ? ", showing " + r.code : "") + ". Accept or refuse it on the Machines page.");
+          return { pending: r.pending, ...r.code && { code: r.code } };
+        }
+        const { known, ...joined } = r;
+        if (!known) say(joined.member + " joined.");
+        return { ...joined, routes: routesFor(from) };
       }
-      return await asMember(bearer, d, signal);
+      // Before it joined, so signed by the key the invitation names.
+      if (d.op === "refuse") {
+        own(d);
+        const machine = members.nearRefuse(d.near, Date.now());
+        if (!machine) throw new ShipGangError("denied", "No invitation for this machine is open here.");
+        say(machine + " said no to the invitation.");
+        return {};
+      }
+      if (d.op === "unrefuse") {
+        own(d);
+        const machine = members.near.unrefuse(d.near);
+        if (!machine) throw new ShipGangError("denied", "No refused invitation for this machine is here.");
+        say(machine + " took its no back.");
+        return {};
+      }
+      const asker = d.op === "leave" ? members.unask(bearer) : undefined;
+      if (asker !== undefined) {
+        say(asker + " no longer asks to join.");
+        return {};
+      }
+      return await asMember(bearer, d, signal, from);
     } catch (error) {
       if (error instanceof ShipGangError) return errorBody(error);
       throw error;
     }
   }
 
+  const invites = inviteRoutes(members, () => ({ hosts, port, pin: tls!.pin }), say);
   const adminRoutes: Record<string, (d: Record<string, unknown>) => object | Promise<object>> = {
+    ...invites,
     "/admin/key": d => {
       if (d.op === "off") {
-        members.keyOff();
+        members.file.off();
         say("Joining with the join file is off.");
-        return { say: "Joining with the join file is off: " + members.joinFile + " is deleted. Machines that joined keep their own keys." };
+        return { say: "Joining with the join file is off: " + members.file.path + " is deleted. Machines that joined keep their own keys." };
       }
       if (d.op !== undefined && d.op !== "new") return { status: BAD, say: "Usage: " + o.cli + " key [new | off]" };
-      const left = members.ensureKeyFile(keyLine, d.op === "new");
+      const left = members.file.ensure(keyLine, d.op === "new");
       if (left) return { say: left };
       if (d.op === "new") say("A new cluster key is in the join file; the old one no longer joins.");
       // Not the key itself: the answer lands in scrollback or a transcript.
-      return { say: "The join file for " + hostPort(reach, port) + " is " + members.joinFile + ".\nCopy it to ~/.shipgang-machines/join on every other machine. "
+      return { say: "The join file for " + hostPort(reach, port) + " is " + members.file.path + ".\nCopy it to ~/.shipgang-machines/join on every other machine. "
         + "Claude Code there joins by itself the next time it starts." };
     },
-    "/admin/code": () => { const text = members.newCode(); say(text); return { say: text, join: joinLine() }; },
-    // For the Machines page of the machine that hosts: the same line while its code is open, else one with a new code.
-    "/admin/line": () => ({ join: joinLine(), hosted: o.hosted }),
+    "/admin/code": () => { const text = members.newCode(); say(text); return { say: text, join: inviteLine() }; },
+    "/admin/hosting": () => ({ hosted: o.hosted, pin: tls!.pin }),
+    // For this machine's own sessions, which join at once whatever the person chose for others.
+    "/admin/here": () => ({ code: members.hereCode() }),
     "/admin/list": () => ({ machines: machines(Date.now()) }),
+    "/admin/answer": d => {
+      const machine = typeof d.id === "string" ? members.answer(d.id, d.yes === true, Date.now()) : undefined;
+      if (!machine) return { status: NOT_FOUND, say: "No machine asks to join with that id now." };
+      say(machine + (d.yes === true ? " joined." : " was refused."));
+      return { machine, joined: d.yes === true };
+    },
+    // This machine leaves the relay it hosts: the others are on their own too, and hear it while the relay waits to end.
+    "/admin/end": async d => {
+      const others = members.endFor(String(d.me), Date.now());
+      const held = (await Promise.all(others.map(n => dropMachine(n, true)))).filter(h => h !== undefined);
+      say("This machine leaves; " + others.length + " other machines are out.");
+      return held.length ? { status: FAILED, say: held.join(" ") } : { machines: others };
+    },
     "/admin/remove": async d => {
       const name = String(d.machine);
       if (!members.has(name)) return { status: NOT_FOUND, say: "No machine called " + name + " has joined." };
       const holds = await dropMachine(name, true);
       if (holds) return { status: FAILED, say: holds };
       say(name + " removed.");
+      // Else the removed machine pastes the same line and is back.
+      const ended = members.endSeveral();
       return { say: name + " is removed: its key no longer works."
-        + " It stays out until someone joins it again there." + (members.cluster() ? " Whoever has the join file still can: " + o.cli + " key new makes a new one." : "") };
+        + " It stays out until someone joins it again there." + (ended ? " The invite for several machines ended too, so it cannot come back with it." : "")
+        + (members.file.cluster() ? " Whoever has the join file still can: " + o.cli + " key new makes a new one." : "") };
     },
   };
 
@@ -219,7 +273,9 @@ export async function serve(o: Options) {
       if (req.url === "/v1") {
         const stop = new AbortController();
         res.on("close", () => stop.abort());
-        return void v1(bearer, d, stop.signal).then(out => reply(OK, out), () => reply(FAILED, { say: "The relay failed." }));
+        // The socket's peer, never an address the request names.
+        const from = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+        return void v1(bearer, d, stop.signal, from).then(out => reply(OK, out), () => reply(FAILED, { say: "The relay failed." }));
       }
       const admin = adminRoutes[req.url ?? ""];
       if (!admin) return reply(NOT_FOUND, { say: "No such call." });
@@ -233,11 +289,14 @@ export async function serve(o: Options) {
   const servers: Server[] = [];
   let port = o.port;
   const reach = hosts.find(h => kindOf(h) === "tailscale") ?? hosts.find(h => kindOf(h) === "LAN") ?? hosts[0]!;
-  /** With the code that is open, else with a new one. */
+  /** Every address a member may try when the one it uses stops answering; a loopback one only to a member on this machine. */
+  const routesFor = (from: string) => hosts.filter(h => kindOf(h) !== "this machine" || kindOf(from) === "this machine").map(h => hostPort(h, port));
   const joinLine = () => {
-    if (!members.code || Date.now() > members.code.until) members.newCode();
-    return "/shipgang join " + hostPort(reach, port) + " " + showCode(members.code!.letters) + " " + tls!.pin;
+    const code = members.invites.openOne(Date.now()) ?? members.newOne();
+    return "/shipgang join " + hostPort(reach, port) + " " + showCode(code.letters) + " " + tls!.pin;
   };
+  /** The line of the invite the card shows, with every address. */
+  const inviteLine = () => (invites["/admin/invite-line"]!({}) as { join: string }).join;
   const keyLine = (cluster: string) => hostPort(reach, port) + " " + cluster + " " + tls!.pin;
   if (o.hosted && !o.listen.length && kindOf(reach) === "this machine") {
     console.error("This machine has neither a Tailscale nor a LAN address now, so no other machine could reach a relay here.");
@@ -256,9 +315,9 @@ export async function serve(o: Options) {
     servers.push(server);
   }
   // With the address of this start, so a relay that moved needs no "key" run.
-  const left = members.state.keyOff ? undefined : members.startKeyFile(keyLine, kindOf(reach) === "this machine");
+  const left = members.state.keyOff ? undefined : members.file.start(keyLine, kindOf(reach) === "this machine");
   if (left) say(left);
   const forgetIdleTerminals = (now: number) => terminals.prune(now, DAY);
-  return { members, host, terminals, servers, port, hosts, reach, tls: tls!, say, joinLine, dropMachine, forgetIdleTerminals, ready: hold.ready,
+  return { members, host, terminals, servers, port, hosts, reach, tls: tls!, say, joinLine, inviteLine, dropMachine, forgetIdleTerminals, ready: hold.ready,
     hosting: () => { try { return readFileSync(join(dir, "host"), "utf8").trim() === "on"; } catch { return false; } } };
 }

@@ -1,0 +1,96 @@
+---
+title: "Board"
+description: "See the Claude Code sessions on this machine in a browser, introduce or link them by dragging, cut a link and add your other machines."
+---
+
+import BoardPicture from "../../../components/BoardPicture.astro";
+
+Type `/shipgang web` in Claude Code. The board opens in your browser and shows every Claude Code session on this machine: who’s working, who’s waiting for you and what they said to each other.
+
+<BoardPicture name="board" alt="The board: a question waiting at the top, a project with its sessions joined by lines, a line from one of them to a session on another machine, and the Talk list on the right." caption="Made-up sessions and machines. The board follows your system’s dark or light setting." />
+
+## Board, panel or pane
+
+- **The board**, `/shipgang web`: open it to see every Claude Code session on this machine at once, link sessions and add machines.
+- **The ShipGang panel in Orca**: the same board in Orca’s sidebar, where pressing a session brings its terminal forward. [Add it to Orca](#in-orca).
+- **The pane**, `/shipgang` in Claude Code: open it to start other agents and answer their requests, give tasks to workers and change settings.
+
+| To | Board | Orca | Pane |
+|---|---|---|---|
+| See every Claude Code session at once | Yes | Yes | As a list |
+| Read what sessions said to each other | Yes | Yes | No |
+| Open a session’s terminal | In an Orca terminal | Yes | No |
+| Answer a question or permission request | Opens the terminal or names it | Opens the terminal or names it | For agents it started |
+| Introduce two Claude Code sessions | Yes | Yes | No |
+| Link a session to another CLI, or cut a link | Yes | Yes | Yes |
+| Start Grok, Codex and other agents, and prompt them | No | No | Yes |
+| Give tasks to workers | No | No | Yes |
+| Invite a machine nearby, or unblock it | Yes | Yes | No |
+| Accept or refuse a machine that asks to join | Yes | Yes | Yes |
+| Make or paste an invite line | Yes | Yes | Yes |
+| Remove a machine, or leave | Yes | Yes | Yes |
+| Rename this machine | Yes | Yes | Yes |
+| Choose which sessions other machines see | Yes | Yes | Yes |
+| Allow an app to ask a session, or stop it | Yes | Yes | Yes |
+| Change settings | No | No | Yes |
+
+## What the board shows
+
+- **The top line** counts the sessions that work, wait for you and are idle, and your machines once another one has joined.
+- **A question or a permission request** waits at the top. **Answer →** opens the session’s terminal. If the board can’t open it, it tells you which terminal to answer in.
+- **An [app asking to pair](/docs/apps/#pair-one-app)** has **Allow** and **No** right there. Choose **No** if you didn’t start it or the codes don’t match.
+- **Each project** has its own area, with its main session in the middle and the others around it. An idle session that talked with another project sits in that project’s area, whose heading then names both. After six idle sessions, or three in a narrow panel, **N more idle** shows the rest. Projects that have only waited for you, for more than a day, come last. Projects with nobody working sit under **Idle**: a session on its own by its name, several as **3 sessions**, which opens when you press it.
+- **Each session** says how long it has worked, waited or rested, as in `working 3m`, `waits for you 3m` or `idle 3m`.
+- **Talk** lists what sessions said to each other in the last hour, newest first, here and with your other machines. A session you close and resume within the hour [gets its messages and lines back](/docs/files/#shipgang-home). A session marked **messages not shown** shows its messages once it restarts: in its terminal, quit, then run `claude --resume`. It keeps the conversation.
+
+The lines between sessions:
+
+| Line | Meaning |
+|---|---|
+| Faint, in the project’s colour | They talked in the last 30 minutes. |
+| Solid teal | A link: one can hand work to the other, or an app may ask it. |
+| Dotted teal | A link waiting for the other side to answer. |
+| Grey dashed | An app asking to be allowed, or a machine found nearby. |
+| Orange, with a dot | A new message on its way. |
+
+A line goes round the cards between its two sessions. For a session on another machine, it goes to that session’s name on the machine’s card.
+
+Under 700 pixels wide, the board draws no lines and lists the links instead.
+
+## Introduce or link two sessions
+
+Drag from the round handle on a session’s card onto another session. Hold over a project under **Idle** and it opens, so you can let go on one of its sessions. Before you let go, the board says what will happen:
+
+- **Onto another Claude Code session:** “Introduce *a* and *b*”. A box asks for an optional note. Then **Introduce** gives each session a new prompt, so it starts a turn. The prompt says who the other is and how to message it, with your note if you wrote one. It changes no permission.
+- **Onto a terminal of another CLI:** “*a* can hand work to *b*”. The other CLI gets an invitation and has three minutes to join. See [Connect open terminals](/docs/terminals/#invite-another-cli).
+- **Onto a terminal it’s already linked to:** “Cut the link between *a* and *b*”. The board asks before it cuts.
+
+With the keyboard, press the handle, choose a session with the arrow keys and press Enter. Escape or **Stop** cancels.
+
+## Cut a link
+
+A link has a dot in the middle of its line, which shows **Cut** when you point at it. Pull the dot off the line to cut at once. Or press it, and the board asks first: **Cut** cuts the link, **Keep** or Escape leaves it. With the keyboard, move to the dot and press Enter, Space or Delete; the board asks too. Cutting a link to an app stops that app from asking the session until you allow it again. Lines for talk and machines have no dot.
+
+## In Orca
+
+In an Orca terminal, `/shipgang web` opens the board in an Orca browser tab, and pressing a session opens its Orca terminal. Point at a session or focus it with the keyboard to highlight what it said.
+
+ShipGang can also stay in Orca’s right sidebar as a **ShipGang** panel. It shows the same board for the agents in your Orca workspaces, and pressing one brings its terminal forward. It needs Orca 1.4.260 or newer. To add it:
+
+1. In Orca, open **Settings → Plugins**, and turn plugins on if they’re off.
+2. Choose **Add plugin → From a Git URL…**, paste `https://github.com/shipgang/shipgang` and choose **Install**.
+3. Approve ShipGang once. Nothing runs until you do. Orca calls this full access, since ShipGang runs its own code on this computer. In Orca, it reads your workspaces and agents and brings a terminal forward.
+
+## Add another machine
+
+The board finds your other machines on the same network. Press **Invite** beside one. On that machine, check that both screens show the same code before you press **Accept**. See [Ask another machine](/docs/machines/) for the steps and what the board sends on the network.
+
+Press this machine’s name to [rename it](/docs/machines/#rename-this-machine). Open **Will share** under its name, **Shares** once connected, to [choose which sessions the other machines see](/docs/machines/#choose-which-sessions-are-shared).
+
+## Over SSH
+
+Over SSH or without a browser, the command prints a one-use link. Keep it private. The address works only on the machine running ShipGang. To use a browser on your own computer, forward the port in the link to the same local port first.
+
+The board’s server stops about a minute after you close the last tab. Run `/shipgang web` again for a fresh link.
+
+To assign tasks and review results, use [Board and workers](/docs/board/) in the pane.

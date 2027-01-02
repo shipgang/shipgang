@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { build } from "esbuild";
+import { parseInvite } from "../sdk/src/invite.ts";
 
 const root = join(import.meta.dirname, "..");
 export const TOOL = "mcp__shipgang__message_contact";
@@ -25,6 +26,7 @@ const MACHINES = `export * from "./plugin/contacts/hooks/main";
 export { command, renameMachine } from "./plugin/contacts/hooks/relay";
 export { setShared } from "./plugin/contacts/hooks/share";
 export { hostHere, hosting, stopHosting } from "./plugin/contacts/hooks/relay-host";
+export { handleMachineAct, watchMachines } from "./plugin/hooks/machine-acts";
 `;
 /** As the plugin's hooks module does: a terminal of its own for each session, kept for the words and the page. */
 const whole = part => ({ ...part, register: on => {
@@ -32,12 +34,20 @@ const whole = part => ({ ...part, register: on => {
   part.register(on, made);
   return { part, ...made };
 } });
+// What a session gives an open board, kept by that session: here one module serves them all.
+const BOARD = "\nreportMachines = ($, machines) => $.board(machines);";
 let loads = 0;
 /** Contacts in a process of its own: what it learned about curl in this one is not there. */
-export const freshContacts = async () => whole(await load(MACHINES, "\n// " + ++loads));
+export const freshContacts = async () => whole(await load(MACHINES, BOARD + "\n// " + ++loads));
 export const [contacts, connector, shipgang] = await Promise.all([
-  load(MACHINES).then(whole), load("test/contacts-example/connector/hooks/main.ts"), load("plugin/hooks/answer-lock.ts"),
+  load(MACHINES, BOARD).then(whole), load("test/contacts-example/connector/hooks/main.ts"), load("plugin/hooks/answer-lock.ts"),
 ]);
+
+/** Hooks that also tell a board's live file: one module for each session, as the feed is one session's. */
+export const fedContacts = async () => {
+  const main = await load(MACHINES + 'export { liveFeed } from "./plugin/hooks/live-feed";', "\n// " + ++loads);
+  return whole({ ...main, register: (on, made) => { main.register(on, made); main.liveFeed(on, made.here); } });
+};
 
 // The relays' folders, deleted at exit, not after each test: a relay a session started late can make its folder again.
 const reals = new Set();
@@ -76,6 +86,7 @@ export async function relay(t) {
 }
 
 /** The LAN relay on loopback only, its state in a temporary folder; `cli` runs its own commands, as the owner does. */
+const INVITE = /\/shipgang join (sg1\.\S+)\n/;
 export async function lanRelay(t, env = {}) {
   const state = join(mkdtempSync(join(tmpdir(), "contacts-lan-")), "relay.json");
   reals.add(dirname(state));
@@ -86,7 +97,7 @@ export async function lanRelay(t, env = {}) {
       { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env } }));
     out = "";
     child.stdout.on("data", chunk => { out += chunk; });
-    while (!/Join code: [A-Z0-9]{5}-[A-Z0-9]{5}/.test(out)) { if (ended(child)) throw new Error("The relay ended."); await wait(10); }
+    while (!INVITE.test(out)) { if (ended(child)) throw new Error("The relay ended."); await wait(10); }
   };
   await start(0);
   const address = /(127\.0\.0\.1:\d+)/.exec(out)[1];
@@ -107,7 +118,7 @@ export async function lanRelay(t, env = {}) {
     run.on("close", code => resolve({ code, text }));
   });
   const codeOf = text => /Join code: ([A-Z0-9]{5}-[A-Z0-9]{5})/.exec(text)[1];
-  const pin = / ([A-Za-z0-9+/]{43}=)$/m.exec(out)[1];
+  const { pin } = parseInvite(INVITE.exec(out)[1]);
   /** A call as any program on the network could make it: TLS, the relay's certificate taken as it comes. */
   const call = (path, body, key) => new Promise((resolve, reject) => {
     const req = httpsRequest("https://" + address + path, { method: "POST", rejectUnauthorized: false, agent: false,
@@ -402,6 +413,7 @@ export class Session {
     } });
     this.$ = {
       contacts: noun("contacts"),
+      board: machines => { this.board = machines; },
       store: machine.store,
       state: {
         get: async ({ plugin, key }) => ({ value: this.stateValues.get(plugin + "." + key), version: 0 }),
@@ -525,7 +537,7 @@ export class Session {
   async dispatch(event, e, core, caller) {
     const inside = frame.getStore();
     const skipped = h => inside ? h === inside : caller !== undefined && h.plugin === caller;
-    const hooks = (this.hooks.get(event) ?? []).filter(h => !skipped(h) && (!h.filter || Object.entries(h.filter).every(([k, v]) => v instanceof RegExp ? v.test(e[k]) : e[k] === v)));
+    const hooks = (this.hooks.get(event) ?? []).filter(h => !skipped(h) && (!h.filter || Object.entries(h.filter).every(([k, v]) => v instanceof RegExp ? v.test(e[k]) : Array.isArray(v) ? v.includes(e[k]) : e[k] === v)));
     const run = async (i, ev) => {
       if (i < 0) return core(ev);
       const hook = hooks[i];
@@ -545,7 +557,7 @@ export class Session {
     const built = await this.dispatch("engine.create", {}, async () => ({}));
     this.base = built.contacts;
     await this.dispatch("session.start", { cwd: this.cwd, isInteractive: !this.headless }, async () => ({}));
-    await this.dispatch("classic.SessionStart", { hook_event_name: "SessionStart", source: "startup", session_id: this.id, session_title: this.title }, async () => ({}));
+    await this.dispatch("classic.SessionStart", { hook_event_name: "SessionStart", source: "startup", session_id: this.id, session_title: this.title, cwd: this.cwd }, async () => ({}));
     await this.machine.quiet();
     return this;
   }
@@ -617,6 +629,16 @@ export class Session {
   /** Host here and Stop hosting on the page, and what the page shows of it. */
   host() { return this.mine.part.hostHere(this.mine.$, this.mine.here, this.mine.relay); }
   hosting() { return this.mine.part.hosting(this.mine.$, this.mine.here, this.mine.relay); }
+  /** A board's machine act, as the session that reports machines takes it. */
+  act(req) { return this.mine.part.handleMachineAct(this.mine.$, this.mine, req); }
+  /** What this session tells the board, which the door says is open on it, with the sessions it shows. */
+  async machines(sessions = []) {
+    const open = realOf(this.machine, SHARED + "v1/board.open");
+    mkdirSync(dirname(open), { recursive: true, mode: 0o700 });
+    writeFileSync(open, JSON.stringify({ session: this.id, until: Number.MAX_SAFE_INTEGER, sessions }));
+    await this.mine.part.watchMachines(this.mine.$, this.mine, true);
+    return this.board;
+  }
   stopHosting() { return this.mine.part.stopHosting(this.mine.$, this.mine.here, this.mine.relay); }
   /** Save on the page's rename field. */
   renameMachine(name) {

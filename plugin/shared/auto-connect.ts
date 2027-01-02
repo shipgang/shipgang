@@ -1,5 +1,12 @@
 export const autoCLIs = ["agy", "codex", "grok", "muse", "opencode", "claude"] as const;
 export type AutoCLI = typeof autoCLIs[number];
+export const pairingCLIs: readonly string[] = autoCLIs.filter(cli => cli !== "claude");
+
+export function orcaCli(agent: string) {
+  if (agent === "antigravity") return "agy";
+  if (agent === "opencode2") return "opencode";
+  return agent;
+}
 
 export type InstructionTarget = {
   cli: AutoCLI;

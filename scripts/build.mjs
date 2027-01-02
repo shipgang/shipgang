@@ -1,6 +1,6 @@
 // A copied plugin has no node_modules; each CLI must be self-contained.
 import { build } from "esbuild";
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,7 +22,7 @@ function writeNotices(metafile, file, bundled) {
 
 export async function bundle(outdir) {
   const { metafile } = await build({
-    entryPoints: { channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts", relay: "src/relay/main.ts" },
+    entryPoints: { web: "src/web/main.ts", channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts", relay: "src/relay/main.ts", orca: "orca/worker.ts" },
     outdir,
     absWorkingDir: root,
     outExtension: { ".js": ".mjs" },
@@ -56,8 +56,16 @@ export async function bundleLive(outfile) {
   writeNotices(metafile, outfile + ".LICENSE.txt", "live.mjs");
 }
 
+/** The board page both doors serve: Orca's panel and /shipgang web. Readable, since it runs in a person's browser. */
+export async function bundleBoard(outdir) {
+  await build({ absWorkingDir: root, entryPoints: ["src/board/page/main.ts"], bundle: true, platform: "browser", format: "esm", target: "es2022", outfile: join(outdir, "board.js"), legalComments: "none", logLevel: "warning" });
+  mkdirSync(outdir, { recursive: true });
+  for (const f of ["index.html", "board.css"]) copyFileSync(join(root, "src/board/page", f), join(outdir, f));
+}
+
 if (process.argv[1] && process.argv[1] !== "-" && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   await bundle(process.argv[2] ?? join(root, "plugin/dist"));
   await bundleLive(process.argv[2] ? join(process.argv[2], "live.mjs") : join(root, "plugin/skills/live-chat/scripts/live.mjs"));
   await bundleMessage(process.argv[2] ? join(process.argv[2], "message.mjs") : join(root, "plugin/skills/relay-message/scripts/message.mjs"));
+  await bundleBoard(join(process.argv[2] ?? join(root, "plugin/dist"), "board"));
 }

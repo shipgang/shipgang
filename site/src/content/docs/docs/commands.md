@@ -11,9 +11,11 @@ Enter these in the main Claude Code input, not in an agent’s task field. Words
 ## Open a view
 
 - `/shipgang` opens [the pane](/docs/pane/), and can resume the current board.
+- `/shipgang web` opens the [sessions board](/docs/web/) in a browser.
 - `/shipgang suggest` opens [Plan roles](/docs/plan-roles/) without asking Claude for a proposal.
 - `/shipgang peers` searches [open terminals](/docs/terminals/). `/shipgang live` lists terminals waiting for one message, and your managed agents.
-- `/shipgang machines` opens the [Machines tab](/docs/machines/#the-machines-tab). `/shipgang join <address> <code> <pin>` [connects this machine](/docs/machines/#connect-your-machines) with the host’s line, and `/shipgang leave` disconnects it.
+- `/shipgang machines` opens the [Machines tab](/docs/machines/#the-machines-tab). `/shipgang join <invite>` connects this machine with the [invite line](/docs/machines/#if-the-other-machine-doesnt-appear) from another machine’s board.
+- `/shipgang leave` disconnects this machine without asking first. **On the host, it ends the group for everyone.** Each of the other machines needs a new invitation. To [pause instead](/docs/machines/#pause-hosting-or-leave), choose **Stop hosting** in **Machines**.
 - `/shipgang add <ssh-name> …` on the host, or `/shipgang join <ssh-name>` on the other machine, [connects over ssh](/docs/machines/#connect-over-ssh). `/shipgang join` alone uses the local join file, or searches Tailscale without one.
 - `/shipgang setup` opens Auto-connect settings, editing nothing. `/shipgang setup <cli>` takes `agy`, `codex`, `grok`, `muse`, `opencode` or `claude`.
 

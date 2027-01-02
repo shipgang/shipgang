@@ -5,7 +5,7 @@ const stops = atom({ plugin: "shipgang", key: "permissionStops" } as const,
   {} as Record<string, StopReceipt>, { shape: "permission-stops-1" });
 const LIMIT = 64;
 const REVIEW_MS = 300_000;
-export const ALLOW_DWELL_MS = 450;
+export { ALLOW_DWELL_MS } from "../shared/limits";
 
 // Consent is deliberately transient. A return to identical geometry must not resurrect it.
 type Review = { fingerprint: string; page: number; at: number; expires: number; expired?: boolean };

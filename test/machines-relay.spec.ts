@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Members } from "../src/relay/members.ts";
 import { test } from "node:test";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
-import { createServer } from "node:tls";
-import { joinRelay, parseJoinFile, parseJoinLine, relayCall, type RelayTarget } from "../sdk/src/relay.ts";
-import { call, raw, reason, receive as received, relay, spawnRelay, tempHome, type Contact } from "./machines-relay-fixture.ts";
+import { joinRelay, parseJoinFile, relayCall, type RelayTarget } from "../sdk/src/relay.ts";
+import { call, oneAddress, raw, reason, receive as received, relay, spawnRelay, tempHome, type Contact } from "./machines-relay-fixture.ts";
 import { answered, holdFolder } from "../src/relay/net.ts";
 
 const DAY = 86_400_000;
@@ -22,7 +22,7 @@ test("a code joins one machine once; the join file, a repeated key, remove and k
   assert.ok(existsSync(joinFile), "the first start makes the join file, so nobody runs key before the first answer");
   const a = await joinRelay(r.line, "Laptop Máy");
   assert.equal(a.member, "laptop-may");
-  await assert.rejects(joinRelay(r.line, "desk"), /No join code is open\. On the relay machine run: npm exec --package=@shipgang\/sdk -- shipgang-relay code$/);
+  await assert.rejects(joinRelay(r.line, "desk"), /This invite already let laptop-may in\. On the relay machine run: npm exec --package=@shipgang\/sdk -- shipgang-relay code$/);
   assert.equal((await joinRelay(r.line, "other", a.key)).member, "laptop-may", "an answer lost on the way is safe to ask again");
   assert.equal(r.printed().match(/laptop-may joined\./g)?.length, 1, "a machine that asks again is not logged as joined again");
 
@@ -42,8 +42,7 @@ test("a code joins one machine once; the join file, a repeated key, remove and k
   await r.stop();
   await r.start(r.line.port);
   assert.equal(existsSync(joinFile), false, "off stays off over a restart");
-  const code = /On another machine, in Claude Code: (.+)/.exec(await r.cli("code"))![1]!;
-  assert.equal((await joinRelay(parseJoinLine(code), "desk")).member, "desk");
+  assert.equal((await joinRelay(oneAddress(await r.cli("code")), "desk")).member, "desk");
   assert.match(await r.cli("remove", "desk"), /^desk is removed: its key no longer works\. It stays out until someone joins it again there\.\n$/, "with no join file nothing joins again");
 });
 
@@ -73,8 +72,8 @@ test("a relay takes --port=N as --port N, and an option it does not know stops i
   t.after(() => started.kill("SIGKILL"));
   let out = "";
   started.stdout.on("data", (c: Buffer) => { out += c; });
-  while (!/Claude Code: (.+)/.test(out)) await once(started.stdout, "data");
-  assert.equal(parseJoinLine(/Claude Code: (.+)/.exec(out)![1]!).port, port);
+  while (!/Claude Code: \/shipgang join sg1\.\S+\n/.test(out)) await once(started.stdout, "data");
+  assert.equal(oneAddress(out).port, port);
   const wrong = spawnRelay(["--prot", "5"], home);
   let said = "";
   wrong.stderr.on("data", (c: Buffer) => { said += c; });
@@ -156,7 +155,7 @@ test("what the relay confirmed outlives a relay killed without warning", async t
 test("hello names the relay's own calls and its pin; a stranger, a body too big, broken JSON and admin calls from a member are refused", async t => {
   const r = await relay(t);
   const hello = await relayCall(r.line, { v: 1, op: "hello" });
-  assert.deepEqual([hello.pin, (hello.abilities as string[]).filter(x => x.startsWith("x-"))], [r.line.pin, ["x-note", "x-notes", "x-rename", "x-machines"]]);
+  assert.deepEqual([hello.pin, (hello.abilities as string[]).filter(x => x.startsWith("x-"))], [r.line.pin, ["x-note", "x-notes", "x-rename", "x-machines", "x-routes"]]);
   assert.equal(reason(await call(r.line, "list")), "denied");
   assert.equal(reason(await call(r.line, "x-machines")), "denied");
   const a = await joinRelay(r.line, "laptop");
@@ -327,4 +326,87 @@ test("a start rewrites only its own join file, never through a link and never to
   rmSync(joinFile);
   const moved = await restart();
   assert.deepEqual(parseJoinFile(readFileSync(joinFile, "utf8")).port, moved.port, "a missing one is made");
+});
+
+test("a machine that asks without a code waits for the relay's owner: accepted it joins once, refused it stays out, an id nobody gave is refused", async t => {
+  const r = await relay(t);
+  const admin = JSON.parse(readFileSync(join(r.home, ".shipgang-machines", "relay.json"), "utf8")).admin as string;
+  const owner = async (path: string, body: object = {}) => { const a = await raw(r.line, "POST", path, JSON.stringify(body), admin); return { status: a.status, ...JSON.parse(a.body) }; };
+  const knock = (key: string, machine: string) => relayCall(r.line, { v: 1, op: "join", knock: true, key, machine });
+  const [k1, k2] = [randomUUID().replaceAll("-", "").repeat(2), randomUUID().replaceAll("-", "").repeat(2)];
+
+  const asked = await knock(k1, "Desk");
+  assert.equal(typeof asked.pending, "string");
+  assert.equal((await knock(k1, "Desk")).pending, asked.pending, "asking again is the same ask");
+  assert.equal(reason(await call({ ...r.line, key: k1 }, "list")), "denied", "asking is not joining");
+  const [ask] = (await owner("/admin/asking")).asking as { machine: string; from: string }[];
+  assert.equal(ask!.machine, "desk");
+  assert.match(ask!.from, /^(?:127\.0\.0\.1|::1)$/, "where the relay saw it come from, not a name it chose");
+  assert.equal((await owner("/admin/answer", { id: randomUUID(), yes: true })).status, 404);
+  assert.equal((await raw(r.line, "POST", "/admin/answer", JSON.stringify({ id: asked.pending, yes: true }))).status, 403, "only the relay machine answers");
+
+  assert.deepEqual(await owner("/admin/answer", { id: asked.pending, yes: true }), { status: 200, machine: "desk", joined: true });
+  assert.equal((await knock(k1, "Desk")).member, "desk");
+  assert.equal((await call({ ...r.line, key: k1 }, "list")).error, undefined);
+
+  const no = await knock(k2, "stranger");
+  assert.deepEqual(await owner("/admin/answer", { id: no.pending, yes: false }), { status: 200, machine: "stranger", joined: false });
+  assert.equal(reason(await knock(k2, "stranger")), "denied");
+  assert.deepEqual((await owner("/admin/asking")).asking, []);
+  assert.match(await r.cli("list"), /^desk +joined/);
+});
+
+test("a key removed while its ask waits is not let back in by accepting that ask", t => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "b1-members-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const m = new Members(join(dir, "relay.json"), join(dir, "join"), "");
+  const key = "a".repeat(64), now = Date.now();
+  const asked = m.join({ key, knock: true, machine: "desk" }, now, "100.64.0.9") as { pending: string };
+  m.newCode();
+  m.join({ key, code: m.invites.one!.letters, machine: "desk" }, now);
+  m.drop("desk", true);
+  assert.equal(m.answer(asked.pending, true, now), undefined);
+  assert.equal(m.byKey(key), undefined);
+  assert.throws(() => m.join({ key, knock: true, machine: "desk" }, now, "100.64.0.9"), /removed/);
+});
+
+test("a refused ask stays refused: a new key from the same address is kept out, not shown as a new card", async t => {
+  const r = await relay(t);
+  const admin = JSON.parse(readFileSync(join(r.home, ".shipgang-machines", "relay.json"), "utf8")).admin as string;
+  const owner = async (path: string, body: object = {}) => JSON.parse((await raw(r.line, "POST", path, JSON.stringify(body), admin)).body);
+  const knock = (machine: string) => relayCall(r.line, { v: 1, op: "join", knock: true, key: randomUUID().replaceAll("-", "").repeat(2), machine });
+  const asked = await knock("stranger");
+  await owner("/admin/answer", { id: asked.pending, yes: false });
+  assert.equal(reason(await knock("stranger")), "denied");
+  assert.deepEqual((await owner("/admin/asking")).asking, []);
+});
+
+test("an ask that went quiet has no card and no Accept until its machine asks again; an app that asks with its code alone is not held to that", t => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "b1-members-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const m = new Members(join(dir, "relay.json"), join(dir, "join"), "");
+  const now = Date.now();
+  const ask = (at: number) => (m.join({ key: "a".repeat(64), knock: true, machine: "desk" }, at, "100.64.0.9") as { pending: string }).pending;
+  const id = ask(now);
+  ask(now + 6000);
+  assert.equal(m.asking(now + 26_000).length, 1);
+  assert.deepEqual(m.asking(now + 26_001), []);
+  assert.equal(m.answer(id, true, now + 26_001), undefined);
+  assert.equal(ask(now + 60_000), id, "the same ask, with the same digits");
+  assert.equal(m.answer(id, true, now + 60_000), "desk");
+  m.setAsk(true);
+  const app = m.join({ key: "b".repeat(64), code: m.newOne().letters, machine: "app" }, now, "100.64.0.10") as { pending: string };
+  assert.equal(m.answer(app.pending, true, now + 300_000), "app");
+});
+
+test("one address holds one ask: a newer one replaces it, so it cannot fill the places others ask in", t => {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "b1-members-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const m = new Members(join(dir, "relay.json"), join(dir, "join"), "");
+  const now = Date.now();
+  const keyOf = (n: number) => n.toString(16).padStart(64, "0");
+  let last = "";
+  for (let n = 1; n <= 30; n++) last = (m.join({ key: keyOf(n), knock: true, machine: "m" + n }, now, "100.64.0.9") as { pending: string }).pending;
+  assert.deepEqual(m.asking(now).map(a => a.id), [last]);
+  assert.equal(typeof (m.join({ key: keyOf(99), knock: true, machine: "honest" }, now, "100.64.0.10") as { pending?: string }).pending, "string");
 });

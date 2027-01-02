@@ -8,6 +8,7 @@ import { ASK_CONTEXT, NOTES_CONTEXT, NOTES_SPEC, runNotes } from "./notes";
 import { endRelay, joined, kick, relayHooks, startRelay, type Relay } from "./relay";
 import { tend } from "./relay-host";
 import { SEARCH_SPEC, searchProject, validQuery } from "./search";
+import { catchUp } from "./relay-messages";
 import { carry, follow, NOT_SHARED } from "./share";
 import { LIST_MS, mentions, runTool, SPEC } from "./tool";
 
@@ -30,7 +31,11 @@ async function begin($: EngineInterface, here: Here, lock: ReadLock, life: Life,
   else here.shared = shared;
   await look($, here).catch(() => undefined);
   life.stopBeat?.();
-  life.stopBeat = $.clock.every(BEAT_MS, () => void look($, here).then(() => here.since ? follow($, here, relay) : undefined).catch(() => undefined)).cancel;
+  life.stopBeat = $.clock.every(BEAT_MS, () => void look($, here).then(async () => {
+    if (!here.since) return;
+    await follow($, here, relay);
+    if (here.shared) await catchUp($, relay);
+  }).catch(() => undefined)).cancel;
   // Do not block /clear on the store scan. Keep the old ID alive until its reply routes move.
   if (previous && previous !== id) {
     void moveThreads($, previous, id).catch(() => undefined)

@@ -1,17 +1,18 @@
 import type { EngineInterface } from "claude-code";
-import { hosting, type Hosting } from "../contacts/hooks/relay-host";
+import { askingHere, hosting, relayHere, type Asking, type Hosting, type InviteInfo } from "../contacts/hooks/relay-host";
 import type { Terminal } from "../contacts/hooks/main";
+import { openAsk } from "../contacts/hooks/membership";
 import { sessionsHere, setShared, setStartsShared, sharedOn, startsShared, type SessionHere } from "../contacts/hooks/share";
-import { joined, machinesOf, relayHere, type Failure, type Found, type Joined, type Machine } from "../contacts/hooks/relay";
+import { joined, machinesOf, type Failure, type Found, type Joined, type Machine } from "../contacts/hooks/relay";
 
 const REFRESH_MS = 4000;
 type Reach = "ok" | "removed" | Failure;
 export type Page = {
   joined?: Joined; machines?: (Machine & { sessions?: string[] })[]; reach?: Reach; host: boolean; now: number; leaving?: boolean;
-  confirm?: string; rename?: string; renameError?: string; add?: string; addError?: string; copied?: boolean; notice?: string;
+  confirm?: string; rename?: string; renameError?: string; add?: { line: string; until: number }; addError?: string; copied?: boolean; notice?: string;
   local?: { rows: SessionHere[]; defaultOn: boolean }; more?: boolean; picked?: boolean;
   joinForm?: boolean; hosting?: boolean; failed?: string; ssh?: string; sshing?: boolean; sshSaid?: string;
-  service: Hosting; stopping?: boolean;
+  service: Hosting; stopping?: boolean; asking?: Asking[]; invite?: InviteInfo; card?: boolean; inviting?: boolean;
   address: string; code: string; joinError?: string; joining?: boolean; found?: Found[] | string; finding?: boolean;
 };
 export const page: Page = { service: { state: "off", stopped: false, previous: false }, host: false, now: 0, address: "", code: "" };
@@ -20,7 +21,7 @@ export function initMachines(session: Terminal) { ctx = session; }
 
 export async function prepareMachines($: EngineInterface) {
   Object.assign(page, { joinForm: false, more: false, copied: false, confirm: undefined, rename: undefined, renameError: undefined,
-    add: undefined, addError: undefined, notice: undefined, joinError: undefined, failed: undefined, sshSaid: undefined });
+    add: undefined, card: false, addError: undefined, notice: undefined, joinError: undefined, failed: undefined, sshSaid: undefined });
   const j = await joined($).catch(() => undefined);
   if (j?.base !== page.joined?.base || j?.key !== page.joined?.key) Object.assign(page, { machines: undefined, reach: undefined, host: false });
   page.joined = j;
@@ -60,10 +61,6 @@ export async function toggleShare($: EngineInterface, key: string) {
 async function refreshHost($: EngineInterface, { here, lock, relay }: Terminal) {
   if (lock.locked) return;
   const state = await hosting($, here, relay);
-  if (state.state === "on" && (page.service.state !== "on" || state.line !== page.service.line)) {
-    page.copied = false;
-    if (page.add) page.add = state.line;
-  }
   if (state.state === "error" && page.notice === state.say) page.notice = undefined;
   page.service = state;
   $.ui.invalidate("ui.render");
@@ -97,7 +94,7 @@ export function redraw($: EngineInterface, probe = false): Promise<void> {
     try {
       for (let next: boolean | undefined = probe; next !== undefined; next = queued, queued = undefined) {
         page.now = await $.clock.now();
-        await Promise.allSettled([refreshHost($, ctx), load($, ctx, next)]);
+        await Promise.allSettled([refreshHost($, ctx), load($, ctx, next), openAsk($).then(a => { ctx.relay.knocking = a; }), askingHere($).then(a => { page.asking = a?.asking; page.invite = a?.invite; })]);
         $.ui.invalidate("ui.render");
       }
     } finally { drawing = undefined; }

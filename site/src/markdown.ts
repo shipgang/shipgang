@@ -15,6 +15,12 @@ function terminalMarkdown({ frame, view, caption, description }: Attributes) {
   return `> **Terminal: ${text.title}.** ${description ?? text.description}` + (caption ? `\n>\n> ${caption}` : "");
 }
 
+// A board picture reads as its alternative text, as a screen reader gets it.
+function pictureMarkdown({ alt, caption }: Attributes) {
+  if (!alt) throw new Error("<BoardPicture /> needs alt");
+  return `> **Picture:** ${alt}` + (caption ? `\n>\n> ${caption}` : "");
+}
+
 /** MDX components that have a Markdown form; any other component would leak into the copy. */
 const components: Record<string, (attributes: Attributes) => string> = {
   Install: ({ notice }) => {
@@ -23,6 +29,7 @@ const components: Record<string, (attributes: Attributes) => string> = {
     throw new Error(`<Install notice="${notice}" /> is not a notice`);
   },
   Terminal: terminalMarkdown,
+  BoardPicture: pictureMarkdown,
 };
 // Self-closing tags with plain string attributes only; an expression attribute is left in place and fails below.
 const TAG = /<([A-Z]\w*)((?:\s+[a-z][\w-]*=(?:"[^"]*"|'[^']*'))*)\s*\/>/g;

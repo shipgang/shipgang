@@ -1,5 +1,5 @@
 import type { EngineInterface } from "claude-code";
-import type { ContactDelivered, ContactIn, ContactPerson } from "../../types/index";
+import type { ContactDelivered, ContactIn, ContactPerson, ContactSent } from "../../types/index";
 import { hold, release, unhold, type ReadLock } from "./lock";
 import { alive, BEAT_MS, GONE_MS, keys, pick, read, WAIT_MS, type Alive, type Files, type Offer, type Showing, type Thread } from "./machine";
 import { PREFIX, SEARCH, TOOL } from "./names";
@@ -29,6 +29,9 @@ export type Here = {
   named: Map<string, string>;
   /** The relay hears from here when the turn that shows a message it gave has started. */
   onShown?: (id: string) => void;
+  /** The board hears of each contact this session talks with: asked, asks (its question shown here), heard (its reply or notice) or answered.
+   * id: the question asked; replyTo: the one a reply answers. */
+  onContact?: (who: { id: string; name: string }, said: "asked" | "asks" | "heard" | "answered", what: { text: string; sent?: ContactSent; id?: string; replyTo?: string }) => void;
 };
 
 export async function beat($: EngineInterface, here: Here) {
@@ -224,6 +227,8 @@ async function deliverOne($: EngineInterface, here: Here, lock: ReadLock, m: Del
     await Promise.all([$.store.delete(keys.got(m.id)), $.store.delete(keys.showing(m.id))]);
     return elsewhere;
   }
+  here.onContact?.({ id: m.from, name: m.name }, m.kind === "question" ? "asks" : "heard",
+    { text: m.kind === "reply" && m.ended ? noAnswer(m.name, m.ended) : m.text, ...m.kind === "reply" && { replyTo: m.replyTo } });
   // Words typed at the same moment can start their turn first, under the lock held for this one.
   if (!here.entered.has(m.id)) await recheck($, here);
   if (!here.entered.has(m.id)) await release($, lock);

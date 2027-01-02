@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-02
+
+**Updating from 0.7.0:** Let running agents finish. In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**, then enter `/reload-plugins` in your other open sessions. Loading the new version stops the old server and its agents. Update every machine you connect: a machine on 0.7.0 can’t read the new one-line invite.
+
+### Added
+
+- **The board in your browser.** Enter `/shipgang web` to [see every Claude Code session on this machine](https://shipgang.dev/docs/web/): who’s working, who’s waiting for you and what they said to each other. Press a session in an Orca terminal to go to it.
+- **The board in Orca.** Add `https://github.com/shipgang/shipgang` under **Settings → Plugins** in Orca 1.4.260 or newer to [keep the same board in its sidebar](https://shipgang.dev/docs/web/#in-orca).
+- Drag from one session to another to introduce them, or to a terminal of another CLI to let the session hand it work. A press on a link’s dot asks before it cuts. The keyboard does the same.
+- **Connect your machines with two presses.** Machines on the same network or tailnet find each other once you open the board. Press **Invite** on one, compare the code on both screens and press **Accept** on the other. The card names the sessions you’re about to share. **Refuse** blocks a machine until you unblock it.
+- **See machines nearby and be seen by them** turns finding off. [What ShipGang sends on the network](https://shipgang.dev/docs/privacy/#finding-machines-nearby) is listed field by field.
+- **Add a machine with an invite** makes one line that works on any network both machines share, for one machine or several. **Ask me before a machine joins** lets nobody in without you.
+- Allow an app’s request to pair, rename this machine and choose which sessions other machines see, all from the board.
+
+### Changed
+
+- `/shipgang leave` and **Leave** on the host now end the group for every machine, and each needs a new invitation. Choose **Stop hosting** to pause instead.
+- A machine you remove is on its own again and says who removed it. An invite it already used doesn’t let it back in.
+- A machine keeps every address of its host and tries the others when one stops answering.
+
+
 ## [0.7.0] - 2027-01-01
 
 **Updating from 0.6.6:** Let running agents finish. In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**. Enter `/reload-plugins` in your other open sessions. Loading the new version stops the old server and its agents. If you turned on Local for future sessions, it stays on. If an app saved an automatic contact, [look it up again](https://shipgang.dev/docs/sdk/#keep-a-contact).

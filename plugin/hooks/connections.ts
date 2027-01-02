@@ -2,7 +2,8 @@ import type { EngineInterface } from "claude-code";
 import type { RunningPeer } from "../types";
 import { UUID } from "../shared/channel";
 import { canAsk } from "./live-chat";
-import { conversationKey, location, members, navigate, peerPending, peerRevision, runningKey } from "./peers";
+import { conversationKey, detected, location, members, navigate, peerPending, peerRevision, runningKey } from "./peers";
+import { reportPairs, type Answer, type Pair } from "./live-feed";
 import { clearDraft } from "./outbox";
 import { getDraft } from "./state";
 import { readWithDeadline } from "./deadline";
@@ -32,6 +33,33 @@ export function connection(key: string) { return links.get(key); }
 export function connectedRows() { return Array.from(links.values(), link => link.row); }
 function helper($: EngineInterface) { return $.plugin.root + "/skills/live-chat/scripts/live.mjs"; }
 const current = (link: Link) => links.get(link.key) === link;
+
+const since = new Map<Link, { state: Pair["state"]; at: number }>();
+// A pair that ended stays in the live file long enough for a viewer to see how, then leaves it; the pane keeps it to check.
+const FINAL = new Set<Pair["state"]>(["refused", "timed-out", "ended"]);
+const FINAL_MS = 60_000;
+function pairState(link: Link): Pair["state"] {
+  if (link.refused) return "refused";
+  if (link.connected) return link.closed ? "ended" : "joined";
+  return link.closed ? "timed-out" : "waiting";
+}
+/** Every link, the pane's and the board's, as the live file shows it. */
+export function pairsNow(now = Date.now()): Pair[] {
+  for (const link of since.keys()) if (!current(link)) since.delete(link);
+  return Array.from(links.values(), link => {
+    const state = pairState(link);
+    if (since.get(link)?.state !== state) since.set(link, { state, at: now });
+    return { cli: link.row.cli, conversation: link.row.id, name: link.row.name, state, since: since.get(link)!.at };
+  }).filter(p => !FINAL.has(p.state) || now - p.since < FINAL_MS);
+}
+let recheck = false;
+function changed($: EngineInterface) {
+  const pairs = pairsNow();
+  reportPairs($, pairs);
+  if (recheck || !pairs.some(p => FINAL.has(p.state))) return;
+  recheck = true;
+  void $.clock.after(FINAL_MS, () => { recheck = false; changed($); });
+}
 async function control($: EngineInterface, link: Link, data: object) {
   const { ticket, identity, owner } = link;
   if (!ticket || !identity) throw new Error();
@@ -48,6 +76,7 @@ export async function disconnect($: EngineInterface, link: Link) {
   }
   links.delete(link.key);
   $.ui.invalidate("ui.render");
+  changed($);
   if (!link.closed) {
     const close = control($, link, { op: "disconnect" }).catch(() => undefined);
     const stop = link.child.return({ code: null, signal: null }).catch(() => undefined);
@@ -116,6 +145,7 @@ async function monitor($: EngineInterface, link: Link) {
       if (!lines.some(Boolean)) continue;
       for (const line of lines) if (line) event($, link, line);
       $.ui.invalidate("ui.render");
+      changed($);
     }
   } catch { link.failed = true; link.status = "Connection interrupted · check peer"; }
   finally {
@@ -128,6 +158,7 @@ async function monitor($: EngineInterface, link: Link) {
         link.status = "Request unconfirmed · do not resend";
       } else if (!link.failed) link.status = "Connection closed or expired";
       $.ui.invalidate("ui.render");
+      changed($);
     }
   }
 }
@@ -154,6 +185,10 @@ export async function connectPeer($: EngineInterface, row: RunningPeer, byCopy =
   const existing = Array.from(links.values()).find(link => conversationKey(link.row) === conversationKey(row));
   if (existing) { await navigate($, { inspect: existing.key }); return; }
   if (links.size >= MAX_LINKS) { $.ui.toast("Disconnect a chat first"); return; }
+  open($, row, session, manual, byCopy);
+}
+function open($: EngineInterface, row: RunningPeer, session: string, manual: boolean, byCopy = false) {
+  const key = runningKey(row);
   const owner = crypto.randomUUID();
   const { cli, id, pin, route } = row;
   const child = $.process.spawn({ argv: ["node", helper($), "host"], cwd: $.plugin.root,
@@ -161,7 +196,30 @@ export async function connectPeer($: EngineInterface, row: RunningPeer, byCopy =
   const link: Link = { session, manual, key, field: "conversation:" + crypto.randomUUID(), child, owner, row, status: "Connecting…", lines: [] };
   links.set(key, link);
   $.ui.invalidate("ui.render");
+  changed($);
   void monitor($, link);
+}
+
+const refused = (say: string): Omit<Answer, "id"> => ({ state: "refused", say });
+/** The board's drop onto a terminal: the pane's Send invitation, after the same checks against a fresh scan. */
+export async function pairFromBoard($: EngineInterface, cli: string, conversation: string): Promise<Omit<Answer, "id">> {
+  const { running, scanIssue } = await detected($);
+  const rows = (running ?? []).filter(r => r.cli === cli && r.id === conversation);
+  if (rows.length !== 1) return refused(scanIssue && !rows.length ? "terminal list unavailable" : "no such terminal open now");
+  const row = rows[0]!;
+  if (row.blocked) return refused("the terminal is busy; try again when it is done");
+  if (!row.route || row.noSender) return refused("this terminal needs Pair by copy in the pane");
+  if (needsCheck(row)) return refused("an earlier invitation to it is unresolved; check it in the pane");
+  if (Array.from(links.values()).some(link => conversationKey(link.row) === conversationKey(row))) return refused("already paired");
+  if (links.size >= MAX_LINKS) return refused("disconnect a chat first");
+  open($, row, await $.session.id(), false);
+  return { state: "done", say: "invitation sent; it has 3 minutes to join" };
+}
+export async function unpairFromBoard($: EngineInterface, cli: string, conversation: string): Promise<Omit<Answer, "id">> {
+  const link = Array.from(links.values()).find(l => l.row.cli === cli && l.row.id === conversation);
+  if (!link) return refused("not paired");
+  await disconnect($, link);
+  return { state: "done", say: "disconnected" };
 }
 export async function post($: EngineInterface, link: Link, text: string) {
   if (!current(link) || !link.connected || link.pending || link.unknown || link.closed || link.busy || !canAsk(text)) return;

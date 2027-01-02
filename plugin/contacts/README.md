@@ -9,7 +9,7 @@ Messages travel in one of two ways:
 
 ## Run the relay
 
-**Host here** in the Machines tab runs the relay while Claude Code is open. To run it without Claude Code, follow [Run the host without Claude](https://shipgang.dev/docs/relay/). The command you copy there runs `dist/relay.mjs` and takes the arguments of [`shipgang-relay`](https://github.com/shipgang/shipgang/tree/main/sdk#run-a-relay), such as `code` for a new join line.
+**Host here** in the Machines tab runs the relay while Claude Code is open. So does **Invite** or **Add a machine** on the [board](https://shipgang.dev/docs/web/). To run it without Claude Code, follow [Run the host without Claude](https://shipgang.dev/docs/relay/). The command you copy there runs `dist/relay.mjs` and takes the arguments of [`shipgang-relay`](https://github.com/shipgang/shipgang/tree/main/sdk#run-a-relay), such as `code` for a new join line.
 
 ## Keep the relay running
 

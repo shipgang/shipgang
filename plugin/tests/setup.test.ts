@@ -23,6 +23,11 @@ async function start($: Engine, on: On) {
   on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
   on("mcp.call", () => ({ value: { content: [], structuredContent: { panelProtocol: "intent-v1", sessions: [] }, isError: false } }));
   on("process.run", (_, e) => {
+    if (e.argv[1]?.endsWith("/dist/web.mjs")) {
+      expect(e.argv).toEqual(["node", e.init?.cwd + "/dist/web.mjs"]);
+      state.calls.push("web");
+      return { value: { stdout: "Opened the board.", stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false } };
+    }
     const op = e.argv[2] === "auto-connect" ? JSON.parse(String(e.init?.stdin)).op : e.argv[2];
     if (op !== "local-epoch") state.calls.push(op);
     const data = op === "running" ? { sessions: state.sessions, unavailable: state.unavailable } : op === "list" ? {
@@ -40,6 +45,17 @@ async function start($: Engine, on: On) {
     origin: plugin ? { kind: "plugin", name: "other" } : { kind: "composer" }, presentation: { columns: 150, isFullscreen: true } });
   return { run, state, clock };
 }
+
+test("only a typed web command launches the board, once and without a prompt", async ($, on) => {
+  const { run, state } = await start($, on);
+  expect((await run("web", true)).text).toContain("terminal");
+  expect(state.calls).toEqual([]);
+  const result = await run("web");
+  expect(result.text).toBe("Opened the board.");
+  expect(result.isTextDisplayOnly).toBe(true);
+  expect(state.calls).toEqual(["web"]);
+  expect(state.prompts).toEqual([]);
+});
 
 test("setup agy finds exact sessions, not titles, and leaves pairing to the user", async ($, on) => {
   const { run, state } = await start($, on);

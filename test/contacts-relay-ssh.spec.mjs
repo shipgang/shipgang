@@ -334,7 +334,7 @@ test("/shipgang join <ssh name> over the file of a relay this machine is in asks
 test("a host gives only its own relay's join file: one of another relay there is refused, and no ssh runs", async t => {
   const m = await new Machine().hosts(t);
   const a = await new Session(m, { id: "a", cwd: "/work/a", remote }).start();
-  assert.match((await a.host()).line, /^\/shipgang join /);
+  assert.equal((await a.host()).ok, true);
   const own = readFileSync(join(m.real, "join"), "utf8");
   m.ssh.studio = reached(t);
   assert.match(await a.slash("add studio"), /^studio: wrote ~\/\.shipgang-machines\/join there/);

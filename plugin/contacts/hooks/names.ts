@@ -12,3 +12,5 @@ const titleOf = (t: string | undefined) => (t ?? "").normalize("NFC").trim().rep
 // Claude Code passes only a title the person gave (claude -n, /rename), never one it made up.
 export const givenName = (here: Named) => titleOf(here.alive.title);
 export const nameOf = (here: Named) => givenName(here) || titleOf(here.projectName) || "session";
+/** As much of its address as the relay adds after ~ to a name that two terminals of a machine have (src/relay/present.ts). */
+export const MARK = 4;

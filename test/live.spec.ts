@@ -253,7 +253,7 @@ test("Orca: route one invitation to the pinned local session, never carry chat o
   } finally { db.close(); }
   chmodSync(path, 0o600);
   const other = { ...native, id: randomUUID() };
-  const mapped = await resolveIds(terminals(JSON.parse(readFileSync(join(home, "rows"), "utf8"))), [native, other, codex], home);
+  const mapped = await resolveIds(terminals(JSON.parse(readFileSync(join(home, "rows"), "utf8"))), home);
   const merged = combineTargets([other, native], [codex, ...mapped]);
   assert.deepEqual(merged.filter(row => row.cli === "codex"), [codex]);
   const choices = merged.filter(row => row.cli === "agy");

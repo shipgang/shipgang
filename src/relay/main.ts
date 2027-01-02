@@ -77,16 +77,19 @@ async function start(o: Options) {
   if (o.hosted && !r.hosting()) process.exit(0);
   r.members.publish(r.port, r.tls.pin);
   r.ready();
-  console.log(banner(r));
+  console.log(banner(r, o.hosted));
   supervise(o, r, parent);
 }
 
-function banner(r: Relay) {
+function banner(r: Relay, hosted: boolean) {
   const width = Math.max(...r.hosts.map(h => hostPort(h, r.port).length));
   const lines = r.hosts.map(h => "  " + hostPort(h, r.port).padEnd(width + 3) + kindOf(h));
-  const file = r.members.cluster() ? "Copy " + r.members.joinFile + " to ~/.shipgang-machines/join on each other machine: Claude Code and every app of the SDK there join by themselves.\n" : "";
-  return "ShipGang relay is listening on:\n" + lines.join("\n") + "\n" + file + r.members.newCode()
-    + "\nOn another machine, in Claude Code: " + r.joinLine() + "\nAn app joins with the same line: connect({ join })."
+  const listening = "ShipGang relay is listening on:\n" + lines.join("\n") + "\n";
+  // Nobody reads it there, and a code would be a way in nobody asked for, and end the invite that outlived the last session.
+  if (hosted) return listening;
+  const file = r.members.file.cluster() ? "Copy " + r.members.file.path + " to ~/.shipgang-machines/join on each other machine: Claude Code and every app of the SDK there join by themselves.\n" : "";
+  return listening + file + r.members.newCode()
+    + "\nOn another machine, in Claude Code: " + r.inviteLine() + "\nAn app joins with the same line: connect({ join })."
     + "\nThe relay keeps running until you stop it (Ctrl+C).";
 }
 
@@ -105,7 +108,7 @@ function supervise(o: Options, r: Relay, parent: number) {
   };
   if (o.hosted) for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => void shutdown());
   setInterval(() => {
-    if (o.hosted && (process.ppid !== parent || !r.hosting() || (!o.listen.length && moved()))) void shutdown();
+    if (o.hosted && (process.ppid !== parent || (!r.hosting() && !r.members.telling.going(Date.now())) || (!o.listen.length && moved()))) void shutdown();
     for (const name of r.members.silent(Date.now())) void r.dropMachine(name, false).then(holds => holds && r.say(holds));
     r.forgetIdleTerminals(Date.now());
   }, SECOND).unref();

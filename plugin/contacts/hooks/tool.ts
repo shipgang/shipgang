@@ -93,6 +93,7 @@ async function answer($: EngineInterface, here: Here, replyTo: string, text: str
     return refuse("Another terminal is answering this question.");
   }
   const sent = await $.contacts.send(m).catch((): ContactSent => ({ status: "unknown" }));
+  here.onContact?.({ id: got.from, name: got.name }, "answered", { text, sent });
   await $.store.set(keys.answer(replyTo), { id: m.id, status: sent.status, at: now });
   await $.store.set(keys.thread(m.thread), { session: here.id, at: now });
   return told(sent, m, masked);
@@ -117,8 +118,8 @@ export async function runTool($: EngineInterface, here: Here, lock: ReadLock, re
   if (typeof input.to !== "string" || !input.to.trim()) return refuse("Say who it is for: to, a contact's id or name.");
   // A row picked with "@" goes to the terminal it showed; a name typed by hand means whoever has it now.
   const picked = input.to.startsWith("@") ? here.named.get(plain(input.to)) : undefined;
-  let people = picked ? [{ id: picked, name: input.to }] : match(await $.contacts.list({}), input.to);
-  if (!people.length && /^[a-z][\w-]*:\S+$/.test(input.to)) people = [{ id: input.to, name: input.to }];
+  let people = picked ? [{ id: picked, name: relay.listed.get(picked)?.name ?? input.to }] : match(await $.contacts.list({}), input.to);
+  if (!people.length && /^[a-z][\w-]*:\S+$/.test(input.to)) people = [{ id: input.to, name: relay.listed.get(input.to)?.name ?? input.to }];
   if (people.length !== 1) return done(people.length
     ? "Several contacts fit. Ask the user which one, then send with its id: " + rows(people)
     : "No contact is called that. " + (missing(relay) || "Call with no arguments to list them.") + LOCAL);
@@ -128,5 +129,7 @@ export async function runTool($: EngineInterface, here: Here, lock: ReadLock, re
   const saved = await $.store.set(keys.thread(m.thread), { session: here.id, at: await $.clock.now(), asked: m.text.slice(0, 300) })
     .then(() => true, () => false);
   if (!saved) return done("Not sent: its record could not be saved on this machine; the store may be full.");
-  return told(await $.contacts.send(m).catch((): ContactSent => ({ status: "unknown" })), m, text !== input.text);
+  const sent = await $.contacts.send(m).catch((): ContactSent => ({ status: "unknown" }));
+  here.onContact?.(people[0]!, "asked", { text, sent, id: m.id });
+  return told(sent, m, text !== input.text);
 }

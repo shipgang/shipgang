@@ -135,6 +135,25 @@ test("a slower, older read of pairing requests never brings back one that ended"
   assert.deepEqual(f.requests().map(r => r.app), ["two"]);
 });
 
+test("the board and pane resolve the same pending SDK request only once, in its own session", async t => {
+  const a = await setup(t);
+  const b = await setup(t, a);
+  await a.pairHere("first");
+  await b.pairHere("second");
+  const app = await a.client("notes");
+  const asked = app.question("first", "Pairing check");
+  await waitFor(t, () => a.requests().length === 1);
+  const { id, code } = a.requests()[0];
+  assert.equal(code, app.pairs.at(-1).code);
+  assert.equal((await b.boardAnswer(id, false)).state, "refused");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal((await a.boardAnswer(id, true)).state, "done");
+  assert.equal((await a.answer(id, false)).ok, false);
+  assert.ok(await asked);
+  assert.deepEqual((await a.grants()).apps, ["notes"]);
+  assert.deepEqual((await b.grants()).apps, []);
+});
+
 test("an app asking to pair is answered with one press, and the typed form needs no code", async t => {
   const f = await setup(t);
   assert.match(await f.pairHere("desk"), /^Listening as @desk /);
