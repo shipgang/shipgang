@@ -11,6 +11,7 @@ import { cardSays } from "../../../plugin/shared/invite-words.ts";
 import { askKeyed } from "./asks.ts";
 import { invitations, joinedHere, standsAlready } from "./nearby.ts";
 import { run } from "./lines.ts";
+import { peekCard, peekWords } from "./peek.ts";
 import { seaView } from "./sea.ts";
 import { talker } from "./talk.ts";
 import { agoWords, counts, displayNames } from "./model.ts";
@@ -160,6 +161,8 @@ const link = linker(ui.sea, [ui.asks, ui.side, ui.zones, ui.idle, ui.machines, u
   },
 });
 
+const peek = peekCard((key) => (state.board ? peekWords(key, state.board, state.names, Date.now()) : undefined), () => link.picking());
+
 async function load(): Promise<void> {
   if (state.loading) { state.again = true; return; }
   state.loading = true;
@@ -182,7 +185,11 @@ function open(key: string): void {
   host.ask("open", key).catch(() => acts.say(`${nameOf(key)}'s terminal could not be opened.`, key));
 }
 
-const partyAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-party]")?.dataset.party : undefined);
+/** data-about: it is about a session, but pressing it does not open that session's terminal. */
+function partyAt(target: EventTarget | null): string | undefined {
+  const at = target instanceof Element ? target.closest<HTMLElement>("[data-party], [data-about]")?.dataset : undefined;
+  return at?.party ?? at?.about;
+}
 
 function hueOfParty(board: Board): (key: string) => number {
   const project = new Map(board.parties.map((p) => [p.key, p.project]));
@@ -215,10 +222,12 @@ function render(): void {
     // When no session is heard one sentence says so; marking every card would only make working ones look dead.
     const live = board.parties.some((p) => p.live);
     const unheard = (p: Party) => live && p.kind === "claude" && !p.live && p.state !== "quiet";
-    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...(state.hover && { hover: state.hover }) };
+    // A card that has focus draws its own ring; focus on its row lights it as pointing does.
+    const pointed = state.hover ?? document.activeElement?.closest<HTMLElement>("[data-about]")?.dataset.about;
+    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...(pointed && { hover: pointed }) };
     sea.paintZones(input);
     sea.paintIdle(input);
-    const machines = renderMachines(board, now);
+    const machines = renderMachines(board, names, now);
     renderEmpty(board);
     sea.paintLines([...layout.ties, ...machineTies(machines)], caches.machines, state.lit, input, !narrow.matches);
   }
@@ -226,6 +235,7 @@ function render(): void {
   if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX));
   acts.paint(board, now);
   link.paint();
+  peek.paint();
   fitOver();
   saveSeen(board);
 }
@@ -306,7 +316,7 @@ function twinsOf(machines: readonly Machine[] | undefined): Set<string> {
   return twins;
 }
 
-function renderMachines(board: Board, now: number): Machine[] {
+function renderMachines(board: Board, names: ReadonlyMap<string, string>, now: number): Machine[] {
   // Answered, or refused: from here the switches show what the board says.
   if (!acts.busy()) wanted.clear();
   const held = joins.with(board.machines ?? [], now);
@@ -325,6 +335,7 @@ function renderMachines(board: Board, now: number): Machine[] {
   // Closed, the invite goes on working, so this machine's card keeps saying so.
   const kept = card?.state === "open" && here?.acts.includes("machine-invite-end") && !state.invite.open && !(acts.busy() && state.invite.ended === card.until);
   const mui = {
+    board, names, ...(state.lit && { lit: state.lit }),
     send: acts.send, busy: acts.busy(), now, hold: (m: Machine) => joins.hold(m), add: () => { if (here) addMachine(here); }, twins, alone: here?.state === "alone", waits: Boolean(here?.waits),
     wanted, open: state.open, met: new Map((board.contacts ?? []).map((c) => [spotOf(c), c])),
     ...(kept && { invite: { says: cardSays(card, now), end: () => inviteSend({ input: { act: "machine-invite-end", on: "m:here" }, names: [], doing: "Ending the invite…", anchor: "m:here", done: "The invite is ended; machines already in stay in" }) } }),

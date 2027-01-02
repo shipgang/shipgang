@@ -1,13 +1,13 @@
-[38;2;78;186;101m●[39m [1mplugin:shipgang:shipgang - agent_send (MCP)[0m[39m[49m(session: "48459908-6f7b-4d2e-af9a-
-                                             58479e28855f", text: "Add a 1.4.1
+[38;2;78;186;101m●[39m [1mplugin:shipgang:shipgang - agent_send (MCP)[0m[39m[49m(session: "d4ab7ab3-fd2c-439e-876c-
+                                             fdb03ca08ae1", text: "Add a 1.4.1
                                              entry to CHANGELOG.md for the
                                              expiry month fix.", label:
                                              "Changelog for 1.4.1", wait_ms:
                                              6000)  
 [38;2;168;168;168m  ⎿  [39mstatus: done (end_turn) · session:
-     48459908-6f7b-4d2e-af9a-58479e28855f · tokens: in 1840 / out 212
-     transcript: /home/dev/.shipgang/transcripts/20261230-081645-agy-9e2885
-     5f-eca5c5c1-f3cb-4451-baa3-b253ea294721.log
+     d4ab7ab3-fd2c-439e-876c-fdb03ca08ae1 · tokens: in 1840 / out 212
+     transcript: /home/dev/.shipgang/transcripts/20270102-075508-agy-3ca08a
+     e1-52901b98-6a3b-4a22-81e5-404058710398.log
      activity:                                           
        ✓ Read CHANGELOG.md           
        ✓ Edit CHANGELOG.md                    

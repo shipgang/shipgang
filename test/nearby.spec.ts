@@ -7,10 +7,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { setFind } from "../src/live/find.ts";
 import type { LiveMachines, LiveNearby } from "../src/live/format.ts";
 import { announced, announcement, answerSign, answerText, publicOf } from "../sdk/src/invite.ts";
 import { nearbyOf } from "../src/live/nearby.ts";
+import { readLive } from "../src/live/reader.ts";
+import { Fleet } from "../src/mcp/fleet.ts";
+import { startLive } from "../src/mcp/live.ts";
 import { Nearby, NOTES, Refusal, refusalNote } from "../src/mcp/nearby.ts";
 import { Members } from "../src/relay/members.ts";
 import { machineNodes, machineRequest } from "../src/board/machines.ts";
@@ -240,6 +244,28 @@ test("a look or two that fail, as after a Wi-Fi change or sleep, say nothing; th
   assert.equal(r.note, undefined, "counting starts again after a send worked");
 });
 
+test("kept off the local network, it says Tailscale still works while it reaches or hears a machine there", async t => {
+  const r = await receiver(t);
+  const dir = home(t);
+  let peers = [LOOP + ":" + r.port];
+  const seen: (LiveNearby | undefined)[] = [];
+  const n = new Nearby({ home: dir, relays: join(dir, "relays"), relayState: join(dir, "none.json"), name: "me", port: 0, bind: LOOP, platform: "darwin", interfaces: () => [],
+    targets: async () => peers, addresses: () => [LOOP], allow: () => true, publish: v => seen.push(v) });
+  t.after(() => n.stop());
+  const inside = n as unknown as Hears & { refusal: Refusal };
+  const T = Date.now();
+  await n.look(T);
+  for (let i = 0; i < 3; i++) inside.refusal.look(["EHOSTUNREACH"]);
+  await n.look(T + 2000);
+  assert.equal(seen.at(-1)?.note, NOTES.tailscale, "sent to one there");
+  peers = [];
+  await n.look(T + 8000);
+  assert.equal(seen.at(-1)?.note, NOTES.darwin);
+  const from = "100.100.1.5";
+  await inside.hear(signed(seedOf("studio"), { sg: 1, name: "studio", key: pub("studio"), t: T, from: [from] }), from, T + 8000);
+  assert.equal(seen.at(-1)?.note, NOTES.tailscale, "heard one there");
+});
+
 test("an invitation lets in what its public key signs for this relay, for ten minutes, until refused or taken back", t => {
   const dir = home(t);
   const m = new Members(join(dir, "relay.json"), join(dir, "join"), "");
@@ -387,6 +413,39 @@ test("a machine heard on the LAN and the tailnet keeps its first address while t
   assert.equal(a.seen.filter(v => v?.machines.length).length, 1, "one write, when it was first heard");
   a.hear(seedOf("real"), { name: "studio" }, "100.100.1.5", T + 70_000);
   assert.equal(a.view().machines[0]!.address, "100.100.1.5", "the LAN quiet for 12 s: the tailnet's");
+});
+
+test("a server whose session never reports leaves the port to one whose session does", async t => {
+  const dir = home(t);
+  const probe = createSocket("udp4");
+  const port = await new Promise<number>(resolve => probe.bind(0, LOOP, () => resolve(probe.address().port)));
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  const started: Nearby[] = [], looks: Promise<void>[] = [];
+  t.mock.method(Nearby.prototype, "start", function (this: Nearby) {
+    started.push(this);
+    Object.assign((this as unknown as { o: object }).o, { port, bind: LOOP, interfaces: () => [], targets: async () => [], addresses: () => [LOOP], allow: (ip: string) => ip === LOOP,
+      relays: join(dir, "relays"), relayState: join(dir, "none.json") });
+    looks.push(this.look());
+    return looks.at(-1);
+  });
+  t.after(async () => { await Promise.all(looks); for (const n of started) n.stop(); });
+  type Report = (input: object) => Promise<unknown>;
+  const server = () => {
+    let report!: Report;
+    const live = startLive({ registerTool(name: string, _: object, run: Report) { if (name === "live_report") report = run; } } as unknown as McpServer, new Fleet({}), join(dir, "live"));
+    t.after(() => live.writer.close());
+    return { live, report };
+  };
+  const old = server(), now = server();
+  await old.report({ takes: true });
+  assert.equal(started.length, 0);
+  const session = { id: "s1", name: "shop", cwd: "/work/shop" };
+  await now.report({ session });
+  await now.report({ session, takes: true });
+  assert.equal(started.length, 1, "once, however often it reports");
+  await until(() => started[0]!.port === port, "the port");
+  now.live.writer.flush();
+  assert.ok(readLive(now.live.writer.path)?.nearby, "the board hears what it finds");
 });
 
 test("a home it cannot write stops finding machines, never the process that runs it", t => {

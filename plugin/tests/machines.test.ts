@@ -450,14 +450,14 @@ test("a failed save shows which switch did not stick, including a temporary loca
   await ui.unmount();
 });
 
-test("New sessions changes the default, not the open sessions", async ($, on) => {
+test("Share new sessions automatically changes the default, not the open sessions", async ($, on) => {
   const { ui, clock, hidden } = await setup($, on, { sessions: 4 });
   await ui.redraw(paneAt(48, 20).props);
-  expect((await ui.find({ key: "share-new" }))?.text).toContain("start shared");
+  expect((await ui.find({ key: "share-new" }))?.text).toMatch(/\[✓\]\s+Share new sessions automatically/);
+  expect(await ui.find({ type: "Text", text: /The ones above keep their own setting\./ })).toBeDefined();
   await ui.press({ key: "share-new" });
   await clock.advance(4000);
   expect((await ui.find({ key: "share-new" }))?.text).toContain("[ ]");
-  expect((await ui.find({ key: "share-new" }))?.text).toContain("start not shared");
   expect(hidden.size).toBe(0);
   expect(await ui.find({ type: "Text", text: "4 of 4 sessions" })).toBeDefined();
   await ui.unmount();

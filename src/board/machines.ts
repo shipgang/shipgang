@@ -37,6 +37,8 @@ const OUTCOME_MS = 600_000;
 // A refusal holds on the inviter's card this long, in case the refused machine's unblock never arrives.
 const REFUSED_MS = 3_600_000;
 export const NO_FINDER = "Open Claude Code on this computer: it finds the machines on this network while it runs.";
+// Claude Code or the server it started is older than this board: no session here tells it anything.
+export const NONE_TELLS = "Your machines show here once a session restarts: in its terminal, quit, then run claude --resume. It keeps the conversation. If this stays, run claude update.";
 
 /** find: the switch, undefined before a board was opened here. near: what this machine hears, when it finds machines. */
 export type Nearness = { find?: boolean; near?: LiveNearby; now: number };
@@ -90,12 +92,13 @@ const cardOf = (c: { code?: string; check?: "checking" | "failed" } | undefined)
 
 const findOf = (n: Nearness) => n.find === undefined ? {} : { find: { on: n.find, ...(n.find && n.near?.note ? { note: n.near.note } : {}) } };
 
-/** Only the board's own machine before any session reported: the switch, and who would find machines. */
-export function aloneNode(n: Nearness, session: boolean): Machine[] | undefined {
+/** Only the board's own machine before any session reported: the switch, and who would find machines. open: a Claude session
+ * runs here; tells: one reported, so it looks after machines in a moment. */
+export function aloneNode(n: Nearness, open: boolean, tells: boolean): Machine[] | undefined {
   if (n.find === undefined) return undefined;
   const f = findOf(n).find!;
-  return [{ key: "m:here", name: "This machine", state: "alone", sessions: [], acts: ["machine-find"],
-    find: { ...f, ...(f.on && !session && !f.note ? { note: NO_FINDER } : {}) } }];
+  return [{ key: "m:here", name: "This machine", state: "alone", sessions: [], acts: ["machine-find"], ...(open && !tells && { note: NONE_TELLS }),
+    find: { ...f, ...(f.on && !open && !f.note ? { note: NO_FINDER } : {}) } }];
 }
 
 function nearNodes(m: LiveMachines, near: LiveNearby | undefined, now: number, found: Set<string>): Machine[] {

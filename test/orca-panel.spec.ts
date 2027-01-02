@@ -5,12 +5,13 @@ import { cutQuestion, gripWhy, outcome, reach, REQUEST_MS } from "../src/board/p
 import { type Box, inOrder, routesOf } from "../src/board/page/lines.ts";
 import { type Point, type Runs, wayRound } from "../src/board/page/route.ts";
 import { boardLayout, tiesOf, hueOf, keepMemory, keptMemory, memory, OUTSIDE } from "../src/board/page/zones.ts";
-import { busy, crowd, full, linking, questions, sample, withRow } from "./orca-panel-fixture.ts";
+import { busy, crowd, full, linking, questions, sample, sharing, withRow } from "./orca-panel-fixture.ts";
 import { answerWhere, appAnswer, askKey } from "../src/board/page/asks.ts";
 import { beforeSend, oldCard } from "../src/board/page/invite.ts";
 import { cardSays, timeLeft } from "../plugin/shared/invite-words.ts";
 import { tipHolds } from "../src/board/page/link.ts";
-import { sharedWords, sharesWords } from "../src/board/page/machines.ts";
+import { LOST, peekOfShare, sharedWords, shareLines, sharesWords } from "../src/board/page/shares.ts";
+import { peekAt, peeker, peekWords, POINT_MS } from "../src/board/page/peek.ts";
 import { nearbyText, standsAlready } from "../src/board/page/nearby.ts";
 import type { Board, Card, Machine, Row } from "../src/board/view.ts";
 
@@ -291,6 +292,63 @@ test("with no other machine connected, a shared session is not said to be seen",
   assert.equal(sharedWords("kiln-w1", true, false), "kiln-w1 is shared once this machine is connected");
   assert.equal(sharesWords(1, 2, true), "Shares 1 of 2 sessions");
   assert.equal(sharesWords(1, 1, false), "Will share 1 of 1 session");
+});
+
+test("rows of one name are told apart by project, then by folder, and one whose session is gone says so", () => {
+  const board = sharing(NOW);
+  const lines = shareLines(board.machines![0]!.shares!.rows, board, displayNames(board, board.parties), NOW).map(({ name, line }) => [name, line]);
+  assert.deepEqual(lines, [["lead", "shop · working 6m"], ["api", "shop · ~/work/shop · working 9m"], ["api 2", "shop · ~/work/shop-hotfix · waits for you 2m"],
+    ["api", "blog · idle 3h"], ["photos", "blog · idle 1h"], ["notes", LOST]]);
+});
+
+test("the small card holds the last three messages in or out, and never claims silence for a session it cannot hear", () => {
+  const board = sharing(NOW);
+  const names = displayNames(board, board.parties);
+  const words = (id: string, from = board) => peekWords(peekOfShare(id), from, names, NOW)!;
+  assert.deepEqual(words("s1").said.map((s) => [s.head, s.row.text]), [["to lead · 1m ago", "4008"], ["from lead · 1m ago", "Which port does the API use?"], ["to c:billing · 3m ago", "Yes. Nothing else reads it yet."]]);
+  assert.equal(words("s4").none, "No messages yet");
+  assert.notEqual(words("s4", { ...board, parties: board.parties.map((p) => ({ ...p, live: false })) }).none, "No messages yet");
+  assert.deepEqual(words("s5"), { title: "notes", lines: [LOST], said: [] });
+  const billing = peekWords("m:mini/billing", board, names, NOW)!;
+  assert.deepEqual([billing.lines, billing.said.length], [["on mini · connected"], 2]);
+  assert.equal(peekWords("m:mini/gone", board, names, NOW), undefined);
+});
+
+test("the small card opens on focus at once and on pointing after a moment, stays while it is pointed at, and Escape keeps it closed", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const shown: (string | undefined)[] = [];
+  const who = peeker((key) => shown.push(key));
+  who.focus("a");
+  assert.deepEqual(shown, ["a"]);
+  assert.ok(who.escape());
+  who.focus("a");
+  assert.deepEqual(shown, ["a", undefined], "a redraw gives focus back; that is not a new ask");
+  assert.ok(!who.escape(), "with no card open the key is not taken");
+  who.focus("b");
+  who.focus(undefined);
+  who.point("c");
+  assert.equal(who.shown(), undefined);
+  t.mock.timers.tick(POINT_MS);
+  assert.equal(who.shown(), "c");
+  who.point(undefined);
+  who.point("c");
+  t.mock.timers.tick(POINT_MS);
+  assert.equal(who.shown(), "c", "the way from the row to its card closes nothing");
+  who.point(undefined);
+  t.mock.timers.tick(POINT_MS);
+  assert.equal(who.shown(), undefined);
+});
+
+test("the small card never covers its own row", () => {
+  const size = { w: 240, h: 150 };
+  for (const [view, beside] of [[{ w: 253, h: 600 }, true], [{ w: 1280, h: 600 }, true], [{ w: 1280, h: 600 }, false]] as const) {
+    for (const top of [4, 300, 560]) {
+      const row = { left: 8, right: Math.min(view.w - 8, 400), top, bottom: top + 36 };
+      const p = peekAt(row, size, view, beside);
+      assert.ok(p.x >= 0 && p.x + size.w <= view.w && p.y >= 0 && p.y + size.h <= view.h, "inside the window");
+      assert.ok(p.x >= row.right || p.x + size.w <= row.left || p.y >= row.bottom || p.y + size.h <= row.top, `${view.w} ${top}`);
+    }
+  }
 });
 
 test("a cut asks first, with both names, and its own button sends that cut alone", () => {

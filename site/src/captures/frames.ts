@@ -52,7 +52,7 @@ export const frames = {
     view: "pane",
     title: "ShipGang Machines tab on the host",
     description:
-      "The host studio is connected. Three of its four sessions are shared: checkout, api-dev and db-migrate. The notes session is not shared. New sessions start shared. The other machine, laptop, shares a checkout session. Rename, Stop hosting, Remove and Add a machine are available.",
+      "The host studio is connected. Three of its four sessions are shared: checkout, api-dev and db-migrate. The notes session is not shared. Share new sessions automatically is on, with the line: Each session you open later can get messages from your other machines. The ones above keep their own setting. The other machine, laptop, shares a checkout session. Rename, Stop hosting, Remove and Add a machine are available.",
   },
   "chat-result": {
     title: "Claude Code's detailed transcript after delegating",

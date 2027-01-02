@@ -301,6 +301,10 @@ const part = <T extends z.ZodType>(name: string, schema: T) => schema.optional()
 
 export function startLive(server: McpServer, fleet: Fleet, folder = LIVE_FOLDER) {
   const live = new Live(fleet, folder);
+  // The one that holds the port finds machines for all, and another takes over when it ends. Without a session it could tell no board,
+  // so a server whose Claude Code is too old for the hooks never starts.
+  const nearby = new Nearby({ home: dirname(folder), relayState: join(homedir(), ".shipgang-machines", "relay.json"), publish: n => live.setNearby(n) });
+  let finding = false;
   fleet.onChange = () => live.changed();
   server.registerTool("live_report", {
     description: "Internal: what this Claude Code session sent, for viewers outside it. Never call it.",
@@ -310,14 +314,15 @@ export function startLive(server: McpServer, fleet: Fleet, folder = LIVE_FOLDER)
       answers: part("answers", z.array(answerSchema).max(ANSWERS_MAX)), takes: z.boolean().optional(), pairs: part("pairs", z.array(pairSchema).max(PAIRS_MAX)),
       apps: part("apps", z.array(appSchema).max(APPS_MAX)), contacts: part("contacts", z.array(contactSchema).max(CONTACTS_MAX)),
     },
-  }, async input => { live.report(input); return text("ok"); });
+  }, async input => {
+    live.report(input);
+    if (input.session && !finding) { finding = true; void nearby.start(); }
+    return text("ok");
+  });
   server.registerTool("live_take", {
     description: "Internal: takes a viewer's request for this session. Never call it.",
     inputSchema: {},
   }, async () => text(JSON.stringify(await live.take())));
-  // Every session's server tries; the one that holds the port finds machines for all, and another takes over when it ends.
-  const nearby = new Nearby({ home: dirname(folder), relayState: join(homedir(), ".shipgang-machines", "relay.json"), publish: n => live.setNearby(n) });
-  void nearby.start();
   process.on("exit", () => { nearby.stop(); live.writer.close(); });
   live.swept = sweep(folder, live.writer.instance);
   return live;

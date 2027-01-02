@@ -22,7 +22,8 @@ export function reconcile(parent: HTMLElement, items: readonly Keyed[], cache: M
       const focused = el.contains(document.activeElement) ? [...el.querySelectorAll("button")].indexOf(document.activeElement as HTMLButtonElement) : -1;
       item.fill(el);
       el.dataset.sig = item.sig;
-      if (focused >= 0) el.querySelectorAll("button")[focused]?.focus();
+      // One that gave focus back by name knows better than the place in the row.
+      if (focused >= 0 && !el.contains(document.activeElement)) el.querySelectorAll("button")[focused]?.focus();
     }
     item.mark?.(el);
     if (el === at) at = at.nextElementSibling;
@@ -77,6 +78,15 @@ export function itemKeyed(item: Item, view: RowView): Keyed {
   };
 }
 
+/** A row's words, with what came of them before. */
+export function said(row: Row): HTMLElement {
+  const text = element("p", "text");
+  if (row.kind === "handoff") text.append(element("span", "kind", "hands over "));
+  if (row.delivered === false) text.append(element("span", "kind", row.unsent ? "not sent " : "not picked up yet "));
+  text.append(row.text ?? "");
+  return text;
+}
+
 // Every row names its sender: one nested under another read as the receiver speaking.
 function fillRow(el: HTMLElement, row: Row, view: RowView): void {
   el.className = `row${row.kind === "handoff" ? " handoff" : ""}`;
@@ -98,10 +108,7 @@ function fillRow(el: HTMLElement, row: Row, view: RowView): void {
       who.append(to.key ? partyButton(to.key, name, view.parties.get(to.key)) : element("span", "name gone", name));
     });
   }
-  const text = element("p", "text");
-  if (row.kind === "handoff") text.append(element("span", "kind", "hands over "));
-  if (row.delivered === false) text.append(element("span", "kind", row.unsent ? "not sent " : "not picked up yet "));
-  text.append(row.text ?? "");
+  const text = said(row);
   text.title = row.text ?? "";
   const age = element("time", "age", ago(view.now - row.at));
   age.setAttribute("aria-hidden", "true");
@@ -181,12 +188,12 @@ export function keepStop(list: HTMLElement): void {
   for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
 }
 
-/** A checkbox in its label; sw draws it as a switch. data-f lets a redraw give focus back to it. */
-export function choice(text: string, on: boolean, change: (on: boolean) => void, sw = false): HTMLElement {
+/** A checkbox in its label; sw draws it as a switch. data-f lets a redraw give focus back to it, so it is one of a kind. */
+export function choice(text: string, on: boolean, change: (on: boolean) => void, sw = false, key = text): HTMLElement {
   const label = element("label", "opt");
   const box = Object.assign(element("input"), { type: "checkbox", checked: on });
   if (sw) box.setAttribute("role", "switch");
-  box.dataset.f = text;
+  box.dataset.f = key;
   box.addEventListener("change", () => change(box.checked));
   label.append(box, text);
   return label;

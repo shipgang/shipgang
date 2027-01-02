@@ -258,7 +258,7 @@ export function checkingHost(now: number): Board {
 }
 
 const FIND = { on: true };
-const SHARES: NonNullable<Machine["shares"]> = { fresh: true, rows: ["shop-lead", "shop-web", "shop-api", "shop-docs", "recipes", "blog-posts", "blog-photos"].map((name, i) => ({ id: `s${i}`, name, on: i < 5 })) };
+const SHARES: NonNullable<Machine["shares"]> = { fresh: true, rows: ["shop-lead", "shop-web", "shop-api", "shop-docs", "recipes", "blog-posts", "blog-photos"].map((name, i) => ({ id: `s${i}`, name, on: i < 5, party: name })) };
 const OWN: Machine["acts"] = ["machine-rename", "machine-share"];
 const ALONE: Machine = { key: "m:here", name: "studio", state: "alone", sessions: [], acts: ["machine-paste", "machine-invite", "machine-find", ...OWN], find: FIND, shares: SHARES };
 
@@ -289,6 +289,25 @@ export function front(now: number): Board {
     contacts: [{ key: "c:billing", name: "billing@mini", sessions: ["shop-api"], at: now - 3 * MINUTE, in: { machine: "m:mini", session: "billing" } }],
     machines: [
       { key: "m:here", name: "studio", state: "online", route: "lan", sessions: [], acts: ["machine-leave", "machine-invite", "machine-find", ...OWN], find: FIND, shares: { ...SHARES, rows: SHARES.rows.slice(0, 4) } },
+      { key: "m:mini", name: "mini", state: "online", route: "lan", sessions: ["billing", "mobile-app"], acts: ["machine-remove"] },
+    ] };
+}
+
+/** Names that repeat in one project and across two, a session that closed while its row still stood, and one that said nothing yet. */
+export function sharing(now: number): Board {
+  const at = { takes: true };
+  const parties = [
+    party("lead", "shop", "working", now - 6 * MINUTE, { ...at, folder: "~/work/shop" }),
+    party("api", "shop", "working", now - 9 * MINUTE, { ...at, name: "api · shop", folder: "~/work/shop" }), party("api2", "shop", "waiting", now - 2 * MINUTE, { ...at, name: "api · shop 2", folder: "~/work/shop-hotfix" }),
+    party("api3", "blog", "quiet", now - 200 * MINUTE, { ...at, name: "api · blog", folder: "~/work/blog" }), party("photos", "blog", "quiet", now - 80 * MINUTE, { ...at, folder: "~/work/blog" }),
+  ];
+  const said = ([[1, "api", "lead", "4008"], [1, "lead", "api", "Which port does the API use?"], [3, "api", "c:billing", "Yes. Nothing else reads it yet."], [4, "c:billing", "api", "Can I change the invoice format?"], [9, "lead", "api2", "Please fix the rounding in the totals, then run the whole set of tests once more"]] as const);
+  return { revision: 1, seen: now - 12 * MINUTE, parties, asks: [], talk: said.map(([minutes, from, to, text], i) => ({ id: `h${i}`, at: now - minutes * MINUTE, kind: "message", from, to: [{ key: to, name: to }], text })),
+    contacts: [{ key: "c:billing", name: "billing@mini", sessions: ["api"], at: now - 3 * MINUTE, in: { machine: "m:mini", session: "billing" } }],
+    machines: [
+      { key: "m:here", name: "studio", state: "online", route: "lan", sessions: [], acts: ["machine-leave", "machine-invite", "machine-find", ...OWN], find: FIND, shares: { fresh: true, rows: [
+        { id: "s0", name: "lead", on: true, party: "lead" }, { id: "s1", name: "api", on: true, party: "api" }, { id: "s2", name: "api", on: true, as: "api~4f1c", party: "api2" },
+        { id: "s3", name: "api", on: false, party: "api3" }, { id: "s4", name: "photos", on: true, party: "photos" }, { id: "s5", name: "notes", on: true } ] } },
       { key: "m:mini", name: "mini", state: "online", route: "lan", sessions: ["billing", "mobile-app"], acts: ["machine-remove"] },
     ] };
 }

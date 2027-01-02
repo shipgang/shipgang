@@ -260,9 +260,16 @@ button:disabled { opacity: 0.55; cursor: default; }
 .invite .shared { padding-top: 8px; border-top: 1px solid var(--line); }
 details.join summary, details.shares summary { color: var(--soft); cursor: pointer; width: max-content; max-width: 100%; min-height: 24px; }
 details.shares { margin: 0 0 8px; }
-details.shares .opt { min-height: 26px; }
-details.shares .opt:has(small) { display: grid; grid-template-columns: auto 1fr; row-gap: 0; padding: 3px 0; }
-details.shares .opt small { grid-column: 2; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+/* What later sessions do is not one of the sessions: it stands over them, behind a line. */
+.later { padding: 4px 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.later .opt { align-items: flex-start; font-weight: 600; }
+.later p { margin: 0 0 0 40px; font-size: 12px; color: var(--soft); }
+.shares .opt[data-peek] { align-items: flex-start; margin: 0 -8px; padding: 5px 8px; border-radius: 9px; }
+.shares .opt[data-peek]:hover, .shares .opt.lit { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.shares .opt .t { min-width: 0; }
+.shares .opt b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.shares .opt small { display: block; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+.shares .lost b { color: var(--soft); text-decoration: line-through; }
 .name-btn { font-weight: 600; text-decoration: underline dotted color-mix(in oklab, var(--soft) 60%, transparent); text-underline-offset: 3px; }
 .name-btn:hover { text-decoration-style: solid; }
 input.rename { width: 14em; padding: 2px 6px; font-weight: 600; }
@@ -302,6 +309,13 @@ form.words .acts button:not(.go) { min-height: 32px; padding: 0 12px; border-rad
   padding: 9px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: var(--shade); }
 .pickbar .stop { text-decoration: underline; text-underline-offset: 3px; }
 .linktip { position: fixed; z-index: 11; max-width: 300px; padding: 6px 9px; border-radius: 8px; background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shade); font-size: 12px; pointer-events: none; }
+.peek { position: fixed; z-index: 11; width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: var(--shade); }
+.peek b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.peek small { display: block; font-size: 12px; color: var(--soft); overflow-wrap: anywhere; }
+.peek .msg, .peek .none { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.peek .text { margin: 1px 0 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.peek .kind { color: var(--soft); }
 /* What is asked says it all; the dot's own words would stand beside it. */
 body:has(#result.form:not([hidden])) .linktip { display: none; }
 .picking .port { cursor: grabbing; }

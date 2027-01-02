@@ -124,14 +124,14 @@ If the other terminal is working, the message can wait for the turn to finish. A
 
 Joined machines share new sessions by default. To hide a session from the other machines:
 
-- On the board, open the **Shares** line under this machine’s name and turn the session off. Until this machine is connected, the line says **Will share**.
+- On the board, open the **Shares** line under this machine’s name and turn the session off. Until this machine is connected, the line says **Will share**. Each row names the session’s project and state. Point at a row, or move to it with Tab, for its folder and last messages.
 - In the pane, clear the checkbox beside the session in **Machines → Share from this machine**. For more than six sessions, use **Show N more**, where N is the remaining count.
 
-<Terminal frame="machines" view="pane" caption="Sample data. The host studio shares three sessions with laptop. The session named notes stays private. New sessions start shared." />
+<Terminal frame="machines" view="pane" caption="Sample data. The host studio shares three sessions with laptop. The session named notes stays private. Share new sessions automatically is on." />
 
 An unshared session receives no messages from other machines and has no tools for messaging them or sharing notes. Project connectors still work. Allow about five seconds for a change made in another terminal.
 
-Change the default with **New sessions start shared** on the board or **New sessions** in the pane. Open sessions keep their settings. A saved opt-out survives `/clear` and resume. Check **Share from this machine** after resuming or forking a session.
+Change the default with **Share new sessions automatically**, on the board or in the pane. When it’s on, each session you open later can get messages from your other machines. Open sessions keep their own setting. A saved opt-out survives `/clear` and resume. Check **Share from this machine** after resuming or forking a session.
 
 ## Shared notes
 

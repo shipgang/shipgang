@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2027-01-02
+
+**Updating from 0.8.0:** In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**, then enter `/reload-plugins` in your other open sessions. If another machine’s invite still doesn’t show, quit one session and run `claude --resume`.
+
+### Changed
+
+- **Tell shared sessions apart.** Under **Shares**, each session shows its project and what it’s doing. Point at one, or move to it with Tab, for its folder and last messages. A session of another machine shows its last messages too.
+- **New sessions start shared** is now **Share new sessions automatically**. It stands apart from the sessions and says what it does.
+- Session cards on the board say how long a session has been working or idle.
+
+### Fixed
+
+- A session on a Claude Code too old for ShipGang no longer keeps the others from finding machines nearby.
+- When no open session can look after your machines, the board says to restart one. It used to say to open Claude Code.
+- When macOS keeps ShipGang off the local network, the board no longer says that no machine can be found while Tailscale still works.
+
 ## [0.8.0] - 2027-01-02
 
 **Updating from 0.7.0:** Let running agents finish. In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**, then enter `/reload-plugins` in your other open sessions. Loading the new version stops the old server and its agents. Update every machine you connect: a machine on 0.7.0 can’t read the new one-line invite.

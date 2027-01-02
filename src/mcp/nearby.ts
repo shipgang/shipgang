@@ -52,6 +52,7 @@ const PHONE = /^(?:ios|android)$/i;
 
 export const NOTES = {
   darwin: "macOS keeps this terminal app off the local network, so no machine here can be found. Allow it in System Settings > Privacy & Security > Local Network, then open the board again.",
+  tailscale: "macOS keeps this terminal app off the local network, so machines on this Wi-Fi or LAN can't be found. Tailscale still works. Allow it in System Settings > Privacy & Security > Local Network, then open the board again.",
   busy: "Another login or program on this computer holds UDP port " + NEAR_PORT + ", so this one does not find machines. Use the invite line.",
 };
 
@@ -143,6 +144,8 @@ export class Nearby {
   private blocked: { key: string; machine: string }[] = [];
   private note: string | undefined;
   private refusal: Refusal;
+  // The last round reached a machine on the tailnet, which macOS does not count as the local network.
+  private tailnet = false;
   private sentAt = -Infinity;
   private stamped = 0;
   private codes = new ShortCodes();
@@ -347,10 +350,12 @@ export class Nearby {
       if (this.o.interfaces().includes(a)) codes.push(code);
     }
     this.refusal.look(codes);
+    let tailnet = false;
     for (const t of targets) {
       const [, ip, port] = /^([\d.]+)(?::(\d+))?$/.exec(t) ?? [];
-      if (ip) await send(port ? Number(port) : this.o.port, ip);
+      if (ip && await send(port ? Number(port) : this.o.port, ip) === undefined) tailnet = true;
     }
+    this.tailnet = tailnet;
   }
 
   private async hear(buf: Buffer, ip: string, now: number, port = this.o.port) {
@@ -420,8 +425,9 @@ export class Nearby {
     const heard = [...this.heard.values()].filter(h => now - h.at <= STALE_MS).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
     const r = this.me.hosts ? this.me.relay : undefined;
     const host = heard.find(x => x.host?.pin === this.me.member)?.name;
+    const note = this.note ?? (this.refusal.note && (this.tailnet || heard.some(h => kindOf(h.address) === "tailscale")) ? NOTES.tailscale : this.refusal.note);
     const view: LiveNearby | undefined = !this.sock ? (this.note ? { at: now, note: this.note, machines: [], invites: [], invited: [] } : undefined) : {
-      at: now, ...(this.note ?? this.refusal.note) && { note: this.note ?? this.refusal.note },
+      at: now, ...note && { note },
       machines: heard.map(({ invite: _invite, spoke: _spoke, t: _t, port: _port, since: _since, ...m }) => m),
       // A machine this one refused invites no more until its person unblocks it.
       invites: this.me.member ? [] : heard.filter(h => h.host && h.invite.includes(this.me.key) && !this.blocked.some(b => b.key === h.key))

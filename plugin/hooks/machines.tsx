@@ -8,6 +8,7 @@ import { act, focusOn } from "./machine-act";
 import { inviteCard, openInvite } from "./machine-invite";
 import { find, join } from "./machine-join";
 import { ctx, page, toggleShare, type Page } from "./machine-state";
+import { SHARE_NEW, shareNewHint } from "../shared/share-words";
 
 const NARROW = 40;
 const MAX_WIDTH = 80;
@@ -216,7 +217,7 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
   const sessions = local?.rows ?? [];
   const shared = sessions.filter(s => s.shared).length;
   const nameWidth = Math.min(Math.floor(width / 2), Math.max(SESSION_WIDTH, ...sessions.map(s => s.name.length + 2)));
-  const checkbox = (key: string, checked: boolean, name: string, detail: string, current = false) =>
+  const checkbox = (key: string, checked: boolean, name: string, detail?: string, current = false) =>
     <Box key={"row-" + key} flexDirection="column">
       <Button plain key={key} autoFocus={current || undefined} onPress={() => {
         if (focusedButton() !== key) void focusOn($, key).catch(() => undefined);
@@ -224,10 +225,10 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
       }}>
         <Box width={width}>
           <Text color={checked ? ink.focus : ink.quiet}>{checked ? "[✓] " : "[ ] "}</Text>
-          <Box width={narrow ? width - 4 : nameWidth} flexShrink={0}>
-            <Text bold={current} dimColor={!checked} wrap="truncate-end">{name}</Text>
+          <Box width={narrow || detail === undefined ? width - 4 : nameWidth} flexShrink={0}>
+            <Text bold={current} dimColor={!checked} wrap={detail === undefined ? "wrap" : "truncate-end"}>{name}</Text>
           </Box>
-          {!narrow && <Text dimColor={!current} wrap="truncate-end">{detail}</Text>}
+          {!narrow && detail !== undefined && <Text dimColor={!current} wrap="truncate-end">{detail}</Text>}
         </Box>
       </Button>
       {current && ctx.here.unsaved ? <Text color="warning">Sharing is off only until you close this terminal. Could not save the change.</Text>
@@ -254,7 +255,10 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
     {!page.more && sessions.length > LIMIT && <Box paddingLeft={4}>
       {link("more", "Show " + (sessions.length - LIMIT) + " more", () => act($, { more: true }, undefined, () => "share:" + sessions[LIMIT]!.id))}
     </Box>}
-    {local && checkbox("share-new", local.defaultOn, "New sessions", local.defaultOn ? "start shared" : "start not shared")}
+    {local && <Box key="later" flexDirection="column" marginTop={1}>
+      {checkbox("share-new", local.defaultOn, SHARE_NEW)}
+      <Box paddingLeft={5}><Text dimColor wrap="wrap">{shareNewHint(sessions.length ? "above" : undefined)}</Text></Box>
+    </Box>}
     <Box marginTop={1}><Text bold>Other machines</Text></Box>
     {(page.asking ?? []).map(a => <Box key={"ask-" + a.id} flexDirection="column">
       <Text wrap="wrap">{whence(a)}</Text>

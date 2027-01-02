@@ -70,7 +70,7 @@ test("a later Claude title reaches the board, Shares, Talk and the peer an intro
     board = await door.board();
   }
   assert.equal(board.parties.find(p => p.key === to)?.name, name);
-  assert.deepEqual(board.machines?.[0]?.shares?.rows[0], { id: b.session.id, name, on: true, as: "shop-api" });
+  assert.deepEqual(board.machines?.[0]?.shares?.rows[0], { id: b.session.id, name, on: true, as: "shop-api", party: to });
   assert.equal(board.talk[0]?.to[0]?.key, to);
   assert.equal(board.parties.find(p => p.key === board.talk[0]?.to[0]?.key)?.name, name);
   door.act({ act: "introduce", on: from, to, text: "compare", name: "ignored" });

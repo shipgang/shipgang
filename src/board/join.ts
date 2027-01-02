@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import { pairingCLIs } from "../../plugin/shared/auto-connect.ts";
 import { UUID } from "../../plugin/shared/channel.ts";
@@ -24,6 +25,8 @@ const BYTES_MAX = 900_000;
 const ORDER = { waiting: 0, working: 1, quiet: 2 };
 
 const liveState = (s: string): Party["state"] => s === "working" ? "working" : s === "waiting" ? "waiting" : "quiet";
+
+const tilde = (path: string) => { const home = homedir(); return path === home || path.startsWith(home + "/") ? "~" + path.slice(home.length) : path; };
 
 const only = <T>(items: T[] | undefined) => (items?.length === 1 ? items[0] : undefined);
 
@@ -99,10 +102,13 @@ export class Joiner {
     const hosts = new Map<string, HostAgent>();
     const answers: Answer[] = [];
     const pairs: Pair[] = [];
-    const add = (p: Party, o?: HostAgent) => {
+    /** Each session's party, for the rows that know it only by Claude's id. */
+    const partyOf = new Map<string, string>();
+    const add = (p: Party, o?: HostAgent, session?: string | null) => {
       if (keys.has(p.key)) return;
       keys.add(p.key);
       parties.push(p);
+      if (session && !partyOf.has(session)) partyOf.set(session, p.key);
       if (o) hosts.set(p.key, o);
       if (o?.opens) places.set(p.key, o);
     };
@@ -129,8 +135,11 @@ export class Joiner {
       if (o) usedHost.add(o);
       if (c) usedClaude.add(c.sessionId);
       const activity = f.session.activity;
-      const status = activity && (!c || activity.at >= listedAt) ? { state: claudeState(activity.status) } : shown(c, o);
-      add({ key, kind: "claude", agent: "claude", name: f.session.name, project, ...status, live: true, opens: !!o?.opens, ...(f.takes && { takes: true }) }, o);
+      const told = activity && claudeState(activity.status);
+      const status = told && (!c || activity.at >= listedAt) ? { state: told } : shown(c, o);
+      // Claude's list gives no time, but while it says what the session last told of itself, that is since when.
+      if (activity && told === status.state) status.since = activity.at;
+      add({ key, kind: "claude", agent: "claude", name: f.session.name, project, folder: tilde(c?.cwd ?? f.session.cwd), ...status, live: true, opens: !!o?.opens, ...(f.takes && { takes: true }) }, o, f.session.id);
       for (const a of f.answers ?? []) answers.push({ key, ...a });
       for (const a of f.agents) {
         const akey = "a:" + a.instance;
@@ -144,11 +153,11 @@ export class Joiner {
       if (o.sessionId) usedClaude.add(o.sessionId);
       const c = o.sessionId ? only(claudeBySession.get(o.sessionId)) : undefined;
       const agent = o.agent ?? (c ? "claude" : undefined);
-      add({ key: "t:" + o.id, kind: o.agent === "claude" || c ? "claude" : "terminal", ...(agent && { agent }), name: c?.name || o.title || o.agent || "terminal", project: o.project, ...shown(c, o), live: false, opens: o.opens, ...(pairable(o) && { pairs: true }) }, o);
+      add({ key: "t:" + o.id, kind: o.agent === "claude" || c ? "claude" : "terminal", ...(agent && { agent }), name: c?.name || o.title || o.agent || "terminal", project: o.project, ...(c && { folder: tilde(c.cwd) }), ...shown(c, o), live: false, opens: o.opens, ...(pairable(o) && { pairs: true }) }, o, o.sessionId);
     }
     for (const c of claude) {
       if (usedClaude.has(c.sessionId)) continue;
-      add({ key: "s:" + c.sessionId, kind: "claude", agent: "claude", name: c.name || "claude", project: basename(c.cwd), state: c.state, live: false, opens: false });
+      add({ key: "s:" + c.sessionId, kind: "claude", agent: "claude", name: c.name || "claude", project: basename(c.cwd), folder: tilde(c.cwd), state: c.state, live: false, opens: false }, undefined, c.sessionId);
     }
     for (const f of files) for (const p of f.pairs ?? []) {
       const o = only(hostBySession.get(p.conversation));
@@ -184,13 +193,14 @@ export class Joiner {
     this.nearby = files.filter(f => f.nearby).sort((a, b) => Number(!!a.nearby!.note) - Number(!!b.nearby!.note) || b.nearby!.at - a.nearby!.at)[0]?.nearby;
     const near = { find, near: this.nearby, now: Date.now() };
     const report = this.report(open ? files.find(f => f.session.id === open) : undefined, near.now);
-    this.machines = report ? machineNodes(report, near) : aloneNode(near, files.some(f => f.takes));
+    this.machines = report ? machineNodes(report, near) : aloneNode(near, parties.some(p => p.kind === "claude"), files.length > 0);
     const here = this.machines?.[0];
     // The last report outlives its session for a moment: until another looks after machines, nobody would take their acts.
     if (here && report && !this.machineOwner) here.waits = true;
     if (here?.shares) here.shares = { ...here.shares, rows: here.shares.rows.map(({ as, ...s }) => {
       const name = names.get(s.id) ?? s.name;
-      return { ...s, name, ...(as && as !== name && { as }) };
+      const party = partyOf.get(s.id);
+      return { ...s, name, ...(as && as !== name && { as }), ...(party && { party }) };
     }) };
     for (const c of contacts.values()) { const place = placeOf(c, this.machines); if (place) c.in = place; }
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);

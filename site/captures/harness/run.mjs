@@ -478,7 +478,7 @@ async function machinesFrame() {
   await click("Machines");
   await waitFor(has("Host here"), "the Machines tab");
   await click("Host here");
-  await waitFor(has("Stop hosting", "One use"), "the host's first invitation");
+  await waitFor(has("Stop hosting", "Works once"), "the host's first invitation");
 
   // The extra sessions are fixtures. Only the joined view is captured, never the invitation.
   const store = join(HOME, ".claude/plugins/store/shipgang-machines");
@@ -491,7 +491,8 @@ async function machinesFrame() {
   writeFileSync(join(store, "unshared/notes"), "");
 
   const invitation = execFileSync(node, [join(repo, "plugin/dist/relay.mjs"), "code"], { encoding: "utf8" });
-  const [, address, code, pin] = invitation.match(/\/shipgang join (127\.0\.0\.1:\d+) (\S+) (\S+)/);
+  const { p: port, c: code, k: pin } = JSON.parse(Buffer.from(invitation.match(/\/shipgang join sg1\.(\S+)/)[1], "base64url").toString());
+  const address = "127.0.0.1:" + port;
   const post = (data, key) => JSON.parse(execFileSync("curl", ["-q", "--silent", "--fail", "--insecure", "--pinnedpubkey", "sha256//" + pin,
     "--config", "-", "https://" + address + "/v1"], {
     input: (key ? 'header = "authorization: Bearer ' + key + '"\n' : "") + "data-raw = " + JSON.stringify(JSON.stringify({ v: 1, ...data })) + "\n",

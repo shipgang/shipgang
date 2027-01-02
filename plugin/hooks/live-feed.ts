@@ -180,7 +180,8 @@ export function liveFeed(on: On, here: Here) {
   on("session.state", async ($, e, next) => {
     const at = await $.clock.now();
     if (feed.who) {
-      feed.who = { ...feed.who, activity: { status: e.status, at } };
+      // Said again, it is still since when it began.
+      if (feed.who.activity?.status !== e.status) feed.who = { ...feed.who, activity: { status: e.status, at } };
       report($);
     }
     return next(e);

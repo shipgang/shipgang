@@ -50,6 +50,9 @@ export function displayNames(board: Board, shown: readonly Party[]): Map<string,
   return names;
 }
 
+/** Under its project's own heading the project in a name only takes the room of what tells two of them apart. */
+export const inProject = (name: string, project: string) => name.replace(` · ${project}`, "");
+
 /** What each does, in words: one that waits for the person is not at work. */
 export function counts(parties: readonly Party[]): { working: number; waiting: number; quiet: number } {
   const n = (state: Party["state"]) => parties.filter((p) => p.state === state).length;

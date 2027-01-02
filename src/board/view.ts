@@ -28,6 +28,8 @@ export type Party = {
   /** Full name; the panel shortens it. */
   name: string;
   project: string;
+  /** Where it runs, with ~ for the home folder; absent when only a host's terminal is known. */
+  folder?: string;
   state: "working" | "waiting" | "quiet";
   /** When that state began; absent when nothing says, as Claude's own list gives only the session's start. */
   since?: number;
@@ -104,8 +106,8 @@ export type Machine = {
   /** m:here: the switch "Find machines on this network", with a sentence to show beside it when something stops it. */
   find?: { on: boolean; note?: string };
   /** m:here: which of its sessions it shares, each turned by machine-share with session its id or "new" for fresh: whether new ones start shared.
-   * as: the name the other machines show for it, when that is not its name here. */
-  shares?: { rows: { id: string; name: string; on: boolean; as?: string }[]; fresh: boolean; more?: { on: number; off: number } };
+   * as: the name the other machines show for it, when that is not its name here. party: its party; absent when the board finds no such session open. */
+  shares?: { rows: { id: string; name: string; on: boolean; as?: string; party?: string }[]; fresh: boolean; more?: { on: number; off: number } };
   /** m:here: a plain line of what last happened to it, such as "mini removed this machine." */
   note?: string;
 };

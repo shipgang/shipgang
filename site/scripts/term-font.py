@@ -13,6 +13,7 @@ out = site / "src" / "fonts"
 FAMILY = "ShipGang Term"  # the Bitstream Vera licence forbids keeping "Vera" in a modified font's name
 
 text = "".join(p.read_text(encoding="utf-8") for p in sorted(captures.glob("*.ansi")))
+text += "é"  # Claude Code picks its closing word at random, and some say "Sautéed"
 chars = sorted({ord(c) for c in re.sub(r"\x1b\[[0-9;:?]*[A-Za-z]", "", text) if c != "\n"})
 
 

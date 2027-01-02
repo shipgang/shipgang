@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, linkSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { HostAgent } from "../src/board/host.ts";
@@ -8,7 +9,7 @@ import { claudeRows } from "../src/board/claude.ts";
 import { openBoard } from "../src/board/board.ts";
 import { Joiner } from "../src/board/join.ts";
 import { LiveFiles } from "../src/board/live.ts";
-import { machineRequest, reporter, routeOf } from "../src/board/machines.ts";
+import { machineRequest, NO_FINDER, NONE_TELLS, reporter, routeOf } from "../src/board/machines.ts";
 import type { LiveMachines, LiveTalk } from "../src/live/format.ts";
 import { takeRequest } from "../src/live/requests.ts";
 import { file, folder, started, uuid } from "./board-fixture.ts";
@@ -138,6 +139,14 @@ test("a Claude session takes its state from Claude's own list, not the terminal'
   assert.equal(p["t:t2"]!.state, "quiet");
   assert.equal("since" in p["t:t2"]!, false);
   assert.deepEqual([p["t:t3"]!.state, p["t:t3"]!.since], ["waiting", 7]);
+});
+
+test("since when comes from what the session told of itself, while Claude's list still says the same, and its folder is read from home", () => {
+  const a = file(1, { session: { ...file(1).session, cwd: join(homedir(), "work/p1"), activity: { status: "busy", at: 40 } } });
+  const row = { sessionId: a.session.id, name: "s1", cwd: a.session.cwd };
+  const build = (state: "working" | "quiet") => new Joiner().build({ live: [a], agents: [], claude: [{ ...row, state }], listedAt: 50 }).parties[0]!;
+  assert.deepEqual([build("working").since, build("working").folder], [40, "~/work/p1"]);
+  assert.equal(build("quiet").since, undefined);
 });
 
 test("parties with the same name are told apart", () => {
@@ -346,6 +355,21 @@ test("a change asks Claude's list again within seconds, and a failed ask keeps t
   }
   assert.equal(calls, 2);
   assert.ok((await door.board()).parties.some(p => p.key === "s:" + uuid(300)));
+});
+
+test("with Claude sessions open and none that tells the board anything, the machines area says to restart one", async t => {
+  const { dir, put } = folder(t);
+  const row = { sessionId: uuid(101), name: "old", cwd: "/work/p1", state: "quiet" as const };
+  const here = async (...claude: (typeof row)[]) => {
+    const door = openBoard({ agents: async () => [], open: async () => false }, { changed() {}, home: dir, claude: async () => claude });
+    const m = (await door.board()).machines![0]!;
+    door.close();
+    return [m.note, m.find?.note];
+  };
+  assert.deepEqual(await here(), [undefined, NO_FINDER]);
+  assert.deepEqual(await here(row), [NONE_TELLS, undefined]);
+  put(uuid(1) + ".json", file(1));
+  assert.deepEqual(await here(row), [undefined, undefined]);
 });
 
 test("with two pages open, each board says the other's latest seen", async t => {

@@ -4,11 +4,12 @@ import { agoShort } from "./model.ts";
 import { asksWords } from "./cards.ts";
 import { ROUTE } from "../../../plugin/shared/invite-words.ts";
 import { ADD } from "./invite.ts";
-import { choice, element, type Keyed } from "./dom.ts";
+import { element, type Keyed } from "./dom.ts";
 import type { Act } from "./send.ts";
 import { chipKey, type Tie } from "./zones.ts";
 import { icon } from "./marks.ts";
 import { address, findSwitch, from, joinedHere, nearbyText, spaced, standing } from "./nearby.ts";
+import { markShares, shares, type SharesUi } from "./shares.ts";
 
 // Nothing says yet whether a machine is a laptop or a server, so every one gets the same plain mark.
 const machineMark = () => { const svg = icon("machine"); svg.classList.add("ic"); return svg; };
@@ -23,7 +24,7 @@ const SESSIONS_SHOWN = 6;
 /** The relay keeps a machine's name to this many characters. */
 const NAME_MAX = 32;
 
-const STATE: Record<Machine["state"], string> = {
+export const STATE: Record<Machine["state"], string> = {
   alone: "alone", joining: "waiting for the other machine to let it in", online: "connected", offline: "offline",
   removed: "no longer with these machines", found: "has ShipGang", asking: "asks to join", nearby: "nearby", invites: "invites this machine", blocked: "blocked",
 };
@@ -57,12 +58,10 @@ function paste(send: (act: Act) => void, quiet: boolean): HTMLElement {
 /** confirming: which press is asked about in place, "leave" or "remove:" and the machine's key. nearby: another machine is on the board, so what it offers is the first way and Add a machine the second.
  * waits: no session takes these acts for a moment, so each keeps its place, turned off. others: how many machines are joined with this one.
  * renaming: this machine's name is being typed. */
-export type MachineUi = {
-  send: (act: Act) => void; busy: boolean; now: number; confirming?: string; confirm: (what?: string) => void; hold: (machine: Machine) => void;
-  add: () => void; nearby: boolean; twins: ReadonlySet<string>; alone: boolean; others: number; waits: boolean;
+export type MachineUi = SharesUi & {
+  busy: boolean; confirming?: string; confirm: (what?: string) => void; hold: (machine: Machine) => void;
+  add: () => void; nearby: boolean; twins: ReadonlySet<string>; alone: boolean;
   renaming?: boolean; rename: (on: boolean) => void;
-  /** Switches pressed and not answered yet, by session, so each stays where the person put it. */
-  wanted: Map<string, boolean>;
   /** An invite still open while its card is closed: what it says, and its End now. */
   invite?: { says: string; end: () => void };
   /** What was pressed open, by key. */
@@ -161,37 +160,6 @@ function hereName(here: Machine, ui: MachineUi): HTMLElement | string {
   return input;
 }
 
-const plural = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
-/** seen: other machines are connected now. Alone, offline or removed, nobody sees a session yet, and the words say so. */
-export const sharesWords = (on: number, all: number, seen: boolean) => (seen ? `Shares ${on} of ${plural(all)}` : `Will share ${on} of ${plural(all)}`);
-export const sharedWords = (name: string, on: boolean, seen: boolean) =>
-  !on ? `${name} shows on this machine only` : seen ? `The other machines see ${name}` : `${name} is shared once this machine is connected`;
-
-/** Which of this machine's sessions the others see: one folded line, opened for a switch each. */
-function shares(here: Machine, ui: MachineUi): HTMLElement[] {
-  const s = here.shares;
-  if (!s) return [];
-  const box = element("details", "shares");
-  const left = s.more ?? { on: 0, off: 0 };
-  const count = s.rows.filter((r) => r.on).length + left.on;
-  const seen = here.state === "online" && ui.others > 0;
-  box.append(element("summary", "", sharesWords(count, s.rows.length + left.on + left.off, seen)));
-  const share = (session: string, name: string, on: boolean) => { ui.wanted.set(session, on); ui.send({ queue: true, input: { act: "machine-share", on: "m:here", session, share: on }, names: [], anchor: "m:here",
-    ...(session === "new"
-      ? { doing: "Changing how new sessions start…", done: on ? "New sessions start shared" : "New sessions start on this machine only" }
-      : { doing: on ? `Sharing ${name}…` : `Keeping ${name} to this machine…`, done: sharedWords(name, on, seen) }) }); };
-  const rows = s.rows.map((r) => {
-    const row = choice(r.name, ui.wanted.get(r.id) ?? r.on, (on) => share(r.id, r.name, on), true);
-    if (r.as && seen) row.append(element("small", "", `others see ${r.as}`));
-    return row;
-  });
-  box.append(...rows,
-    ...(s.more ? [element("p", "", `${left.on + left.off} more, too many to list: ${left.on} shared.`)] : []), choice("New sessions start shared", ui.wanted.get("new") ?? s.fresh, (on) => share("new", "", on), true));
-  return [box];
-}
-
-const sharesOff = (el: HTMLElement, here: Machine, ui: MachineUi) => { for (const input of el.querySelectorAll<HTMLInputElement>(".shares input")) input.disabled = ui.waits || !here.acts.includes("machine-share"); };
-
 /** A redraw keeps what the person had open or focused in this machine's card. */
 function refill(el: HTMLElement, parts: HTMLElement[]): void {
   const open = el.querySelector<HTMLDetailsElement>("details.shares")?.open;
@@ -237,7 +205,7 @@ function zone(machine: Machine, ui: MachineUi, joining: boolean): Keyed {
   return {
     key: machine.key, sig: key,
     make: () => element("section", "zone mach"),
-    mark: (el) => { for (const b of el.querySelectorAll<HTMLButtonElement>("button")) b.disabled = ui.waits ? !b.matches(".pill") : ui.busy && !b.matches(".port, .pill"); sharesOff(el, machine, ui); },
+    mark: (el) => { for (const b of el.querySelectorAll<HTMLButtonElement>("button")) b.disabled = ui.waits ? !b.matches(".pill") : ui.busy && !b.matches(".port, .pill"); if (here) markShares(el, machine, ui); },
     fill: (el) => {
       el.className = `zone mach${(found || near) && machine.state !== "blocked" ? " found" : ""}${machine.state === "blocked" ? " blocked" : ""}${near?.words === "refused" ? " refused" : ""}${machine.state === "offline" || machine.state === "removed" ? " quiet" : ""}${joining ? " joining" : ""}`;
       el.setAttribute("aria-label", [machine.name, here && self(machine)].filter(Boolean).join(", "));
@@ -249,9 +217,11 @@ function zone(machine: Machine, ui: MachineUi, joining: boolean): Keyed {
       const many = machine.sessions.length > SESSIONS_SHOWN + 1;
       const all = !many || ui.open.has(machine.key);
       const names: HTMLElement[] = machine.sessions.filter((s) => all || most.has(s)).map((s) => {
-        const chip = element("span", "pill", s);
-        chip.dataset.chip = chipKey(machine.key, s);
-        const asks = ui.met.get(chip.dataset.chip)?.asks;
+        const at = chipKey(machine.key, s);
+        const chip = Object.assign(element("button", "pill", s), { type: "button" as const });
+        // Pointing, focus or a press shows what is known of it; the arrows reach it as they do a card.
+        Object.assign(chip.dataset, { chip: at, peek: at, f: at, roam: "" });
+        const asks = ui.met.get(at)?.asks;
         if (asks) { chip.classList.add("asks"); chip.append(element("span", "", asksWords(asks, ui.now))); }
         return chip;
       });
@@ -339,7 +309,7 @@ export function aloneKeyed(here: Machine | undefined, ui: MachineUi): Keyed[] {
   return [{
     key: "m:here", sig: [here.name, here.state, here.host, here.acts.join(), here.code, ui.confirming, ui.nearby, JSON.stringify(here.find), hereSig(here, ui)].join("|"),
     make: () => element("div", "alone"),
-    mark: (d) => { for (const b of d.querySelectorAll<HTMLButtonElement>("button")) b.disabled = ui.busy || ui.waits; sharesOff(d, here, ui); },
+    mark: (d) => { for (const b of d.querySelectorAll<HTMLButtonElement>("button")) b.disabled = ui.busy || ui.waits; markShares(d, here, ui); },
     fill: (d) => {
       const row = element("div", "machine-acts");
       row.append(...acts(here, ui));

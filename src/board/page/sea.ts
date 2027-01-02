@@ -4,7 +4,7 @@ import { appCard, contactCard, partyCard, partyLine, type Look } from "./cards.t
 import { markOf } from "./marks.ts";
 import { element, type Keyed, reconcile } from "./dom.ts";
 import { type Box, boxesOf, linesMarkup, type Route, groundOf, inOrder, routesOf } from "./lines.ts";
-import { counts } from "./model.ts";
+import { counts, inProject } from "./model.ts";
 import { type Pill, type Side, type Tie, type Zone } from "./zones.ts";
 
 export type SeaUi = { sea: HTMLElement; zones: HTMLElement; idle: HTMLElement; lines: SVGSVGElement; cuts: HTMLElement; links: HTMLElement };
@@ -22,9 +22,6 @@ function marks(parties: readonly Party[]): HTMLElement {
   box.append(...[...count.values()].sort((a, b) => b.n - a.n).slice(0, MARKS_MAX).map((c) => markOf(c.party, true)));
   return box;
 }
-
-/** Under its project's own heading the project in a name only takes the room of what tells two of them apart. */
-const inProject = (name: string, party: Party, project: string) => (party.project === project ? name.replace(` · ${project}`, "") : name);
 
 export function seaView(ui: SeaUi) {
   const cards = new Map<string, HTMLElement>();
@@ -46,7 +43,7 @@ export function seaView(ui: SeaUi) {
     const { board, names, now } = input;
     const look: Look = { side, hub: side === "mid", hue, unheard: false, hovered: input.hover === key };
     const party = board.parties.find((p) => p.key === key);
-    if (party) return partyCard(party, inProject(names.get(key) ?? party.name, party, project), partyLine(party, board, names, now), { ...look, unheard: input.unheard(party) });
+    if (party) return partyCard(party, inProject(names.get(key) ?? party.name, project), partyLine(party, board, names, now), { ...look, unheard: input.unheard(party) });
     const app = board.apps?.find((a) => a.key === key);
     if (app) return appCard(app, names, now, look);
     const contact = board.contacts?.find((c) => c.key === key);

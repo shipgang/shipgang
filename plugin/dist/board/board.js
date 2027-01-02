@@ -39,6 +39,7 @@ function displayNames(board, shown) {
   }
   return names;
 }
+var inProject = (name, project) => name.replace(` \xB7 ${project}`, "");
 function counts(parties) {
   const n = (state2) => parties.filter((p) => p.state === state2).length;
   return { working: n("working"), waiting: n("waiting"), quiet: n("quiet") };
@@ -119,7 +120,7 @@ function reconcile(parent, items, cache) {
       const focused = el.contains(document.activeElement) ? [...el.querySelectorAll("button")].indexOf(document.activeElement) : -1;
       item.fill(el);
       el.dataset.sig = item.sig;
-      if (focused >= 0) el.querySelectorAll("button")[focused]?.focus();
+      if (focused >= 0 && !el.contains(document.activeElement)) el.querySelectorAll("button")[focused]?.focus();
     }
     item.mark?.(el);
     if (el === at2) at2 = at2.nextElementSibling;
@@ -166,6 +167,13 @@ function itemKeyed(item, view) {
     mark: (el) => el.classList.toggle("lit", Boolean(lit))
   };
 }
+function said(row) {
+  const text = element("p", "text");
+  if (row.kind === "handoff") text.append(element("span", "kind", "hands over "));
+  if (row.delivered === false) text.append(element("span", "kind", row.unsent ? "not sent " : "not picked up yet "));
+  text.append(row.text ?? "");
+  return text;
+}
 function fillRow(el, row, view) {
   el.className = `row${row.kind === "handoff" ? " handoff" : ""}`;
   const from2 = view.parties.get(row.from);
@@ -186,10 +194,7 @@ function fillRow(el, row, view) {
       who.append(to.key ? partyButton(to.key, name, view.parties.get(to.key)) : element("span", "name gone", name));
     });
   }
-  const text = element("p", "text");
-  if (row.kind === "handoff") text.append(element("span", "kind", "hands over "));
-  if (row.delivered === false) text.append(element("span", "kind", row.unsent ? "not sent " : "not picked up yet "));
-  text.append(row.text ?? "");
+  const text = said(row);
   text.title = row.text ?? "";
   const age = element("time", "age", ago(view.now - row.at));
   age.setAttribute("aria-hidden", "true");
@@ -268,11 +273,11 @@ function keepStop(list) {
   const stop = buttons.find((button2) => button2.tabIndex === 0) ?? buttons[0] ?? null;
   for (const button2 of buttons) button2.tabIndex = button2 === stop ? 0 : -1;
 }
-function choice(text, on, change, sw = false) {
+function choice(text, on, change, sw = false, key = text) {
   const label = element("label", "opt");
   const box = Object.assign(element("input"), { type: "checkbox", checked: on });
   if (sw) box.setAttribute("role", "switch");
-  box.dataset.f = text;
+  box.dataset.f = key;
   box.addEventListener("change", () => change(box.checked));
   label.append(box, text);
   return label;
@@ -339,8 +344,8 @@ function outcome(sent, answers, now) {
   const good = sides.filter((s) => s.ok);
   const bad = sides.filter((s) => !s.ok);
   const line = good.find((s) => s.line)?.line;
-  const said = good.map((s) => s.name && s.say ? `${s.name}: ${s.say}` : s.say ?? "").filter(Boolean).join("; ");
-  if (!bad.length) return { text: line && !said ? "" : sentence(sent.done || said || "Done"), busy: false, line, late: [] };
+  const said2 = good.map((s) => s.name && s.say ? `${s.name}: ${s.say}` : s.say ?? "").filter(Boolean).join("; ");
+  if (!bad.length) return { text: line && !said2 ? "" : sentence(sent.done || said2 || "Done"), busy: false, line, late: [] };
   const why = (s) => s.name ? `${s.name} did not: ${s.say ?? "no reason given"}` : s.say ?? "It did not work";
   const text = good.length ? `${both(good.map((s) => s.name))} got it; ${bad.map(why).join("; ")}` : bad.map(why).join("; ");
   return { text: sentence(text.replace(/^(.+?) did not:/, good.length ? "$1 did not:" : "$1 did not take it:")), busy: false, line, late: lateIds, failed: true };
@@ -1610,6 +1615,77 @@ function invitations(machines, ui2) {
   });
 }
 
+// plugin/shared/share-words.ts
+var SHARE_NEW = "Share new sessions automatically";
+var shareNewHint = (where2) => "Each session you open later can get messages from your other machines." + (where2 ? ` The ones ${where2} keep their own setting.` : "");
+
+// src/board/page/shares.ts
+var plural2 = (n) => `${n} session${n === 1 ? "" : "s"}`;
+var sharesWords = (on, all, seen) => seen ? `Shares ${on} of ${plural2(all)}` : `Will share ${on} of ${plural2(all)}`;
+var sharedWords = (name, on, seen) => !on ? `${name} shows on this machine only` : seen ? `The other machines see ${name}` : `${name} is shared once this machine is connected`;
+var LOST = "Not found on this board. It may have closed.";
+var peekOfShare = (id) => `share:${id}`;
+function shareLines(rows, board, names, now) {
+  const parties = new Map(board.parties.map((p) => [p.key, p]));
+  const found = rows.map((r) => ({ r, party: r.party ? parties.get(r.party) : void 0 }));
+  return found.map(({ r, party }) => {
+    if (!party) return { name: r.name, line: LOST };
+    const twin = found.some((o) => o.r !== r && o.r.name === r.name && o.party?.project === party.project);
+    return { party, name: inProject(names.get(party.key) ?? party.name, party.project), line: [party.project, twin && party.folder, partyLine(party, board, names, now)].filter(Boolean).join(" \xB7 ") };
+  });
+}
+var seenBy = (here, ui2) => here.state === "online" && ui2.others > 0;
+function shares(here, ui2) {
+  const s = here.shares;
+  if (!s) return [];
+  const box = element("details", "shares");
+  const left = s.more ?? { on: 0, off: 0 };
+  const count = s.rows.filter((r) => r.on).length + left.on;
+  const seen = seenBy(here, ui2);
+  box.append(element("summary", "", sharesWords(count, s.rows.length + left.on + left.off, seen)));
+  const share = (session, name, on) => {
+    ui2.wanted.set(session, on);
+    ui2.send({
+      queue: true,
+      input: { act: "machine-share", on: "m:here", session, share: on },
+      names: [],
+      anchor: "m:here",
+      ...session === "new" ? { doing: "Changing what new sessions do\u2026", done: on ? "New sessions are shared automatically" : "New sessions stay on this machine" } : { doing: on ? `Sharing ${name}\u2026` : `Keeping ${name} to this machine\u2026`, done: sharedWords(name, on, seen) }
+    });
+  };
+  const later = element("div", "later");
+  const hint = element("p", "", shareNewHint(s.rows.length ? "below" : void 0));
+  hint.id = "share-new-hint";
+  later.append(choice(SHARE_NEW, ui2.wanted.get("new") ?? s.fresh, (on) => share("new", "", on), true), hint);
+  later.querySelector("input").setAttribute("aria-describedby", hint.id);
+  const rows = s.rows.map((r) => {
+    const row = choice("", ui2.wanted.get(r.id) ?? r.on, (on) => share(r.id, r.name, on), true, r.id);
+    row.dataset.peek = peekOfShare(r.id);
+    const words = element("span", "t");
+    words.append(element("b"), element("small"), ...r.as && seen ? [element("small", "", `others see ${r.as}`)] : []);
+    row.append(words);
+    return row;
+  });
+  box.append(later, ...rows, ...s.more ? [element("p", "", `${left.on + left.off} more, too many to list: ${left.on} shared.`)] : []);
+  return [box];
+}
+var unbroken = (line) => line.replaceAll(" \xB7 ", "\xA0\xB7 ").replace(/ (?=\d+[mhd]$)/, "\xA0");
+function markShares(el, here, ui2) {
+  for (const input of el.querySelectorAll(".shares input")) input.disabled = ui2.waits || !here.acts.includes("machine-share");
+  const lines = shareLines(here.shares?.rows ?? [], ui2.board, ui2.names, ui2.now);
+  el.querySelectorAll(".shares [data-peek]").forEach((row, i) => {
+    const { name, line, party } = lines[i];
+    const [b, small] = [row.querySelector("b"), row.querySelector("small")];
+    if (b.textContent !== name) b.textContent = name;
+    const held = unbroken(line);
+    if (small.textContent !== held) small.textContent = held;
+    row.classList.toggle("lost", !party);
+    row.classList.toggle("lit", Boolean(party) && party.key === ui2.lit);
+    if (party) row.dataset.about = party.key;
+    else delete row.dataset.about;
+  });
+}
+
 // src/board/page/machines.ts
 var machineMark = () => {
   const svg = icon("machine");
@@ -1759,42 +1835,6 @@ function hereName(here, ui2) {
   });
   return input;
 }
-var plural2 = (n) => `${n} session${n === 1 ? "" : "s"}`;
-var sharesWords = (on, all, seen) => seen ? `Shares ${on} of ${plural2(all)}` : `Will share ${on} of ${plural2(all)}`;
-var sharedWords = (name, on, seen) => !on ? `${name} shows on this machine only` : seen ? `The other machines see ${name}` : `${name} is shared once this machine is connected`;
-function shares(here, ui2) {
-  const s = here.shares;
-  if (!s) return [];
-  const box = element("details", "shares");
-  const left = s.more ?? { on: 0, off: 0 };
-  const count = s.rows.filter((r) => r.on).length + left.on;
-  const seen = here.state === "online" && ui2.others > 0;
-  box.append(element("summary", "", sharesWords(count, s.rows.length + left.on + left.off, seen)));
-  const share = (session, name, on) => {
-    ui2.wanted.set(session, on);
-    ui2.send({
-      queue: true,
-      input: { act: "machine-share", on: "m:here", session, share: on },
-      names: [],
-      anchor: "m:here",
-      ...session === "new" ? { doing: "Changing how new sessions start\u2026", done: on ? "New sessions start shared" : "New sessions start on this machine only" } : { doing: on ? `Sharing ${name}\u2026` : `Keeping ${name} to this machine\u2026`, done: sharedWords(name, on, seen) }
-    });
-  };
-  const rows = s.rows.map((r) => {
-    const row = choice(r.name, ui2.wanted.get(r.id) ?? r.on, (on) => share(r.id, r.name, on), true);
-    if (r.as && seen) row.append(element("small", "", `others see ${r.as}`));
-    return row;
-  });
-  box.append(
-    ...rows,
-    ...s.more ? [element("p", "", `${left.on + left.off} more, too many to list: ${left.on} shared.`)] : [],
-    choice("New sessions start shared", ui2.wanted.get("new") ?? s.fresh, (on) => share("new", "", on), true)
-  );
-  return [box];
-}
-var sharesOff = (el, here, ui2) => {
-  for (const input of el.querySelectorAll(".shares input")) input.disabled = ui2.waits || !here.acts.includes("machine-share");
-};
 function refill(el, parts2) {
   const open2 = el.querySelector("details.shares")?.open;
   const typed = el.querySelector("input.rename")?.value;
@@ -1849,7 +1889,7 @@ function zone(machine, ui2, joining) {
     make: () => element("section", "zone mach"),
     mark: (el) => {
       for (const b of el.querySelectorAll("button")) b.disabled = ui2.waits ? !b.matches(".pill") : ui2.busy && !b.matches(".port, .pill");
-      sharesOff(el, machine, ui2);
+      if (here) markShares(el, machine, ui2);
     },
     fill: (el) => {
       el.className = `zone mach${(found || near2) && machine.state !== "blocked" ? " found" : ""}${machine.state === "blocked" ? " blocked" : ""}${near2?.words === "refused" ? " refused" : ""}${machine.state === "offline" || machine.state === "removed" ? " quiet" : ""}${joining ? " joining" : ""}`;
@@ -1861,9 +1901,10 @@ function zone(machine, ui2, joining) {
       const many = machine.sessions.length > SESSIONS_SHOWN + 1;
       const all = !many || ui2.open.has(machine.key);
       const names = machine.sessions.filter((s) => all || most.has(s)).map((s) => {
-        const chip = element("span", "pill", s);
-        chip.dataset.chip = chipKey(machine.key, s);
-        const asks = ui2.met.get(chip.dataset.chip)?.asks;
+        const at2 = chipKey(machine.key, s);
+        const chip = Object.assign(element("button", "pill", s), { type: "button" });
+        Object.assign(chip.dataset, { chip: at2, peek: at2, f: at2, roam: "" });
+        const asks = ui2.met.get(at2)?.asks;
         if (asks) {
           chip.classList.add("asks");
           chip.append(element("span", "", asksWords(asks, ui2.now)));
@@ -1957,15 +1998,15 @@ function aloneKeyed(here, ui2) {
     make: () => element("div", "alone"),
     mark: (d) => {
       for (const b of d.querySelectorAll("button")) b.disabled = ui2.busy || ui2.waits;
-      sharesOff(d, here, ui2);
+      markShares(d, here, ui2);
     },
     fill: (d) => {
       const row = element("div", "machine-acts");
       row.append(...acts(here, ui2));
       const note = noteOf(here);
-      const said = note ? [element("p", "note", note)] : here.code ? [element("p", "", `Waiting to be let in: check the other screen shows ${spaced(here.code)}.`)] : [];
+      const said2 = note ? [element("p", "note", note)] : here.code ? [element("p", "", `Waiting to be let in: check the other screen shows ${spaced(here.code)}.`)] : [];
       const state2 = [self(here), here.state !== "alone" && (here.state === "removed" ? "removed" : STATE[here.state])].filter(Boolean).join(" \xB7 ");
-      refill(d, [nameLine(here, state2, ui2), ...said, ...shares(here, ui2), ...openInvite(ui2), row, ...findSwitch(here, ui2.send)]);
+      refill(d, [nameLine(here, state2, ui2), ...said2, ...shares(here, ui2), ...openInvite(ui2), row, ...findSwitch(here, ui2.send)]);
     }
   }];
 }
@@ -2030,7 +2071,7 @@ var reason = (error) => (error instanceof Error ? error.message : String(error))
 function sender(pop, host2, redraw, where2, onLine) {
   let sent;
   let seen;
-  let said;
+  let said2;
   let hiding;
   let asking;
   let words;
@@ -2058,7 +2099,7 @@ function sender(pop, host2, redraw, where2, onLine) {
     question = void 0;
     asking = act;
     sent = void 0;
-    said = void 0;
+    said2 = void 0;
     late = false;
     redraw();
     try {
@@ -2075,7 +2116,7 @@ function sender(pop, host2, redraw, where2, onLine) {
       };
       setTimeout(redraw, REQUEST_MS + LATE_PAD_MS);
     } catch (error) {
-      said = { text: `Not sent: ${reason(error)}`, failed: true, ...act.anchor && { anchor: act.anchor } };
+      said2 = { text: `Not sent: ${reason(error)}`, failed: true, ...act.anchor && { anchor: act.anchor } };
     }
     asking = void 0;
     redraw();
@@ -2086,7 +2127,7 @@ function sender(pop, host2, redraw, where2, onLine) {
   async function stop(ids) {
     const answers = await Promise.all(ids.map((id) => host2.ask("withdraw", id).then((r) => r.withdrawn === true, () => false)));
     if (answers.every(Boolean)) {
-      said = { text: "Stopped before it was taken.", ...sent?.anchor && { anchor: sent.anchor } };
+      said2 = { text: "Stopped before it was taken.", ...sent?.anchor && { anchor: sent.anchor } };
       sent = void 0;
     } else late = true;
     redraw();
@@ -2159,7 +2200,7 @@ function sender(pop, host2, redraw, where2, onLine) {
   function clear() {
     stay();
     sent = void 0;
-    said = void 0;
+    said2 = void 0;
     redraw();
   }
   function hideLater(sig) {
@@ -2210,9 +2251,9 @@ function sender(pop, host2, redraw, where2, onLine) {
     const was = last.busy;
     last = { busy: Boolean(asking) || Boolean(result?.busy) };
     if (was !== last.busy && !queue.length) queueMicrotask(redraw);
-    const text = asking ? asking.doing : result ? `${late && result.busy ? "Too late to stop: it was already taken. " : ""}${result.text}` : said?.text;
-    const failed = result ? Boolean(result.failed) : Boolean(said?.failed);
-    const anchor = asking?.anchor ?? sent?.anchor ?? said?.anchor;
+    const text = asking ? asking.doing : result ? `${late && result.busy ? "Too late to stop: it was already taken. " : ""}${result.text}` : said2?.text;
+    const failed = result ? Boolean(result.failed) : Boolean(said2?.failed);
+    const anchor = asking?.anchor ?? sent?.anchor ?? said2?.anchor;
     pop.hidden = !text;
     pop.setAttribute("aria-busy", String(last.busy));
     const ids = sent?.placed.flatMap((p) => "id" in p ? [p.id] : []) ?? [];
@@ -2266,7 +2307,7 @@ function sender(pop, host2, redraw, where2, onLine) {
     ask: (asked) => {
       question = asked;
       sent = void 0;
-      said = void 0;
+      said2 = void 0;
       redraw();
     },
     busy: () => last.busy || Boolean(asking) || queue.length > 0 || words !== void 0,
@@ -2275,7 +2316,7 @@ function sender(pop, host2, redraw, where2, onLine) {
       words = void 0;
       question = void 0;
       sent = void 0;
-      said = { text, failed: true, ...anchor && { anchor } };
+      said2 = { text, failed: true, ...anchor && { anchor } };
       redraw();
     },
     /** The machine an act is about, while it is under way. */
@@ -2347,6 +2388,173 @@ function askKeyed(ask, names, parties, ui2) {
   };
 }
 
+// src/board/page/peek.ts
+var POINT_MS = 200;
+var SAID_MAX = 3;
+var GAP3 = 6;
+var EDGE2 = 8;
+function peeker(show) {
+  let over2, focused, shown;
+  let hushed = false;
+  let timer;
+  const settle = () => {
+    clearTimeout(timer);
+    const next = hushed ? void 0 : over2 ?? focused;
+    if (next !== shown) show(shown = next);
+  };
+  return {
+    point(key) {
+      if (key === over2) return;
+      over2 = key;
+      if (key) hushed = false;
+      clearTimeout(timer);
+      timer = setTimeout(settle, POINT_MS);
+    },
+    focus(key) {
+      if (key === focused) return;
+      focused = key;
+      if (key) hushed = false;
+      settle();
+    },
+    /** A press asks for it now. */
+    press(key) {
+      over2 = key;
+      hushed = false;
+      settle();
+    },
+    /** True when there was a card to close, so the key does nothing else. */
+    escape() {
+      if (!shown) return false;
+      hushed = true;
+      settle();
+      return true;
+    },
+    hushed: () => hushed,
+    shown: () => shown
+  };
+}
+var clock = (at2, now) => new Date(at2).toLocaleString([], { ...now - at2 >= DAY && { day: "numeric", month: "short" }, hour: "numeric", minute: "2-digit" });
+function lastSaid(key, board, names, now) {
+  return board.talk.filter((row) => row.from === key || row.to.some((to) => to.key === key)).sort((a, b) => b.at - a.at).slice(0, SAID_MAX).map((row) => ({ row, head: `${row.from === key ? `to ${receivers(row, names)}` : `from ${names.get(row.from) ?? row.from}`} \xB7 ${agoShort(now - row.at)}` }));
+}
+function sessionWords(party, board, names, now) {
+  const since = party.since === void 0 ? "" : `, since ${clock(party.since, now)}`;
+  const last = lastSaid(party.key, board, names, now);
+  return {
+    title: names.get(party.key) ?? party.name,
+    about: party.key,
+    lines: [party.folder ?? party.project, partyLine(party, board, names, now) + since].filter(Boolean),
+    said: last,
+    // One whose ShipGang reports nothing may well have talked.
+    ...!last.length && { none: party.live ? "No messages yet" : "Its messages do not show here" }
+  };
+}
+function peekWords(key, board, names, now) {
+  const row = board.machines?.find((m) => m.key === "m:here")?.shares?.rows.find((r) => peekOfShare(r.id) === key);
+  if (row) {
+    const party = board.parties.find((p) => p.key === row.party);
+    return party ? sessionWords(party, board, names, now) : { title: row.name, lines: [LOST], said: [] };
+  }
+  for (const m of board.machines ?? []) for (const session of m.sessions) {
+    if (chipKey(m.key, session) !== key) continue;
+    const contact = board.contacts?.find((c) => spotOf(c) === key);
+    const last = contact ? lastSaid(contact.key, board, names, now) : [];
+    return { title: session, lines: [`on ${m.name} \xB7 ${STATE[m.state]}`, ...contact?.asks ? [asksWords(contact.asks, now)] : []], said: last, ...!last.length && { none: "No messages yet" } };
+  }
+  return void 0;
+}
+function peekAt(at2, size, view, beside) {
+  const fit = (v, max) => Math.max(EDGE2, Math.min(max - EDGE2, v));
+  if (beside) {
+    const y = fit(at2.top, view.h - size.h);
+    if (at2.right + GAP3 + size.w <= view.w - EDGE2) return { x: at2.right + GAP3, y };
+    if (at2.left - GAP3 - size.w >= EDGE2) return { x: at2.left - GAP3 - size.w, y };
+  }
+  const x = fit(at2.left, view.w - size.w);
+  const above = at2.top - GAP3 - size.h;
+  return { x, y: above >= EDGE2 ? above : fit(at2.bottom + GAP3, view.h - size.h) };
+}
+function peekCard(words, off) {
+  const card = element("div", "peek");
+  card.id = "peek";
+  card.hidden = true;
+  card.setAttribute("role", "tooltip");
+  document.body.append(card);
+  const keyAt = (el) => el instanceof Element ? el.closest("[data-peek]")?.dataset.peek : void 0;
+  const anchorOf = (key) => document.querySelector(`#sea [data-peek="${CSS.escape(key)}"]`);
+  let described;
+  const hide = () => {
+    card.hidden = true;
+    described?.removeAttribute("aria-describedby");
+    described = void 0;
+  };
+  const paint = () => {
+    const key = who.shown();
+    const anchor = key && !off() ? anchorOf(key) : void 0;
+    const r = anchor?.getBoundingClientRect();
+    const say = key && r?.width && r.bottom > 0 && r.top < innerHeight ? words(key) : void 0;
+    if (!key || !anchor || !r || !say) {
+      hide();
+      return;
+    }
+    const sig = JSON.stringify([key, say]);
+    if (card.dataset.sig !== sig) {
+      card.dataset.sig = sig;
+      card.dataset.peek = key;
+      if (say.about) card.dataset.about = say.about;
+      else delete card.dataset.about;
+      card.replaceChildren(
+        element("b", "", say.title),
+        ...say.lines.map((line) => element("small", "", line)),
+        ...say.said.map((s) => {
+          const one = element("div", "msg");
+          one.append(element("small", "", s.head), said(s.row));
+          return one;
+        }),
+        ...say.none ? [element("small", "none", say.none)] : []
+      );
+    }
+    card.hidden = false;
+    const spot = peekAt(r, { w: card.offsetWidth, h: card.offsetHeight }, { w: document.documentElement.clientWidth, h: innerHeight }, anchor.matches(".opt"));
+    Object.assign(card.style, { left: `${spot.x}px`, top: `${spot.y}px` });
+    const field = anchor.querySelector("input") ?? anchor;
+    if (field === described) return;
+    described?.removeAttribute("aria-describedby");
+    described = field;
+    field.setAttribute("aria-describedby", card.id);
+  };
+  const who = peeker(paint);
+  let last = { x: -1, y: -1 };
+  document.addEventListener("pointermove", (event) => {
+    last = { x: event.clientX, y: event.clientY };
+  }, { passive: true });
+  document.addEventListener("pointerover", (event) => {
+    if (who.hushed() && event.clientX === last.x && event.clientY === last.y) return;
+    who.point(keyAt(event.target));
+  });
+  document.documentElement.addEventListener("pointerleave", () => who.point(void 0));
+  const onFocus = () => {
+    const at2 = document.activeElement;
+    who.focus(at2?.matches(":focus-visible") ? keyAt(at2) : void 0);
+  };
+  document.addEventListener("focusin", onFocus);
+  document.addEventListener("focusout", () => queueMicrotask(onFocus));
+  document.addEventListener("click", (event) => {
+    const key = event.target.closest?.("button[data-peek]") && keyAt(event.target);
+    if (key) who.press(key);
+  });
+  addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !card.hidden && who.escape()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  addEventListener("scroll", () => {
+    if (!card.hidden) paint();
+  }, { passive: true, capture: true });
+  return { paint };
+}
+
 // src/board/page/sea.ts
 var MARKS_MAX = 3;
 function marks(parties) {
@@ -2360,7 +2568,6 @@ function marks(parties) {
   box.append(...[...count.values()].sort((a, b) => b.n - a.n).slice(0, MARKS_MAX).map((c) => markOf(c.party, true)));
   return box;
 }
-var inProject = (name, party, project) => party.project === project ? name.replace(` \xB7 ${project}`, "") : name;
 function seaView(ui2) {
   const cards = /* @__PURE__ */ new Map();
   const zoneCache = /* @__PURE__ */ new Map();
@@ -2378,7 +2585,7 @@ function seaView(ui2) {
     const { board, names, now } = input;
     const look = { side: side2, hub: side2 === "mid", hue, unheard: false, hovered: input.hover === key };
     const party = board.parties.find((p) => p.key === key);
-    if (party) return partyCard(party, inProject(names.get(key) ?? party.name, party, project), partyLine(party, board, names, now), { ...look, unheard: input.unheard(party) });
+    if (party) return partyCard(party, inProject(names.get(key) ?? party.name, project), partyLine(party, board, names, now), { ...look, unheard: input.unheard(party) });
     const app = board.apps?.find((a) => a.key === key);
     if (app) return appCard(app, names, now, look);
     const contact = board.contacts?.find((c) => c.key === key);
@@ -2814,6 +3021,7 @@ var link = linker(ui.sea, [ui.asks, ui.side, ui.zones, ui.idle, ui.machines, ui.
     else if (cut) acts2.ask({ ...cut, at: () => [...document.querySelectorAll(".cut, .unlink")].find((c) => c.dataset.a === a && c.dataset.b === b) });
   }
 });
+var peek = peekCard((key) => state.board ? peekWords(key, state.board, state.names, Date.now()) : void 0, () => link.picking());
 async function load() {
   if (state.loading) {
     state.again = true;
@@ -2840,7 +3048,10 @@ async function load() {
 function open(key) {
   host.ask("open", key).catch(() => acts2.say(`${nameOf(key)}'s terminal could not be opened.`, key));
 }
-var partyAt = (target) => target instanceof Element ? target.closest("[data-party]")?.dataset.party : void 0;
+function partyAt(target) {
+  const at2 = target instanceof Element ? target.closest("[data-party], [data-about]")?.dataset : void 0;
+  return at2?.party ?? at2?.about;
+}
 function hueOfParty(board) {
   const project = new Map(board.parties.map((p) => [p.key, p.project]));
   return (key) => hueOf(project.get(key) ?? OUTSIDE.slice(2));
@@ -2868,10 +3079,11 @@ function render() {
     state.kept = keepMemory(mem, store, keys, state.kept);
     const live = board.parties.some((p) => p.live);
     const unheard = (p) => live && p.kind === "claude" && !p.live && p.state !== "quiet";
-    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...state.hover && { hover: state.hover } };
+    const pointed = state.hover ?? document.activeElement?.closest("[data-about]")?.dataset.about;
+    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...pointed && { hover: pointed } };
     sea.paintZones(input);
     sea.paintIdle(input);
-    const machines = renderMachines(board, now);
+    const machines = renderMachines(board, names, now);
     renderEmpty(board);
     sea.paintLines([...layout.ties, ...machineTies(machines)], caches.machines, state.lit, input, !narrow.matches);
   }
@@ -2879,6 +3091,7 @@ function render() {
   if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX));
   acts2.paint(board, now);
   link.paint();
+  peek.paint();
   fitOver();
   saveSeen(board);
 }
@@ -2949,7 +3162,7 @@ function twinsOf(machines) {
   for (const m of machines ?? []) if (m.key !== "m:here") (seen.has(m.name) ? twins : seen).add(m.name);
   return twins;
 }
-function renderMachines(board, now) {
+function renderMachines(board, names, now) {
   if (!acts2.busy()) wanted.clear();
   const held = joins.with(board.machines ?? [], now);
   const here = held.list.find((m) => m.key === "m:here");
@@ -2963,6 +3176,9 @@ function renderMachines(board, now) {
   const card = here?.card;
   const kept = card?.state === "open" && here?.acts.includes("machine-invite-end") && !state.invite.open && !(acts2.busy() && state.invite.ended === card.until);
   const mui = {
+    board,
+    names,
+    ...state.lit && { lit: state.lit },
     send: acts2.send,
     busy: acts2.busy(),
     now,

@@ -32,7 +32,7 @@ You see the requests an agent sends, though an agent can also act without asking
 
 ## Limits
 
-[ShipGang 0.8.0](CHANGELOG.md) is early. Boards need macOS or Linux. Agents in the same folder can overwrite each other’s work, so give each writer its own worktree. [Known limits](https://shipgang.dev/docs/limits/) lists the rest.
+[ShipGang 0.8.1](CHANGELOG.md) is early. Boards need macOS or Linux. Agents in the same folder can overwrite each other’s work, so give each writer its own worktree. [Known limits](https://shipgang.dev/docs/limits/) lists the rest.
 
 [Documentation](https://shipgang.dev/docs/) · [Privacy](https://shipgang.dev/docs/privacy/)
 
