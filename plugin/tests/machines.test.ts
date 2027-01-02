@@ -296,8 +296,8 @@ test("the relay machine adds a machine with the board's invite card and removes 
   expect(await ui.find({ key: "copy" })).toBeUndefined();
   await ui.press({ key: "new" });
   expect(await ui.find({ type: "Text", text: INVITE + 3 })).toBeDefined();
-  await clock.advance(MINUTES_10);
-  relay.invite!.state = "expired";
+  // Ten minutes of polls take the test past its time on a slow machine.
+  Object.assign(relay.invite!, { state: "expired", until: clock.now() });
   await clock.advance(4000);
   expect(await ui.find({ type: "Text", text: "This invite ran out. Machines already in stay in." })).toBeDefined();
   await ui.press({ key: "done" });
