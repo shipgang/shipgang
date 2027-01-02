@@ -117,9 +117,10 @@ test("Claude's own list keeps every running session, says nothing of when, and l
     row(1, { status: "waiting", waitingFor: "permission prompt" }), row(2, { status: "shell" }), row(3, { status: "something new" }),
     row(4, { status: "busy" }), { id: "j1", kind: "background", cwd: "/w", startedAt: 1, sessionId: uuid(5), name: "old", state: "blocked" },
   ]);
-  assert.deepEqual(rows.map(r => [r.name, r.state]), [["c1", "waiting"], ["c2", "working"], ["c3", "quiet"], ["c4", "working"]]);
+  assert.deepEqual(rows.map(r => [r.name, r.state, r.waits]), [["c1", "waiting", "request"], ["c2", "working", undefined], ["c3", "quiet", undefined], ["c4", "working", undefined]], "its permission names no call, which may be one from before");
   const board = new Joiner().build({ live: [], agents: [], claude: rows });
   assert.equal(board.parties.some(p => "since" in p), false);
+  assert.equal(board.parties.find(p => p.name === "c1")!.waits, "request");
 });
 
 test("a Claude session takes its state from Claude's own list, not the terminal's, and keeps no time the shown state did not give", () => {
@@ -147,6 +148,20 @@ test("since when comes from what the session told of itself, while Claude's list
   const build = (state: "working" | "quiet") => new Joiner().build({ live: [a], agents: [], claude: [{ ...row, state }], listedAt: 50 }).parties[0]!;
   assert.deepEqual([build("working").since, build("working").folder], [40, "~/work/p1"]);
   assert.equal(build("quiet").since, undefined);
+});
+
+test("what a session waits for reaches the board in its own kind, and one that waits for something unknown, or no more, only says its state", async t => {
+  const { dir, put } = folder(t);
+  const cases = [["permission prompt", "permission"], ["sandbox request", "request"], ["input needed", "question"], ["goal proposal", "dialog"], ["something new", undefined], [7, undefined], [undefined, undefined]] as const;
+  cases.forEach(([waitingFor], i) => { const f = file(i + 1); put(f.instance + ".json", { ...f, session: { ...f.session, activity: { status: "waiting", at: started, ...(waitingFor !== undefined && { waitingFor }) } } }); });
+  const last = file(9);
+  put(last.instance + ".json", { ...last, session: { ...last.session, activity: { status: "busy", at: started, waitingFor: "permission prompt" } } });
+  const live = new LiveFiles(join(dir, "live"), () => {});
+  await live.scan();
+  const { parties } = new Joiner().build({ live: [...live.files.values()], agents: [], claude: [] });
+  const of = (n: number) => { const p = parties.find(x => x.key === "i:" + file(n).instance)!; return [p.state, p.waits]; };
+  cases.forEach(([, waits], i) => assert.deepEqual(of(i + 1), ["waiting", waits]));
+  assert.deepEqual(of(9), ["working", undefined]);
 });
 
 test("parties with the same name are told apart", () => {

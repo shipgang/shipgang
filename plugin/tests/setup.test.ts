@@ -23,8 +23,8 @@ async function start($: Engine, on: On) {
   on("tool.call", { tool: "ListAgents" }, () => ({ result: { listing: "", sections: [] } }));
   on("mcp.call", () => ({ value: { content: [], structuredContent: { panelProtocol: "intent-v1", sessions: [] }, isError: false } }));
   on("process.run", (_, e) => {
-    if (e.argv[1]?.endsWith("/dist/web.mjs")) {
-      expect(e.argv).toEqual(["node", e.init?.cwd + "/dist/web.mjs"]);
+    if (e.argv[1]?.endsWith("/dist/hub.mjs")) {
+      expect(e.argv).toEqual(["node", e.init?.cwd + "/dist/hub.mjs", "web"]);
       state.calls.push("web");
       return { value: { stdout: "Opened the board.", stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false } };
     }

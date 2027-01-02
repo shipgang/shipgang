@@ -133,7 +133,7 @@ export function machinesPage($: EngineInterface, e: RenderInput<"Pane">) {
         {status}
         {(!managed || service.state === "on") && <Button plain key="host" onPress={() => hostHereAndInvite($)}><Text color={ink.focus} bold>{page.hosting ? "Starting…" : "Host here"}</Text></Button>}
         {managed && stopButton}
-        {!managed && <Text dimColor>Other machines connect to this one. Leave Claude open here.{service.previous ? " Your previous machines reconnect automatically." : ""}</Text>}
+        {!managed && <Text dimColor>Other machines connect to this one, also when Claude is closed here.{service.previous ? " Your previous machines reconnect automatically." : ""}</Text>}
         {notice}
       </Box>
       {!managed && !page.hosting && <Box flexDirection="column" marginTop={1}>

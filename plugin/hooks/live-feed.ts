@@ -2,8 +2,9 @@ import type { EngineInterface, On, SessionState } from "claude-code";
 import { SERVER } from "./model";
 import { liveInstance as instanceOf } from "../shared/live-instance";
 import type { Here } from "../contacts/hooks/deliver";
-import { PREFIX } from "../contacts/hooks/names";
+import { ANY, PREFIX } from "../contacts/hooks/names";
 import { isTerminal } from "../contacts/hooks/relay-messages";
+import { outgoing, workAnswered, workAsked, workBegan, workCalled, workNow, workOver } from "./live-work";
 
 // What this session sends, for viewers outside Claude Code. Hooks never wait on the server: a report rides behind the event.
 const QUEUE_MAX = 200;
@@ -14,23 +15,22 @@ const CONTACT_MS = 3_600_000;
 const FIRST_RETRY_MS = 500;
 const RETRIES = 6;
 const RETRY_MS = Array.from({ length: RETRIES }, (_, i) => FIRST_RETRY_MS * 2 ** i);
-const SUMMARY_MAX = 200;
-// The server masks what looks like a credential, then cuts: it gets more than it keeps, so none is cut in half first.
-const WORDS_MAX = 4000;
+// A busy session makes many calls, and each report becomes a write that every open board reads: what changed meanwhile goes together.
+const WORK_MS = 1000;
 type Talk = { id: string; at: number; by?: string; to?: string; from?: string; contact?: true; name?: string; text?: string; delivered?: boolean; unsent?: true };
-type Who = { id: string; name?: string; cwd: string; address?: string; activity?: { status: SessionState["status"]; at: number } };
+type Who = { id: string; name?: string; cwd: string; address?: string; activity?: SessionState & { at: number } };
 export type Answer = { id: string; state: "queued" | "done" | "refused"; say?: string; line?: string };
 export type Pair = { cli: string; conversation: string; name: string; state: "waiting" | "joined" | "refused" | "timed-out" | "ended"; since: number };
 export type App = { name: string; alias: string; state: "paired" | "open" | "asking"; connected?: true; asked?: number; id?: string; code?: string };
 type Contact = { id: string; name: string; at: number; asks?: number };
 type Person = { id: string; name: string };
 type Met = Parameters<NonNullable<Here["onContact"]>>;
-type Told = { who: string; takes?: boolean; pairs: string; apps: string; contacts: string };
+type Told = { who: string; takes?: boolean; pairs: string; apps: string; contacts: string; work: string };
 
 const feed = {
   talk: [] as Talk[], answers: [] as Answer[], who: undefined as Who | undefined, takes: undefined as boolean | undefined, pairs: [] as Pair[],
   apps: [] as App[], contacts: new Map<string, Contact>(), asked: new Map<string, Person>(),
-  told: { who: "", pairs: "[]", apps: "[]", contacts: "[]" } as Told, busy: false, waiting: false, failures: 0,
+  told: { who: "", pairs: "[]", apps: "[]", contacts: "[]", work: "" } as Told, busy: false, paced: false, waiting: false, failures: 0, helpers: 0,
   machines: undefined as { at: number } | null | undefined, toldMachines: "",
 };
 
@@ -60,7 +60,7 @@ const summaries = new Map<string, string[]>();
 const key = (agentId: string | undefined, to: string) => (agentId ?? "") + "\n" + to;
 
 // A server that reconnected knows nothing of what the last one was told; it ignores what it already has.
-function forget() { feed.told = { who: "", pairs: "", apps: "", contacts: "" }; feed.toldMachines = ""; }
+function forget() { feed.told = { who: "", pairs: "", apps: "", contacts: "", work: "" }; feed.toldMachines = ""; }
 
 // Only what the view shows is news. The same one goes again each minute: another session may have reported a later one since.
 const MACHINES_MS = 60_000;
@@ -74,17 +74,24 @@ function report($: EngineInterface) {
   const known = [...feed.contacts.values()];
   const contacts = JSON.stringify(known) !== feed.told.contacts ? known : undefined;
   const machines = feed.machines !== undefined && shape(feed.machines) !== feed.toldMachines ? feed.machines : undefined;
+  const now = feed.paced ? undefined : workNow();
+  const work = now && JSON.stringify(now) !== feed.told.work ? now : undefined;
   // Without who the server cannot name the file yet, so nothing else goes first.
-  if (feed.busy || feed.waiting || !feed.who || (!who && !feed.talk.length && !feed.answers.length && takes === undefined && !pairs && !apps && !contacts && machines === undefined)) return;
+  if (feed.busy || feed.waiting || !feed.who || (!who && !feed.talk.length && !feed.answers.length && takes === undefined && !pairs && !apps && !contacts && !work && machines === undefined)) return;
   const talk = feed.talk.splice(0);
   const answers = feed.answers.splice(0);
   feed.busy = true;
   // A server loaded before the hooks were updated accepts only the original fields inside session.
   const { activity, ...session } = who ?? {};
-  const body = { ...(who && { session }), ...(activity && { activity }), ...(talk.length && { talk }), ...(answers.length && { answers }), ...(takes !== undefined && { takes }), ...(pairs && { pairs }), ...(apps && { apps }), ...(contacts && { contacts }), ...(machines !== undefined && { machines }) };
+  const { waitingFor, ...state } = activity ?? {};
+  const body = { ...(who && { session }), ...(activity && { activity: state }), ...(waitingFor && { waitingFor }), ...(talk.length && { talk }), ...(answers.length && { answers }), ...(takes !== undefined && { takes }), ...(pairs && { pairs }), ...(apps && { apps }), ...(contacts && { contacts }), ...(work && { work }), ...(machines !== undefined && { machines }) };
+  if (work) {
+    feed.paced = true;
+    void $.clock.after(WORK_MS, () => { feed.paced = false; report($); });
+  }
   void $.mcp.call(SERVER, "live_report", body).then(() => {
     feed.told = { who: who ? JSON.stringify(who) : feed.told.who, takes: takes ?? feed.told.takes, pairs: pairs ? JSON.stringify(pairs) : feed.told.pairs,
-      apps: apps ? JSON.stringify(apps) : feed.told.apps, contacts: contacts ? JSON.stringify(contacts) : feed.told.contacts };
+      apps: apps ? JSON.stringify(apps) : feed.told.apps, contacts: contacts ? JSON.stringify(contacts) : feed.told.contacts, work: work ? JSON.stringify(work) : feed.told.work };
     if (machines !== undefined) feed.toldMachines = shape(machines);
     feed.busy = false;
     feed.failures = 0;
@@ -119,7 +126,7 @@ const folderName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? cwd;
 function identify($: EngineInterface, change: Partial<Who>) {
   const merged = { ...feed.who, ...Object.fromEntries(Object.entries(change).filter(([, v]) => typeof v === "string" && v)) } as Who;
   if (!merged.id || !merged.cwd) return;
-  if (merged.id !== feed.who?.id) delete merged.activity;
+  if (merged.id !== feed.who?.id) { delete merged.activity; workOver(); }
   // The server takes no longer one, and a session without its name is on no board.
   feed.who = { ...merged, ...(merged.name && { name: merged.name.slice(0, TITLE_MAX) }) };
   report($);
@@ -158,7 +165,7 @@ async function metContact($: EngineInterface, met: Person, said: Met[1], what: M
     feed.asked.set(what.id, who);
     if (feed.asked.size > QUEUE_MAX) feed.asked.delete(feed.asked.keys().next().value!);
   }
-  const text = what.text.slice(0, WORDS_MAX);
+  const text = outgoing(what.text);
   record($, { id: crypto.randomUUID(), at, [status ? "to" : "from"]: who.id, contact: true, name: who.name, ...(text && { text }),
     ...(status === "sent" && { delivered: true }), ...(unsent && { delivered: false, unsent: true }) });
 }
@@ -176,12 +183,47 @@ export function liveFeed(on: On, here: Here) {
     return next(e);
   });
 
+  on("prompt.submit", { text: /\S/ }, async ($, e, next) => {
+    const from = e.origin.kind;
+    if (from === "composer" || from === "bridge" || from === "sdk") {
+      workAsked(e.text, await $.clock.now());
+      report($);
+    }
+    return next(e);
+  });
+  on("turn.start", { text: ANY }, ($, e, next) => {
+    if (e.agentId === undefined) { workBegan(); report($); }
+    return next(e);
+  });
+  on("tool.call", { tool: /\w/ }, async ($, e, next) => {
+    // ShipGang's own reports come here too. A subagent's call is not what this session does now.
+    if (next.origin.plugin !== "engine") return next(e);
+    if (e.agentId !== undefined) {
+      feed.helpers++;
+      try { return await next(e); } finally { feed.helpers--; }
+    }
+    const over = workCalled(e, feed.who?.cwd ?? "");
+    report($);
+    try { return await next(e); }
+    finally { over(); report($); }
+  }).catch((_, e, next) => next(e));
+  on("turn.complete", { reason: ANY }, async ($, e, next) => {
+    if (e.agentId === undefined) { workAnswered(e.answer, await $.clock.now()); report($); }
+    return next(e);
+  });
+
   // A turn can end without a message or any other change that would wake the board.
   on("session.state", async ($, e, next) => {
     const at = await $.clock.now();
     if (feed.who) {
-      // Said again, it is still since when it began.
-      if (feed.who.activity?.status !== e.status) feed.who = { ...feed.who, activity: { status: e.status, at } };
+      const { status } = e;
+      // A subagent that asks shows as this session's own prompt: its words would then name the wrong call.
+      const waitingFor = e.waitingFor === "permission prompt" && feed.helpers ? "worker request" : e.waitingFor;
+      // What it asks about goes with the asking, not a second later.
+      if (status === "waiting") feed.paced = false;
+      const was = feed.who.activity;
+      // Said again, it is still since when it began, though what it waits for may be another thing now.
+      if (was?.status !== status || was.waitingFor !== waitingFor) feed.who = { ...feed.who, activity: { status, at: was?.status === status ? was.at : at, ...(waitingFor && { waitingFor }) } };
       report($);
     }
     return next(e);
@@ -189,7 +231,7 @@ export function liveFeed(on: On, here: Here) {
 
   on("tool.call", { tool: "SendMessage" }, async ($, e, next) => {
     const k = key(e.agentId, String(e.to));
-    const words = typeof e.summary === "string" ? e.summary.slice(0, SUMMARY_MAX) : "";
+    const words = typeof e.summary === "string" ? outgoing(e.summary) : "";
     summaries.set(k, [...summaries.get(k) ?? [], words]);
     try { return await next(e); }
     finally {

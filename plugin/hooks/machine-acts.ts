@@ -239,7 +239,7 @@ export async function handleMachineAct($: EngineInterface, ctx: Terminal, req: M
         const invite = typeof req.text === "string" && req.text.length <= TEXT_MAX ? INVITE.exec(req.text) : null;
         if (invite) return joining($, ctx, () => joinInvite($, here, relay, invite[1]!));
         const m = typeof req.text === "string" && req.text.length <= TEXT_MAX ? LINE.exec(req.text) : null;
-        if (!m) return refused("That is not an invite. On the other machine press Add a machine with an invite, copy the line it shows, and paste all of it here.");
+        if (!m) return refused("That is not an invite. On the other machine press Add a machine, copy the line it shows, and paste all of it here.");
         return joining($, ctx, () => joinLine($, here, relay, m[1]!, m[2]!, m[3]!));
       }
     }

@@ -2,7 +2,7 @@ import { UUID } from "../../plugin/shared/channel.ts";
 import { isRecord } from "../../sdk/src/protocol.ts";
 import { localCommand } from "./targets.ts";
 
-export const orca = (args: string[]) => localCommand("orca", [...args, "--environment", "local", "--json"]);
+export const orca = (args: string[], env?: NodeJS.ProcessEnv) => localCommand("orca", [...args, "--environment", "local", "--json"], "", env);
 // Orca's isOrcaSessionId accepts opaque ids too. Handles are a separate namespace.
 export const isOrcaSession = (v: unknown): v is string => typeof v === "string" && /^(?!term_|structworker_)[A-Za-z0-9_-]{8,128}$/.test(v);
 export const handle = (v: unknown): v is string => typeof v === "string" && v.startsWith("term_") && UUID.test(v.slice("term_".length));

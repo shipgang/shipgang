@@ -1,22 +1,33 @@
 import type { EngineInterface, On } from "claude-code";
 import { MAX_APPS, UUID } from "../shared/channel";
-import { childIdentity, expired, firstLine, NO_AT, questionPrompt, reply, replyChecks, SEARCH, toolIssue, TOOL, unconfirmed, validName, validReply, wakeIn, type Question } from "./channel-tools";
+import { expired, NO_AT, questionPrompt, reply, replyChecks, SEARCH, toolIssue, TOOL, unconfirmed, validName, validReply, wakeIn, type Question } from "./channel-tools";
 import { localHere, preference, rememberLocal, sessionChoice, stopAllLocal, stoppedHere, type Preference } from "./local-default";
 import { answerLock, busyFor, endTurn, enter, leave, noteTyped, received, tickets, typedInto, typedWaiting } from "./answer-lock";
 import { readWithDeadline } from "./deadline";
 import { forget, pairedAs, pairingsOf, projectOf, remember, rememberedIn, storedIn } from "./remembered";
 import { keepId, ownId, saveId } from "./own-name";
+import { askHub, handOver, Leaving, startHub, Unreachable, type Wake } from "../contacts/hooks/hub";
+import { heldNames, holdName } from "./name-locks";
 import { reportApps, type App } from "./live-feed";
 
 const CLOSE_MS = 500;
 const HELPER_MS = 2500;
-const USAGE = "Usage: /shipgang share <name> --interactive --app <app> [matching code]";
-const CODE = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
+const OPEN_MS = 8000;
+// The most Claude Code gives a request; the background process answers before.
+const NEXT_MS = 600_000;
+const SPREAD_MS = 500, BACKOFF_MS = 500, BACKOFF_MAX_MS = 30_000, TRIES = 8, CHANGING_MS = 100;
+// One that listened this long ends the row of crashes before it.
+const STEADY_MS = 60_000;
+// The session that held the name comes back to it first.
+const AFTER_HOLDER_MS = 2000;
+export const CODE = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
 const MAX_REQUESTS = 16;
 const unavailable = "Sharing unconfirmed. Refresh Apps and check local messaging.";
 // taken: a name chosen on purpose, whose id belongs to the project and name; otherwise the id is the session's.
-type Host = { local: boolean; taken: boolean; sessionId: string; key: string; alias: string; identity: string; project?: string; receiver?: string;
-  child: ReturnType<EngineInterface["process"]["spawn"]> };
+// input: what the listener was asked for, to ask for it again. unsaved: a revoke that the store may not have yet.
+// waits: another session holds the name. tries: starts of the listener since the background process last answered for it. since: when it last listened.
+type Host = { local: boolean; taken: boolean; open: boolean; sessionId: string; key: string; socket: string; alias: string; project: string; receiver?: string;
+  input: { names: string[]; receiver: string; deferred: boolean } & Record<string, unknown>; unsaved?: boolean; over?: boolean; waits?: boolean; tries: number; since?: number };
 let host: Host | undefined;
 let pending: Question | undefined;
 // The pairing requests open now, for the row above the prompt.
@@ -35,13 +46,10 @@ const seen = { apps: [] as string[], listening: false, asked: new Map<string, nu
 
 async function control($: EngineInterface, current: Host, body: object) {
   if (await $.session.id() !== current.sessionId || current !== host) throw new Error("Stale channel");
-  const { key, sessionId, identity } = current;
-  const root = $.plugin.root;
-  const result = await $.process.run(["node", root + "/dist/channel.mjs", "control"], {
-    cwd: root, stdin: JSON.stringify({ key, identity, data: { ...body, sessionId } }), timeoutMs: HELPER_MS,
-  });
-  if (current !== host || result.exitCode !== 0 || result.isStdoutTruncated) throw new Error("Channel offline");
-  return JSON.parse(result.stdout);
+  const { key, sessionId, socket } = current;
+  const result = await askHub($, socket, "/listen/control", { key, data: { ...body, sessionId } }, HELPER_MS);
+  if (current !== host) throw new Error("Channel offline");
+  return result;
 }
 
 function retire($: EngineInterface, current: Host) {
@@ -74,21 +82,27 @@ export async function endChannel($: EngineInterface, reason?: string) {
     if (current?.local && !current.taken && current.receiver) keepId({ receiver: current.receiver, alias: current.alias });
   }
   if (!current) return false;
-  // A stream return can queue behind an outstanding pull. Revoke before waiting for teardown.
-  const stopped = current.identity && await readWithDeadline($, control($, current, { op: "stop" }), CLOSE_MS).catch(() => undefined);
+  current.over = true;
+  await leaveHub($, current);
   retire($, current);
-  const closing = current.child.return({ code: null, signal: null });
-  if (stopped?.ok === true) void closing.catch(() => undefined);
-  else await readWithDeadline($, closing, CLOSE_MS);
   return true;
 }
 
-// The child says when it takes its name and when an app asks to pair; any other line means it is gone.
-async function told($: EngineInterface, current: Host, line: string) {
-  const event: unknown = JSON.parse(line);
+// Ends an unread question and frees the name before it answers.
+async function leaveHub($: EngineInterface, { socket, key }: Host) {
+  if (socket) await readWithDeadline($, askHub($, socket, "/listen/close", { key }, HELPER_MS), CLOSE_MS).catch(() => undefined);
+}
+
+// It says when it takes its name, when an app asks to pair and when a question waits; anything else means it is not ours.
+async function told($: EngineInterface, current: Host, event: unknown) {
   if (!event || typeof event !== "object") return false;
+  if ("wake" in event) {
+    void handOver($, current, event.wake as Wake);
+    return true;
+  }
   if ("locked" in event && event.locked === true) {
     if (!await claim($, current).catch(() => false)) return false;
+    current.waits = false;
     $.ui.toast("Listening as @" + current.alias);
   } else if ("asks" in event && event.asks && typeof event.asks === "object") {
     const { app, code } = event.asks as Record<string, unknown>;
@@ -102,18 +116,87 @@ async function told($: EngineInterface, current: Host, line: string) {
   return true;
 }
 
+// The open request is this session's presence there, so the next one goes before this one's events are handled.
 async function monitor($: EngineInterface, current: Host) {
-  try {
-    let partial = "";
-    watching: for await (const piece of current.child) {
-      if (piece.stream !== "stdout") continue;
-      const lines = (partial + piece.text).split("\n");
-      partial = lines.pop() ?? "";
-      for (const line of lines.filter(l => l.trim())) if (current !== host || !await told($, current, line)) break watching;
+  let at = 0;
+  const next = () => askHub($, current.socket, "/listen/next", { key: current.key, after: at }, NEXT_MS).catch(() => undefined);
+  const here = () => current === host && !current.over;
+  watching: for (let asking = next();;) {
+    // A request alone can break, as after a sleep; the listener waits a moment for the next one.
+    const result = await asking ?? (here() ? await next() : undefined);
+    if (!here()) return;
+    if (result?.ended === true) break;
+    if (!result || !Array.isArray(result.events)) {
+      if (!await listenAgain($, current)) break;
+      at = 0;
+      asking = next();
+      continue;
     }
-  } catch {}
-  finally {
-    if (current === host) { retire($, current); $.ui.toast("Interactive sharing stopped"); $.ui.invalidate("ui.render"); }
+    current.tries = 0;
+    at = Number(result.at);
+    asking = next();
+    for (const event of result.events) {
+      const ours = await told($, current, event).catch(() => false);
+      if (!here()) return;
+      if (!ours) break watching;
+    }
+  }
+  if (!here()) return;
+  await endChannel($);
+  $.ui.toast("Interactive sharing stopped");
+  $.ui.invalidate("ui.render");
+}
+
+// The background process crashed or gave way to a newer one. A question open there ended unknown for its app.
+async function listenAgain($: EngineInterface, current: Host) {
+  pending = undefined;
+  waiting = [];
+  Object.assign(seen, { listening: false, since: new Map() });
+  reportApps($, appsNow());
+  if (current.since !== undefined && await $.clock.now() - current.since > STEADY_MS) current.tries = 0;
+  for (let i; (i = current.tries++) < TRIES;) {
+    // Every session comes at once; the first to start it serves the rest.
+    await $.clock.sleep((i ? Math.min(BACKOFF_MS * 2 ** (i - 1), BACKOFF_MAX_MS) : Math.random() * SPREAD_MS) + (current.waits ? AFTER_HOLDER_MS : 0));
+    while (changing) await $.clock.sleep(CHANGING_MS);
+    // Listening again reads the stored pairings, which may still let in an app that was revoked.
+    if (current !== host || current.over || current.unsaved) return false;
+    changing = true;
+    revision++;
+    try {
+      await listen($, current);
+      void readRequests($, current);
+      return true;
+    } catch {}
+    finally { changing = false; }
+  }
+  return false;
+}
+
+// Has the background process listen for this session, and resolves whether it holds the name.
+async function listen($: EngineInterface, current: Host) {
+  const { project, sessionId, input } = current;
+  const open = async () => {
+    current.socket = await startHub($);
+    current.key = crypto.randomUUID();
+    return askHub($, current.socket, "/listen/open", { ...input, key: current.key, project, sessionId }, OPEN_MS);
+  };
+  try {
+    const { name, locked, receiver } = await open().catch(error => { if (error instanceof Leaving) return open(); throw error; });
+    if (!validName(name)) throw new Error("Channel not ready");
+    current.alias = name;
+    current.receiver = typeof receiver === "string" ? receiver : undefined;
+    if (locked === true && !await claim($, current)) throw new Error(unavailable);
+    // Read once the name is held, so a revoke saved meanwhile is kept.
+    const keys = current.open && pairedAs(await storedIn($, project), name)?.keys;
+    if (current.open && (receiver !== input.receiver || !await remember($, project, name, { receiver: input.receiver, keys: keys || [] }, sessionId, true))) throw new Error(unavailable);
+    if (!current.taken && receiver === input.receiver) await saveId($, sessionId, { receiver: input.receiver, alias: name });
+    if (current !== host || current.over) throw new Error(unavailable);
+    current.waits = !current.local && locked !== true;
+    current.since = await $.clock.now();
+    return locked === true;
+  } catch (error) {
+    await leaveHub($, current);
+    throw error;
   }
 }
 
@@ -140,16 +223,6 @@ export async function startChange($: EngineInterface, action: Resume | AppChange
 export async function listening($: EngineInterface) {
   const current = host;
   return !!current && (await control($, current, { op: "state" }).catch(() => ({}))).listening === true;
-}
-
-export async function heldNames($: EngineInterface, project: string, names: string[]): Promise<string[]> {
-  if (!names.length) return [];
-  const root = $.plugin.root;
-  const result = await $.process.run(["node", root + "/dist/channel.mjs", "held"], { cwd: root, stdin: JSON.stringify({ project, names }), timeoutMs: HELPER_MS });
-  if (result.exitCode !== 0 || result.isStdoutTruncated) throw new Error("Holders unknown");
-  const { held } = JSON.parse(result.stdout);
-  if (!Array.isArray(held) || !held.every(n => names.includes(n))) throw new Error("Holders unknown");
-  return held as string[];
 }
 
 async function readRequests($: EngineInterface, current: Host) {
@@ -231,36 +304,6 @@ export async function stopHere($: EngineInterface) {
   return stopped;
 }
 
-export async function channelCommand($: EngineInterface, args: string) {
-  if (args === "channels") {
-    try {
-      if (!host && !changing) return "Interactive sharing off here. Check Settings → App access for new sessions.";
-      const { alias, apps, local } = await grants($);
-      if (local) return "@" + alias + " · all apps on your OS account · Settings → App access to change";
-      return "@" + alias + " · " + (apps.join(", ") || "no apps yet") + " · /shipgang unshare <app> to revoke";
-    } catch { return "Cannot confirm grants. Check /shipgang channels."; }
-  }
-  const words = args.split(/\s+/);
-  const [op, alias, mode, flag, app, code, extra] = words;
-  if (op === "unshare" && alias && !mode) {
-    const name = host && !host.local ? host.alias : undefined;
-    if (!name) return "No app pairing here. Use Settings → App access.";
-    return (await change($, { kind: "revoke", app: alias, alias: name })).message;
-  }
-  if (op !== "share" || mode !== "--interactive" || flag !== "--app" || !alias || !app || extra) return USAGE;
-  // The code is the person's to compare if the app shows one; the request is the app's by name either way.
-  const wanted = code?.toUpperCase();
-  if (wanted !== undefined && !CODE.test(wanted)) return USAGE;
-  try {
-    const view = host && !host.local && host.alias === alias ? await grants($) : undefined;
-    const request = view?.requests.find(r => r.app === app && (wanted === undefined || r.code === wanted));
-    if (view && request) return (await change($, { kind: "allow", request }, view)).message;
-  } catch { return "Cannot confirm grants. Check /shipgang channels."; }
-  const listening = await change($, { kind: "listen", alias });
-  if (!listening.ok) return listening.message;
-  return "Listening as @" + alias + " for 5 minutes. Start pairing in " + app + " again, then run this command again.";
-}
-
 export function updateGrant($: EngineInterface, view: Awaited<ReturnType<typeof grants>>, choice: AppChange | LocalChange) {
   return change($, choice, view);
 }
@@ -268,7 +311,7 @@ export function updateGrant($: EngineInterface, view: Awaited<ReturnType<typeof 
 // A pairing of a session that is not running is changed in the store; one that runs elsewhere is changed there.
 // Read only once the name is held, so a revoke saved before is never undone.
 async function claim($: EngineInterface, current: Host) {
-  if (current !== host || !current.project) return false;
+  if (current !== host) return false;
   const stored = pairedAs(await storedIn($, current.project), current.alias);
   const pairings = stored && { receiver: stored.receiver, keys: stored.keys };
   if ((await control($, current, { op: "listen", pairings })).ok !== true) return false;
@@ -276,25 +319,24 @@ async function claim($: EngineInterface, current: Host) {
   return true;
 }
 
-// A session starting under the name waits until this store edit is done.
-async function holdName($: EngineInterface, project: string, name: string) {
-  const root = $.plugin.root;
-  const child = $.process.spawn({ argv: ["node", root + "/dist/channel.mjs", "hold"], cwd: root, input: JSON.stringify({ project, name }) });
-  const release = () => { void child.return({ code: null, signal: null }).catch(() => undefined); };
-  const { held } = await readWithDeadline($, firstLine(child), HELPER_MS).catch(() => ({ held: false }));
-  if (held === true) return release;
-  release();
-}
-
 async function revokeApp($: EngineInterface, current: Host | undefined, { app, alias }: { app: string; alias: string }): Promise<Outcome> {
   if (current && !current.local && current.alias === alias) {
+    const { unsaved } = current;
+    current.unsaved = true;
     const result = await control($, current, { op: "revoke", app });
-    if (result.ok !== true) return failed("App revocation not confirmed.");
+    // Revoked there before, when its answer was lost: the store may still have the app.
+    const gone = result.error === "unavailable" && (await control($, current, { op: "state" })).listening === true;
+    const stored = gone ? pairedAs(await storedIn($, current.project), alias) : undefined;
+    if (gone ? !unsaved && !stored?.keys.some(k => k.name === app) : result.ok !== true) {
+      current.unsaved = unsaved;
+      return failed(gone ? "No matching app. Refresh App access." : "App revocation not confirmed.");
+    }
     if (pending?.app === app) pending = undefined;
-    const left = pairingsOf(result.pairings);
+    const left = gone ? stored && { receiver: stored.receiver, keys: stored.keys.filter(k => k.name !== app) } : pairingsOf(result.pairings);
     // The receiver dropped the key either way; a store that kept it lets the app in again after a restart.
-    const saved = !current.project || !!left && await remember($, current.project, alias, left);
-    if (result.empty) await endChannel($);
+    const saved = gone && !stored || !!left && await remember($, current.project, alias, left);
+    current.unsaved = !saved;
+    if (left && !left.keys.length) await endChannel($);
     return saved ? { ok: true, message: "Revoked " + app + "." } : failed("Revoked here, but not saved. The app may work again after a restart. Stop here, then revoke it again.");
   }
   const project = await projectOf($);
@@ -353,7 +395,7 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
       const result = await control($, current, { op: "allow", id: request.id, code: request.code });
       if (result.ok !== true) return failed(result.error === "expired" ? "Request expired. Start pairing again in the app." : unavailable);
       const pairings = pairingsOf(result.pairings);
-      const saved = !!pairings && !!current.project && await remember($, current.project, current.alias, pairings, current.sessionId);
+      const saved = !!pairings && await remember($, current.project, current.alias, pairings, current.sessionId);
       return { ok: true, message: "Paired " + request.app + " with @" + current.alias + (saved ? "" : " for this session only")
         + ". Questions may cost money. Replies go straight to the app." };
     }
@@ -383,33 +425,23 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
       if (latest.epoch !== pref.epoch || latest.version !== pref.version || latest.automatic !== pref.automatic) return failed(staleView);
     }
     if (await $.session.id() !== sessionId || revision !== version) return failed(staleView);
-    const key = crypto.randomUUID();
-    const root = $.plugin.root;
     const local = action.kind !== "listen" || !!open;
     const taken = action.kind === "listen";
     const project = await projectOf($);
     const stored = open ? pairedAs(await storedIn($, project), alias) : undefined;
     const receiver = open ? stored?.receiver ?? crypto.randomUUID().replaceAll("-", "")
       : action.kind === "auto" ? action.receiver : (await ownId($, sessionId)).receiver;
-    const access = local ? { access: "local", epoch: pref?.epoch, deferred: action.kind === "local", names: action.kind === "auto" ? action.names : [alias], receiver }
-      : { access: "pair" };
-    const child = $.process.spawn({ argv: ["node", root + "/dist/channel.mjs", "serve"], cwd: root,
-      input: JSON.stringify({ key, name: alias, ...access, project, sessionId, socketPath }) });
-    const next: Host = host = { child, local, taken, key, alias, sessionId, identity: "", project };
+    const names = action.kind === "auto" ? action.names : [alias];
+    const next: Host = host = { local, taken, open: !!open, key: "", socket: "", alias, sessionId, project, tries: 0,
+      input: { access: local ? "local" : "pair", name: alias, names, receiver, deferred: action.kind === "local", epoch: pref?.epoch, socketPath } };
     let locked = false;
-    try {
-      let named: string;
-      ({ identity: next.identity, locked, name: named, receiver: next.receiver } = await readWithDeadline($, childIdentity(child), HELPER_MS));
-      next.alias = named;
-      if (locked && !await claim($, next)) throw new Error(unavailable);
-      // Read once the name is held, so a revoke saved meanwhile is kept.
-      const keys = open && pairedAs(await storedIn($, project), named)?.keys;
-      if (open && (next.receiver !== receiver || !await remember($, project, named, { receiver, keys: keys || [] }, sessionId, true))) throw new Error(unavailable);
-      if (!taken && next.receiver === receiver) await saveId($, sessionId, { receiver, alias: named });
-    } catch {
+    try { locked = await listen($, next); }
+    catch (error) {
       if (host === next) await endChannel($);
-      return failed(unavailable);
+      return failed(error instanceof Unreachable ? error.message : unavailable);
     }
+    // To come back under the name apps know it by, if that is still free then.
+    next.input.names = [...new Set([next.alias, ...names])];
     if (host !== next || revision !== version) return failed(unavailable);
     void monitor($, next).catch(() => undefined);
     if (taken) listenedAs = alias;
@@ -424,6 +456,7 @@ async function change($: EngineInterface, action: Change, view?: Awaited<ReturnT
         if (action.remember && !await rememberLocal($, view.pref)) throw new Error(staleView);
         if (host !== next || revision !== version) return failed(unavailable);
         if (!(await control($, next, { op: "enable" })).ok) throw new Error(unavailable);
+        next.input.deferred = false;
       } catch {
         if (host === next) await endChannel($);
         return failed("Local change unconfirmed. Check Sharing in App access before retrying.");

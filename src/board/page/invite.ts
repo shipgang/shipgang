@@ -5,7 +5,7 @@ import { ASK, cardSays, PASTE, SEVERAL, SHARED, unreachable } from "../../../plu
 import type { Act } from "./send.ts";
 
 /** One name for the button and the card it opens. */
-export const ADD = "Add a machine with an invite";
+export const ADD = "Add a machine";
 const INSTALL = "https://shipgang.dev/docs/install/";
 
 /** The line arrives with the answer to an act, not with the board, so the page keeps it while the card is open. */

@@ -16,7 +16,7 @@ Ask a Claude Code session on your desktop a question from your laptop. **Connect
 2. On one machine, press **Invite** beside the other machine.
 3. On the other machine, check that both screens show the same code, then press **Accept**.
 
-<BoardPicture name="nearby" theme="both" alt="The machine studio, alone, with three machines nearby: mini with Invite, nas saying Press Invite on nas, and attic, invited and waiting." caption="Made-up machines. mini can be invited. nas already has machines of its own, so it invites this one. attic was invited and hasn’t answered yet." />
+<BoardPicture name="nearby" theme="both" alt="The machine studio, alone, with three machines nearby: mini with Invite, nas saying On nas, press Invite beside studio, and attic, invited and waiting." caption="Made-up machines. mini can be invited. nas already has machines of its own, so it invites this one. attic was invited and hasn’t answered yet." />
 
 Press **Accept** only if you pressed **Invite** yourself. The card names the sessions this machine will share, and says so when each session you open later is shared too. The other machines can message them, and they may act on those messages. To leave one out, turn it off under **Will share** first. The code can take a few seconds to appear. If the card says **Code: could not compare.**, press **Invite again** on the sending machine for a new code or use an [invite line](#if-the-other-machine-doesnt-appear).
 
@@ -26,20 +26,20 @@ The invitation stays at the top of the other machine’s board for ten minutes. 
 
 **Refuse** says no and blocks that machine here: its invitations and requests to join stop showing, and its card on your board says **blocked**. **Unblock** on that card lets it invite this machine again. The inviting machine’s board shows this one as **refused**.
 
-Once connected, each board shows the other machine and each machine can message the other’s shared sessions. The machine that invited the other carries the messages, so keep Claude Code open there. When its last session closes, the other machines lose contact until a session opens there again. This guide calls that machine the host.
+Once connected, each board shows the other machine and each machine can message the other’s shared sessions. The machine that invited the other carries the messages. This guide calls it the host. It goes on in the background after its last Claude Code session closes, until you choose [**Stop hosting**](#pause-hosting-or-leave). If no other machine has joined and no invite is open, it stops about 15 minutes after that session and starts again with the next one. While it sleeps or is off, the other machines have no contact with each other. After you log out or restart it, open Claude Code there once to start it again.
 
-A machine nearby that already hosts other machines says “Press Invite on *name*”: press **Invite** on that machine to bring this one in. Only the host can invite: on the other machines, a machine nearby says which machine can invite it.
+A machine nearby that already hosts other machines says “On *name*, press Invite beside” this machine’s name: do that to bring this one in. Only the host can invite: on the other machines, a machine nearby says which machine can invite it.
 
-A machine on your own Tailscale account that hosts shows **Connect**. One on another Tailscale account says to press **Add a machine with an invite** there and paste its line here.
+A machine on your own Tailscale account that hosts shows **Join**. One on another Tailscale account says to press **Add a machine** there and paste its line here.
 
 ## If the other machine doesn’t appear
 
 Use an invite line instead:
 
-1. On the board, press **Add a machine with an invite**. If the button beside the line doesn’t say **Copied**, press **Copy**.
+1. On the board, press **Add a machine**. If the button beside the line doesn’t say **Copied**, press **Copy**.
 2. On the other machine, paste the whole line into **Have an invite?** on its board. There’s no need to press **Join**. Or paste the line into Claude Code and press Enter.
 
-<BoardPicture name="add" theme="both" alt="The Add a machine with an invite box: an invite line starting with /shipgang join, a button that says Copied, how long it works, For several machines and Ask me before a machine joins." caption="A made-up invite line." />
+<BoardPicture name="add" theme="both" alt="The Add a machine box: an invite line starting with /shipgang join, a button that says Copied, how long it works, For several machines and Ask me before a machine joins." caption="A made-up invite line." />
 
 The line works once, for ten minutes. Pasted again, it is refused: ask for a new one on the machine that made it. Closing the box leaves the invite open. Reopen it to copy the same line, or press **End now** on this machine’s card to cancel it.
 
@@ -53,7 +53,7 @@ A machine may not appear because:
 
 ## Invite several machines
 
-In **Add a machine with an invite**, check **For several machines**. The line then works for a day, for as many machines as paste it. **End now** ends it; machines already in stay in.
+In **Add a machine**, check **For several machines**. The line then works for a day, for as many machines as paste it. **End now** ends it; machines already in stay in.
 
 Turn on **Ask me before a machine joins** to let nobody in without you. A machine that pastes the line waits at the top of your board, both screens show the same code, and nothing is shared until you press **Accept**. It also holds for a machine you invited with **Invite**: its card says “You invited it.” **Refuse** keeps that machine out. One that came through **Invite** on the board is blocked here, as when you refuse an invitation. One that pasted the line can’t ask again from the same address for ten minutes unless it brings an invite.
 
@@ -69,7 +69,7 @@ A machine that joined by invitation is on its own again. Its board says which ho
 
 **On the host, Leave ends the group for everyone.** Each of the other machines needs a new invitation to come back.
 
-To pause instead, choose **Stop hosting** in the pane’s **Machines** tab. The other machines keep their keys and reconnect automatically when you choose **Host here** again.
+To pause instead, choose **Stop hosting** in the pane’s **Machines** tab. Closing Claude Code doesn’t stop it. The other machines keep their keys and reconnect automatically when you choose **Host here** again.
 
 On a machine that joined, **Leave** disconnects only that machine. ShipGang deletes its local membership key. To join by file again, enter `/shipgang join` there or `/shipgang add` on the host.
 
@@ -124,7 +124,7 @@ If the other terminal is working, the message can wait for the turn to finish. A
 
 Joined machines share new sessions by default. To hide a session from the other machines:
 
-- On the board, open the **Shares** line under this machine’s name and turn the session off. Until this machine is connected, the line says **Will share**. Each row names the session’s project and state. Point at a row, or move to it with Tab, for its folder and last messages.
+- On the board, open the **Shares** line under this machine’s name and turn the session off. Until this machine is connected, the line says **Will share**. Each row names the session’s project and state. Every machine that joined sees the same sessions, but not [their work](/docs/web/#what-the-board-shows). Only Claude Code sessions can be shared.
 - In the pane, clear the checkbox beside the session in **Machines → Share from this machine**. For more than six sessions, use **Show N more**, where N is the remaining count.
 
 <Terminal frame="machines" view="pane" caption="Sample data. The host studio shares three sessions with laptop. The session named notes stays private. Share new sessions automatically is on." />

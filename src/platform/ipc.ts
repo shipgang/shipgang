@@ -1,6 +1,7 @@
-import { lstatSync, realpathSync } from "node:fs";
-import type { Socket } from "node:net";
-import { dirname } from "node:path";
+import { once } from "node:events";
+import { chmodSync, lstatSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import type { Server, Socket } from "node:net";
+import { basename, dirname, join } from "node:path";
 
 const PERMISSIONS = 0o7777;
 const LF = 10;
@@ -14,6 +15,25 @@ export function endpoint(path: string) {
     throw new Error("Unsafe worker endpoint");
   }
   return [dir.dev, dir.ino, socket.dev, socket.ino, socket.ctimeNs].join(".");
+}
+
+/** Listens beside the path, then takes it by rename, so nobody meets a socket that does not answer yet.
+ * Both this and remove need the folder's lock: another process may be taking the same path. */
+export async function publish(server: Server, path: string) {
+  const beside = path + ".";
+  // What a start that died in the middle left.
+  for (const name of readdirSync(dirname(path))) if (name.startsWith(basename(beside))) rmSync(join(dirname(path), name), { force: true });
+  server.listen(beside + process.pid);
+  await once(server, "listening");
+  chmodSync(beside + process.pid, 0o600);
+  renameSync(beside + process.pid, path);
+  const mark = () => {
+    const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    return s && [s.dev, s.ino, s.ctimeNs].join(".");
+  };
+  const mine = mark();
+  const own = () => mark() === mine;
+  return { own, remove: () => { if (own()) rmSync(path); } };
 }
 
 export function frames(socket: Socket, limit: number, receive: (line: string) => void) {

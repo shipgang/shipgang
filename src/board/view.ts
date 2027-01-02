@@ -1,4 +1,5 @@
 // What a door (Orca's worker, the web server) tells the page. src/board joins the host's agents, Claude's own list and the live files; the page only draws.
+import type { LiveWork } from "../live/format.ts";
 
 /** The "board" request answers a Board; a "changed" post with the revision says that a newer one can be asked for. */
 export type Board = {
@@ -31,6 +32,8 @@ export type Party = {
   /** Where it runs, with ~ for the home folder; absent when only a host's terminal is known. */
   folder?: string;
   state: "working" | "waiting" | "quiet";
+  /** What it waits for, when Claude Code says so. request: a permission that is not about the call it makes. */
+  waits?: "permission" | "request" | "question" | "dialog";
   /** When that state began; absent when nothing says, as Claude's own list gives only the session's start. */
   since?: number;
   /** Its session has a running ShipGang that reports talk. */
@@ -43,6 +46,8 @@ export type Party = {
   takes?: boolean;
   /** A terminal that a session can pair with: only these are offered a pair drop. */
   pairs?: true;
+  /** What it was asked, does and answered; absent until its ShipGang saw a request. */
+  work?: LiveWork;
 };
 
 export type Row = {

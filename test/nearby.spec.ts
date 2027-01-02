@@ -443,7 +443,8 @@ test("a server whose session never reports leaves the port to one whose session 
   await now.report({ session });
   await now.report({ session, takes: true });
   assert.equal(started.length, 1, "once, however often it reports");
-  await until(() => started[0]!.port === port, "the port");
+  await Promise.all(looks);
+  assert.equal(started[0]!.port, port);
   now.live.writer.flush();
   assert.ok(readLive(now.live.writer.path)?.nearby, "the board hears what it finds");
 });

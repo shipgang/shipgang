@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { processStarts } from "../src/platform/processes.ts";
 import { FILE_MAX, type LiveFile } from "../src/live/format.ts";
 
 process.env.SHIPGANG_HOME = mkdtempSync(join(tmpdir(), "sg-live-"));
@@ -70,6 +71,12 @@ test("a folder others can read is never written into", () => {
   const w = new LiveWriter(dir, () => ({ session, talk: [], agents: [] }));
   w.flush();
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test("no process listing leaves every start unknown; a partial one identifies only the rows it gives", () => {
+  assert.equal(processStarts("").get(42), undefined);
+  const starts = processStarts("   42 Fri Jan  1 01:02:03 2027\n   43 unavailable\n");
+  assert.deepEqual([...starts], [[42, Date.UTC(2027, 0, 1, 1, 2, 3)]]);
 });
 
 test("a reader in another time zone still knows a running process", () => {
@@ -153,6 +160,77 @@ test("apps and contacts a session reports reach its file, each replacing the las
   const back = readLive(live.writer.path)!;
   assert.deepEqual(back.apps, raw.apps);
   assert.deepEqual(back.contacts, raw.contacts);
+  live.writer.close();
+});
+
+test("what a session works on is masked and cut, goes with its conversation, and an ended one keeps none of it", async () => {
+  const dir = folder();
+  const live = new Live(new Fleet({}), dir);
+  const at = Date.now();
+  const secret = "ghp_" + "a1B2".repeat(9);
+  live.report({ session, work: { asked: { text: "Use " + secret + "\nto " + "x".repeat(900), at }, tools: [{ text: "Bash: curl -H 'Authorization: Bearer " + secret + "'" }, { text: "Edit src/cart.ts", on: true }] } });
+  live.writer.flush();
+  const { readLive } = await import("../src/live/reader.ts");
+  const { work } = readLive(live.writer.path)!;
+  assert.ok(!readFileSync(live.writer.path, "utf8").includes(secret.slice(0, 12)));
+  assert.equal(work!.asked!.text.length, 200);
+  assert.deepEqual(work!.tools[1], { text: "Edit src/cart.ts", on: true });
+  live.report({ session: { ...session, id: "s2" } });
+  assert.equal(live.state().work, undefined, "another conversation in the same terminal");
+  live.report({ work: { tools: [], answer: { text: "Done.", at } } });
+  live.writer.close();
+  assert.ok(!readFileSync(join(dir, live.writer.instance + ".ended"), "utf8").includes("Done."));
+});
+
+test("what a session waits for reaches its file, a question with its words, and goes when the waiting ends", async () => {
+  const { workCalled, workNow } = await import("../plugin/hooks/live-work.ts");
+  const { readLive } = await import("../src/live/reader.ts");
+  const live = new Live(new Fleet({}), folder());
+  const kept = () => { live.writer.flush(); return readLive(live.writer.path)!; };
+  const secret = "ghp_" + "a1B2".repeat(9);
+  workCalled({ tool: "AskUserQuestion", questions: [{ question: "Use " + secret + " or a new key?", header: "Key" }, { question: "And then?" }] }, "/work");
+  live.report({ session, work: workNow(), activity: { status: "waiting", at: 5 }, waitingFor: "input needed" });
+  const asked = kept();
+  assert.deepEqual(asked.session.activity, { status: "waiting", at: 5, waitingFor: "input needed" });
+  const words = asked.work!.tools.at(-1)!.text;
+  assert.match(words, /^AskUserQuestion: Use .* or a new key\? \(and 1 more\)$/);
+  assert.ok(!words.includes(secret));
+  live.report({ session, activity: { status: "busy", at: 9 } });
+  assert.deepEqual(kept().session.activity, { status: "busy", at: 9 });
+  live.writer.close();
+});
+
+test("the last answer stays while the next one is worked on, also when that one is broken off", async () => {
+  const { workAsked, workAnswered, workBegan, workNow } = await import("../plugin/hooks/live-work.ts");
+  workAsked("Add the tests", 1);
+  workBegan();
+  workAnswered("Added.", 2);
+  workAsked("Run them", 3);
+  workBegan();
+  assert.deepEqual(workNow()?.answer, { text: "Added.", at: 2 });
+  workAnswered(undefined, 4);
+  assert.deepEqual(workNow(), { asked: { text: "Run them", at: 3 }, answer: { text: "Added.", at: 2 }, tools: [] });
+});
+
+test("no credential reaches the live file cut in half, where its words begin far past what shows, and no invite does", async () => {
+  const { workAsked, workAnswered, workCalled, workNow } = await import("../plugin/hooks/live-work.ts");
+  const live = new Live(new Fleet({}), folder());
+  const kept = () => {
+    live.report({ session, work: workNow() });
+    live.writer.flush();
+    return readFileSync(live.writer.path, "utf8");
+  };
+  // The 4000 characters a hook sends end inside the password.
+  const long = "Fix" + " ".repeat(3970) + "postgres://shop:hunter2hunter2@db/shop";
+  workAsked(long, 1);
+  workCalled({ tool: "Bash", command: long }, "/work");
+  workAsked("Run /shipgang join sg1.eyJ2IjoxfQ on the other one", 2);
+  const asked = kept();
+  workAsked(long, 3);
+  const again = kept();
+  workAnswered(long, 4);
+  for (const text of [asked, again, kept()]) assert.ok(text.includes('"Fix"') || text.includes("Bash: Fix"), text);
+  for (const text of [asked, again, kept()]) assert.doesNotMatch(text, /hunter|eyJ2/);
   live.writer.close();
 });
 

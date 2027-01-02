@@ -36,11 +36,14 @@ async function body(req: IncomingMessage) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function serve(page: string, connect: (changed: (revision: number) => void) => Door, onClose: () => void, idleMs = IDLE_MS) {
-  // A running server keeps its own page, even across an in-place plugin update.
-  const html = readFileSync(join(page, "index.html"));
-  const js = readFileSync(join(page, "board.js"));
-  const css = readFileSync(join(page, "board.css"));
+/** Read once: a running server keeps its own page, even when an update changes or removes its folder. */
+export function readPage(folder: string) {
+  const [html, js, css] = ["index.html", "board.js", "board.css"].map(name => readFileSync(join(folder, name)));
+  return { html, js, css };
+}
+
+export async function serve({ html, js, css }: ReturnType<typeof readPage>, connect: (changed: (revision: number) => void) => Door, onClose: () => void,
+  idleMs = IDLE_MS) {
   const clients = new Set<ServerResponse>();
   const tickets = new Map<string, { until: number; end(): void }>();
   // Cookies ignore ports. Scope this one to a path unique to this listener.
@@ -146,7 +149,7 @@ export async function serve(page: string, connect: (changed: (revision: number) 
   origin = "http://" + LOOPBACK + ":" + address.port;
   touch();
   return {
-    port: address.port, close,
+    close,
     launch(folder?: string) {
       touch();
       const ticket = key();

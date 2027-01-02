@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHost, type Caller, type Clock, type Host } from "../../sdk/src/host.ts";
 import { checkRequest, errorBody, FIELDS, isRecord, LINE_BYTES, ShipGangError, socketFields, VERSION, VERSIONS, type Receive } from "../../sdk/src/protocol.ts";
+import { defaultMachineName, givenMachineName } from "../../sdk/src/machine-name.ts";
 import { kindOf } from "../../sdk/src/relay.ts";
 import { inviteRoutes } from "./invite-routes.ts";
 import { showCode } from "./invites.ts";
@@ -199,7 +200,7 @@ export async function serve(o: Options) {
     }
   }
 
-  const invites = inviteRoutes(members, () => ({ hosts, port, pin: tls!.pin }), say);
+  const invites = inviteRoutes(members, () => ({ hosts, port, pin: tls!.pin }), say, givenMachineName(dir) ?? await defaultMachineName());
   const adminRoutes: Record<string, (d: Record<string, unknown>) => object | Promise<object>> = {
     ...invites,
     "/admin/key": d => {

@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { pairingCLIs } from "../../plugin/shared/auto-connect.ts";
 import { UUID } from "../../plugin/shared/channel.ts";
 import type { LiveFile, LiveMachines, LiveNearby, LiveTarget } from "../live/format.ts";
-import { claudeState, type ClaudeRow } from "./claude.ts";
+import { claudeState, waitsOf, type ClaudeRow } from "./claude.ts";
 import type { HostAgent } from "./host.ts";
 import { aloneNode, machineNodes } from "./machines.ts";
 import type { Answer, App, Ask, Board, Contact, Machine, Pair, Party, Row } from "./view.ts";
@@ -31,8 +31,8 @@ const tilde = (path: string) => { const home = homedir(); return path === home |
 const only = <T>(items: T[] | undefined) => (items?.length === 1 ? items[0] : undefined);
 
 // The terminal's guess can say "waiting" for a Claude that works, and a false "needs you" is the worst mistake here.
-function shown(c: ClaudeRow | undefined, o: HostAgent | undefined): Pick<Party, "state" | "since"> {
-  if (c) return { state: c.state };
+function shown(c: ClaudeRow | undefined, o: HostAgent | undefined): Pick<Party, "state" | "since" | "waits"> {
+  if (c) return { state: c.state, ...(c.waits && { waits: c.waits }) };
   return o ? { state: o.state, since: o.since } : { state: "quiet" };
 }
 
@@ -139,7 +139,8 @@ export class Joiner {
       const status = told && (!c || activity.at >= listedAt) ? { state: told } : shown(c, o);
       // Claude's list gives no time, but while it says what the session last told of itself, that is since when.
       if (activity && told === status.state) status.since = activity.at;
-      add({ key, kind: "claude", agent: "claude", name: f.session.name, project, folder: tilde(c?.cwd ?? f.session.cwd), ...status, live: true, opens: !!o?.opens, ...(f.takes && { takes: true }) }, o, f.session.id);
+      const waits = status.state === "waiting" && told === "waiting" ? waitsOf(activity?.waitingFor) : undefined;
+      add({ key, kind: "claude", agent: "claude", name: f.session.name, project, folder: tilde(c?.cwd ?? f.session.cwd), ...status, ...(waits && { waits }), live: true, opens: !!o?.opens, ...(f.takes && { takes: true }), ...(f.work && { work: f.work }) }, o, f.session.id);
       for (const a of f.answers ?? []) answers.push({ key, ...a });
       for (const a of f.agents) {
         const akey = "a:" + a.instance;
@@ -157,7 +158,7 @@ export class Joiner {
     }
     for (const c of claude) {
       if (usedClaude.has(c.sessionId)) continue;
-      add({ key: "s:" + c.sessionId, kind: "claude", agent: "claude", name: c.name || "claude", project: basename(c.cwd), folder: tilde(c.cwd), state: c.state, live: false, opens: false }, undefined, c.sessionId);
+      add({ key: "s:" + c.sessionId, kind: "claude", agent: "claude", name: c.name || "claude", project: basename(c.cwd), folder: tilde(c.cwd), ...shown(c, undefined), live: false, opens: false }, undefined, c.sessionId);
     }
     for (const f of files) for (const p of f.pairs ?? []) {
       const o = only(hostBySession.get(p.conversation));

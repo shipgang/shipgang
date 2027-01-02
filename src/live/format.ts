@@ -12,6 +12,7 @@ export const REQUEST_MAX = 4096;
 export const SENTENCE_MAX = 500;
 export const ANSWERS_MAX = 20;
 export const WAS_MAX = 8;
+export const STEPS_MAX = 4;
 /** Sessions named of one machine; past it only their count is told. */
 export const SESSIONS_MAX = 200;
 
@@ -40,6 +41,16 @@ export type LiveFile = {
   contacts?: LiveContact[];
   /** Only in the file of the one server that finds machines on this network for this machine. */
   nearby?: LiveNearby;
+  /** For the board of this machine alone; it goes with the session and is not in what an ended one leaves. */
+  work?: LiveWork;
+};
+export type LiveWork = {
+  /** What the person last asked it. */
+  asked?: { text: string; at: number };
+  /** The last of its own calls this turn, oldest first, at most STEPS_MAX; on: still under way. None once it answered. */
+  tools: { text: string; on?: true }[];
+  /** Its last answer, until the next turn starts. */
+  answer?: { text: string; at: number };
 };
 
 /** What this machine hears on its network. Anyone there can send it, so it is only ever shown or checked again, never obeyed. */
@@ -100,7 +111,8 @@ export type LiveSession = {
   name: string;
   cwd: string;
   /** A state change may arrive before the next reading of Claude's list. */
-  activity?: { status: "busy" | "waiting" | "idle"; at: number };
+  /** waitingFor: in Claude Code's own words, such as "permission prompt". */
+  activity?: { status: "busy" | "waiting" | "idle"; at: number; waitingFor?: string };
   /** The address other sessions on this machine send to. */
   address?: string;
   /** Those this conversation had before it was resumed: what others sent there was for it. */

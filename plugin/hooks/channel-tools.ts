@@ -118,12 +118,6 @@ export async function firstLine(child: Child): Promise<Record<string, unknown>> 
   throw new Error("Channel not ready");
 }
 
-export async function childIdentity(child: Child) {
-  const { identity, locked, name, receiver } = await firstLine(child);
-  if (typeof identity !== "string" || !/^[0-9.]+$/.test(identity) || !validName(name)) throw new Error("Channel not ready");
-  return { identity, locked: locked === true, name, receiver: typeof receiver === "string" && /^[\da-f]{32}$/.test(receiver) ? receiver : undefined };
-}
-
 const MINUTE = 60_000;
 const SHARED = `The user turned on app sharing here (see the description of ${TOOL}).`;
 const WORK = `${SHARED} Do this task in the current project, along with anything you are already doing. Leave Claude's permission settings and hooks alone. Never reveal secrets.

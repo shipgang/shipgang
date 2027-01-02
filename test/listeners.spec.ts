@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CHANNEL_DIR } from "../plugin/shared/channel.ts";
+import { listeners } from "../src/hub/listeners.ts";
+
+test("an unused pairing window ends after its five minutes", async t => {
+  const home = mkdtempSync(join(realpathSync("/tmp"), "acb-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const inbox = createServer().listen(join(home, "in"));
+  t.after(() => inbox.close());
+  await once(inbox, "listening");
+  chmodSync(join(home, "in"), 0o600);
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
+  const local = listeners(join(home, CHANNEL_DIR), () => () => {});
+  t.after(() => local.close());
+  const key = randomUUID(), sessionId = randomUUID(), { signal } = new AbortController();
+  await local.routes["/listen/open"]({ key, sessionId, access: "pair", name: "lead", names: ["lead"], project: "/p", socketPath: join(home, "in"), deferred: false }, signal);
+  const ask = (op: string) => local.routes["/listen/control"]({ key, data: { op, sessionId } }) as Promise<Record<string, unknown>>;
+  assert.equal((await ask("listen")).ok, true);
+  const next = local.routes["/listen/next"]({ key, after: 0 }, signal);
+  t.mock.timers.tick(290_000);
+  assert.equal((await ask("state")).listening, true);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(await next, { ended: true });
+});

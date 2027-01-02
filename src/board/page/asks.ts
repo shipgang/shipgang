@@ -1,21 +1,24 @@
-// The questions at the top. One the board can answer gets its buttons here; one only a terminal can answer gets Answer when that
-// terminal opens from here, and otherwise says where it is, so no button promises what it cannot do.
-import type { Ask, Party } from "../view.ts";
-import { element, type Keyed } from "./dom.ts";
+// What waits for the person, in one box that stays in view: each session that waits, each app asking to pair, each machine asking in.
+// One the board can answer has its buttons here; one only a terminal can answer gets Answer when that terminal opens from here,
+// and otherwise says where it is, so no button promises what it cannot do.
+import type { Ask, Board, Party } from "../view.ts";
+import { waitWords } from "./cards.ts";
+import { element, type Keyed, sr } from "./dom.ts";
 import { ago } from "./model.ts";
 import { spaced } from "./nearby.ts";
 import type { Act } from "./send.ts";
 
 export type AsksUi = { send: (act: Act) => void; busy: boolean; now: number; open: (key: string) => void };
+/** since: for the order, oldest first. session: it is a session that waits, no app or machine. */
+export type Waiting = Keyed & { since: number; session?: true };
 
-const VERB: Record<Ask["kind"], string> = { permission: "asks to go ahead", question: "asks", pairing: "has an app asking to pair" };
-
-/** Where the person answers when the board cannot: the terminal of the session it runs in, and its project. */
-export function answerWhere(ask: Ask, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>): string {
-  const party = parties.get(ask.key);
-  const at = party?.under ?? ask.key;
-  const project = parties.get(at)?.project ?? party?.project;
-  return `Answer it in ${names.get(at) ?? at}'s terminal${project ? ` (project ${project})` : ""}`;
+/** Where the person answers when the board cannot: the session whose terminal it is, and its folder. */
+export function answerWhere(key: string, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>): string {
+  const party = parties.get(key);
+  const at = party?.under ?? key;
+  const home = parties.get(at) ?? party;
+  const folder = home?.folder ?? home?.project;
+  return `Answer it in ${names.get(at) ?? at}'s terminal${folder ? `, in ${folder}` : ""}`;
 }
 
 /** What Allow or No sends: each carries its own ask's id, so two apps asking in one session are answered apart. */
@@ -26,48 +29,61 @@ export function appAnswer(ask: AppAsk, who: string, allow: boolean): Act {
     doing: allow ? `Allowing ${app}…` : `Telling ${app} no…`, done: allow ? `${app} may ask ${who} now` : `${app} was told no` };
 }
 
-/** One card per ask: an app's by its id, as one session can have two apps asking; the kind of card is in the key, a button and a card being different elements. */
-export const askKey = (ask: Ask, opens: boolean) =>
-  ask.kind === "pairing" ? `${ask.key}/${ask.id}` : `${ask.key}|${ask.kind}|${ask.since}|${opens ? "opens" : "where"}`;
+/** One row per ask: an app's by its id, as one session can have two apps asking. */
+export const askKey = (ask: Ask) => (ask.kind === "pairing" ? `${ask.key}/${ask.id}` : ask.key);
 
-export function askKeyed(ask: Ask, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>, ui: AsksUi): Keyed {
-  const who = names.get(ask.key) ?? ask.key;
-  const party = parties.get(ask.key);
-  const under = party?.under;
-  const head = ` ${VERB[ask.kind]}${under ? ` in ${names.get(under) ?? under}` : ""} · ${ago(ui.now - ask.since)}`;
-  const app = ask.kind === "pairing" ? ask : undefined;
-  const opens = !app && Boolean(party?.opens);
-  const where = app || opens ? "" : answerWhere(ask, names, parties);
-  const button = (text: string, cls: string, on: () => void) => {
-    const b = Object.assign(element("button", cls, text), { type: "button" as const });
-    b.addEventListener("click", on);
-    return b;
-  };
+const button = (text: string, cls: string, on: () => void) => {
+  const b = Object.assign(element("button", cls, text), { type: "button" as const });
+  b.addEventListener("click", on);
+  return b;
+};
+
+function pairing(ask: AppAsk, who: string, ui: AsksUi): Waiting {
+  const head = ` has an app asking to pair · ${ago(ui.now - ask.since)}`;
   return {
-    key: askKey(ask, opens), sig: [head, ask.text, app?.code, where].join("|"),
-    // Only an ask whose whole card does one thing is one button; one with two answers, or none here, is a card.
-    make: () => (opens ? Object.assign(element("button", "ask"), { type: "button" as const }) : element("section", "ask still")),
+    key: askKey(ask), since: ask.since, sig: [who, head, ask.text, ask.code].join("|"),
+    make: () => element("section", "ask"),
     mark: (el) => { for (const b of el.querySelectorAll<HTMLButtonElement>(".ask-acts button")) b.disabled = ui.busy; },
     fill: (el) => {
       const line = element("span", "ask-head");
       line.append(element("b", "", who), head);
-      const text = element("span", "ask-text", ask.text);
-      if (app) {
-        const reply = (allow: boolean) => ui.send(appAnswer(app, who, allow));
-        // What the terminal's own row says Allow means, so the board promises no less and no more.
-        text.append(". It can ask and start work here, also in later sessions.");
-        if (app.code) text.append(` Allow only if ${app.app} shows `, element("b", "code", spaced(app.code)), "; if you did not start it, press No.");
-        const row = element("span", "ask-acts");
-        row.append(button("Allow", "btn", () => reply(true)), button("No", "quiet-btn", () => reply(false)));
-        el.replaceChildren(line, text, row);
-      } else if (opens) {
-        el.onclick = () => ui.open(ask.key);
-        const go = element("span", "ask-go", "Answer →");
-        go.setAttribute("aria-hidden", "true");
-        el.replaceChildren(line, text, go, element("span", "sr", ". Opens its terminal to answer"));
-      } else {
-        el.replaceChildren(line, text, element("span", "ask-where", where));
-      }
+      // What the terminal's own row says Allow means, so the board promises no less and no more.
+      const text = element("span", "ask-text", `${ask.text}. It can ask and start work here, also in later sessions.`);
+      if (ask.code) text.append(` Allow only if ${ask.app} shows `, element("b", "code", spaced(ask.code)), "; if you did not start it, press No.");
+      const row = element("span", "ask-acts");
+      row.append(button("Allow", "btn", () => ui.send(appAnswer(ask, who, true))), button("No", "quiet-btn", () => ui.send(appAnswer(ask, who, false))));
+      el.replaceChildren(line, text, row);
     },
   };
+}
+
+function waiting(party: Party, ask: Ask | undefined, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>, ui: AsksUi): Waiting {
+  const who = names.get(party.key) ?? party.name;
+  const since = ask?.since ?? party.since;
+  const inside = party.under ? ` in ${names.get(party.under) ?? party.under}` : "";
+  const age = since === undefined ? "" : ` ${ago(ui.now - since)}`;
+  const words = waitWords(party, ask);
+  const where = party.opens ? "" : answerWhere(party.key, names, parties);
+  return {
+    key: party.key, session: true, since: since ?? Number.MAX_SAFE_INTEGER, sig: [who, inside, age, words, where].join("|"),
+    make: () => element("section", "ask brief"),
+    fill: (el) => {
+      const line = element("span", "ask-head");
+      line.append(element("b", "", who), inside, element("span", "waits", " waits"), age);
+      const text = words ? [sr(": "), element("span", "ask-text", words)] : [];
+      if (where) { el.replaceChildren(line, ...text, element("span", "ask-where", where)); return; }
+      const row = element("span", "ask-acts");
+      const answer = button("Answer", "btn", () => ui.open(party.key));
+      answer.setAttribute("aria-label", `Answer ${who} in its terminal`);
+      row.append(answer);
+      el.replaceChildren(line, ...text, row);
+    },
+  };
+}
+
+/** Everything that waits, but for the machines asking in. */
+export function waitings(board: Board, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>, ui: AsksUi): Waiting[] {
+  const asks = new Map(board.asks.flatMap((a) => (a.kind === "pairing" ? [] : [[a.key, a] as const])));
+  const who = new Map(board.parties.filter((p) => p.state === "waiting" || asks.has(p.key)).map((p) => [p.key, p]));
+  return [...board.asks.flatMap((a) => (a.kind === "pairing" ? [pairing(a, names.get(a.key) ?? a.key, ui)] : [])), ...[...who.values()].map((p) => waiting(p, asks.get(p.key), names, parties, ui))];
 }

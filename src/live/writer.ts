@@ -11,7 +11,7 @@ const TEMP_MS = 60_000;
 // Room for the fields around session, talk and agents.
 const ENVELOPE = 512;
 
-export type LiveState = Pick<LiveFile, "session" | "talk" | "agents" | "machines" | "takes" | "answers" | "pairs" | "apps" | "contacts" | "nearby">;
+export type LiveState = Pick<LiveFile, "session" | "talk" | "agents" | "machines" | "takes" | "answers" | "pairs" | "apps" | "contacts" | "nearby" | "work">;
 
 /** Readers see the old file or the new one, never half of one. */
 export function writeAtomic(path: string, text: string, temp = path + "." + randomUUID() + ".tmp") {

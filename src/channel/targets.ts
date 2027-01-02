@@ -27,13 +27,13 @@ export function selected<T extends Candidate>(list: T[], to: Target) {
 }
 
 // Never resolve a workspace binary or inherit remote selectors, shell startup or provider credentials.
-export function localCommand(tool: "muse" | "orca", args: string[], text = "") {
+export function localCommand(tool: "muse" | "orca", args: string[], text = "", from = process.env) {
   const home = homedir();
-  const binary = tool === "orca" ? process.env.SHIPGANG_ORCA ?? "/Applications/Orca.app/Contents/Resources/bin/orca"
-    : process.env.SHIPGANG_MUSE ?? join(home, ".local", "bin", "muse");
+  const binary = tool === "orca" ? from.SHIPGANG_ORCA ?? "/Applications/Orca.app/Contents/Resources/bin/orca"
+    : from.SHIPGANG_MUSE ?? join(home, ".local", "bin", "muse");
   if (!isAbsolute(binary)) throw new LiveError("Use an absolute CLI path");
   const env = { HOME: home, PATH: "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", LANG: "en_US.UTF-8",
-    ...(tool === "orca" && { ORCA_TERMINAL_HANDLE: process.env.ORCA_TERMINAL_HANDLE }) };
+    ...(tool === "orca" && { ORCA_TERMINAL_HANDLE: from.ORCA_TERMINAL_HANDLE }) };
   return new Promise<unknown>((resolve, reject) => {
     const child = execFile(binary, args, { cwd: home, env, timeout: TIMEOUT, killSignal: "SIGKILL", maxBuffer: MAX_OUTPUT }, (error, out) => {
       try {

@@ -86,6 +86,8 @@ export function openBoard(host: Host, options: BoardOptions): Door {
   let claudeRunning = false;
   // A change can bring a new name or a session that has not reported its own state.
   let poked = false;
+  // What a session works on changes each second and brings neither: Claude's list, a process of its own, is not asked for it.
+  let heard = "";
   let seen = readSeen(seenFile);
   let opened = { who: "", until: 0 };
   const timers = { rescan: undefined as ReturnType<typeof setInterval> | undefined, soon: undefined as ReturnType<typeof setTimeout> | undefined, post: undefined as ReturnType<typeof setTimeout> | undefined, claude: undefined as ReturnType<typeof setTimeout> | undefined };
@@ -99,6 +101,8 @@ export function openBoard(host: Host, options: BoardOptions): Door {
   async function step() {
     try { agents = await host.agents(); } catch (error) { log("host agents: " + (error as Error).message); }
     await live.scan();
+    const told = JSON.stringify([...live.files.values()].map(f => ({ ...f, at: 0, work: undefined })));
+    if (told !== heard) { heard = told; poked = true; }
     const wait = claudeAt + (poked ? claudeSoon : CLAUDE_MS) - Date.now();
     if (leased() && !claudeRunning && wait <= 0) {
       claudeAt = Date.now();
@@ -135,13 +139,11 @@ export function openBoard(host: Host, options: BoardOptions): Door {
     return queued;
   }
   const soon = () => {
-    if (!leased()) return;
-    poked = true;
-    if (timers.soon) return;
+    if (!leased() || timers.soon) return;
     timers.soon = setTimeout(() => { timers.soon = undefined; void refresh(); }, SOON_MS);
   };
   const live = new LiveFiles(join(home, "live"), soon);
-  host.listen?.(soon);
+  host.listen?.(() => { poked = true; soon(); });
 
   function lease() {
     const was = leased();

@@ -7,7 +7,8 @@ import { DRAFT_ONLY_ROWS, observeLayout } from "./map-layout";
 import { getPlan, resetPlanner, revise, suggest } from "./planner";
 import { ALLOW_DWELL_MS, leaveAgentPermission, leaveTeamPermission, leavePermission, recoverStops } from "./permission-state";
 import { nativeGuards } from "./native";
-import { channelCommand, channelHooks, endChannel, shareRelay, stopHere } from "./channel";
+import { channelCommand } from "./channel-command";
+import { channelHooks, endChannel, shareRelay, stopHere } from "./channel";
 import { openPairing, scheduleLocal, takeHooks } from "./channel-take";
 import { pairRow } from "./pair-row";
 import { endShare, sharing } from "./sharing";
@@ -40,7 +41,7 @@ import { command as machinesCommand } from "../contacts/hooks/relay";
 let interactive = false;
 let localTerminal = false;
 let ownsCommand = true;
-const WEB_MS = 15_000;
+const WEB_MS = 30_000;
 const ARGS = "[web | machines | join <address> <code> <pin> | join <ssh name> | add <ssh name>… | leave | setup [cli] | suggest | peers | live | pair [name] | share <alias> | channels | unshare [app]]";
 async function openWaiting($: EngineInterface, raise = false) {
   const { placed, opened } = await openAgents($, raise);
@@ -182,7 +183,7 @@ export const register: Register = on => {
     const args = e.args.trim();
     if (args === "web") {
       if (!localTerminal || e.origin.kind !== "composer") return { text: "Type /shipgang web in your Claude Code terminal.", isTextDisplayOnly: true };
-      const result = await $.process.run(["node", $.plugin.root + "/dist/web.mjs"], { cwd: $.plugin.root, timeoutMs: WEB_MS }).catch(() => undefined);
+      const result = await $.process.run(["node", $.plugin.root + "/dist/hub.mjs", "web"], { cwd: $.plugin.root, timeoutMs: WEB_MS }).catch(() => undefined);
       return { text: result?.exitCode === 0 ? result.stdout : "Could not open the board. Run /shipgang web to try again.", isTextDisplayOnly: true };
     }
     if (/^pair(?:\s|$)/.test(args)) {

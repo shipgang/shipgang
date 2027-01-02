@@ -1,21 +1,24 @@
 // The board page, for Orca's panel and for /shipgang web: draws the Board its host sends, and asks for the next one when told.
-import type { Board, Machine, Party } from "../view.ts";
-import { element, reconcile, roam } from "./dom.ts";
+import type { Board, Machine } from "../view.ts";
+import { reconcile, roam } from "./dom.ts";
 import { transport } from "./transport.ts";
 import { linker } from "./link.ts";
-import { aloneKeyed, inviteAct, joinHold, machinesShown, machineTies, machineZones } from "./machines.ts";
+import { paintEmpty, restarts, unsaid } from "./empty.ts";
+import { hereKeyed, joinHold, machineBoxes, TOOLS } from "./machines.ts";
 import { type Act, sender } from "./send.ts";
 import { cutQuestion } from "./acts.ts";
 import { beforeSend, paintInvite, type InviteState } from "./invite.ts";
 import { cardSays } from "../../../plugin/shared/invite-words.ts";
-import { askKeyed } from "./asks.ts";
-import { invitations, joinedHere, standsAlready } from "./nearby.ts";
+import { waitings } from "./asks.ts";
+import { invitations, standsAlready } from "./nearby.ts";
+import { header } from "./head.ts";
 import { run } from "./lines.ts";
 import { peekCard, peekWords } from "./peek.ts";
 import { seaView } from "./sea.ts";
 import { talker } from "./talk.ts";
-import { agoWords, counts, displayNames } from "./model.ts";
-import { boardLayout, hueOf, keepMemory, keptMemory, OUTSIDE, spotOf, ZONE_IDLE_MAX, ZONE_IDLE_NARROW, zoneKey } from "./zones.ts";
+import { agoWords, displayNames } from "./model.ts";
+import { youBox } from "./you.ts";
+import { boardLayout, keepMemory, keptMemory, PLAIN, spotOf, tieHue, zoneKey } from "./zones.ts";
 
 /** Also keeps the host's lease: a host stops watching a page that has not asked for 90 s. */
 const TICK_MS = 30_000;
@@ -24,25 +27,25 @@ const SEEN_EVERY_MS = 30_000;
 const LOOK_MS = 60_000;
 /** A burst of rows moves at most this many dots; the rest just appear. */
 const ARRIVALS_MAX = 8;
-/** The card that heard shows the words this long, then calms down. */
-const HEARD_MS = 3200;
 /** Room kept under a card that sits over the board. */
 const OVER_PAD = 16;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const ui = {
-  sea: $("sea"), asks: $("asks"), head: $("head"), note: $("note"), empty: $("empty"), zones: $("zones"), links: $("links"),
-  idle: $("idle"), machines: $("machines"), cuts: $("cuts"), result: $("result"), invite: $("invite"), talk: $("talk"), side: $("side"), fresh: $("fresh"),
+  bar: $("bar"), you: $("you"), asks: $("asks"), moreAsks: $("more-asks"), head: $("head"), find: $<HTMLInputElement>("find"), theme: $("theme"),
+  sea: $("sea"), note: $("note"), empty: $("empty"), here: $("here"), tools: $("tools"), zones: $("zones"), frame: $("frame"), none: $("none"), away: $("away"), outside: $("outside"), machines: $("machines"),
+  cuts: $("cuts"), result: $("result"), invite: $("invite"), talk: $("talk"), side: $("side"), unsaid: $("unsaid"), fresh: $("fresh"),
   lines: document.getElementById("lines") as unknown as SVGSVGElement,
 };
 const host = transport();
 document.documentElement.classList.toggle("orca", Boolean((globalThis as { orca?: unknown }).orca));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const narrow = matchMedia("(max-width: 699px)");
+/** One column, with the cables in the margin left of it; as in the page's styles. */
+const narrow = matchMedia("(max-width: 759px)");
 
 const state = {
   board: undefined as Board | undefined,
-  at: 0, failed: false, loading: false, again: false,
+  at: 0, failed: false, again: false,
   firstSeen: undefined as number | undefined, savedSeen: 0, savedAt: 0,
   open: new Set<string>(),
   hover: undefined as string | undefined,
@@ -54,7 +57,6 @@ const state = {
   invite: { open: false } as InviteState,
   bringInvite: false,
   kept: "",
-  unfolding: false,
 };
 // Orca's panel may run without storage, or refuse it: then the order holds only while the page is open.
 const store = (() => { try { return localStorage; } catch { return undefined; } })();
@@ -63,21 +65,26 @@ const joins = joinHold();
 const wanted = new Map<string, boolean>();
 /** When an invite let each machine in, kept after that invite ends: for its first minute it may still be heard nearby too. */
 const joinedAt = new Map<string, number>();
-const caches = { asks: new Map<string, HTMLElement>(), machines: new Map<string, HTMLElement>() };
+const caches = { machines: new Map<string, HTMLElement>() };
 const sea = seaView(ui);
+const toRestart = restarts();
+const you = youBox(ui, narrow, () => render());
 const talk = talker(ui.talk, ui.side, ui.fresh, still);
+const head = header(ui, store, () => render(), () => ui.sea.querySelector<HTMLElement>("#zones .party:not([hidden]) .t, .chip:not([hidden])")?.focus());
 
 const nameOf = (key: string) => state.names.get(key) ?? state.board?.parties.find((p) => p.key === key)?.name ?? state.board?.machines?.find((m) => m.key === key)?.name ?? key;
-const where = (key: string) => (key === "invite" && !ui.invite.hidden ? ui.invite : undefined) ?? sea.cards.get(key) ?? caches.machines.get(key) ?? caches.asks.get(key)
+/** What this machine's own acts were pressed on. */
+const hereAt = () => caches.machines.get(TOOLS) ?? caches.machines.get("m:here");
+const where = (key: string) => (key === "invite" && !ui.invite.hidden ? ui.invite : key === "m:here" ? hereAt() : undefined) ?? sea.cards.get(key) ?? caches.machines.get(key) ?? you.at(key)
   // A machine that went, as one removed does, leaves its line to this machine's card.
-  ?? (/^[mfqn]:/.test(key) ? caches.machines.get("m:here") : undefined);
+  ?? (/^[mfqn]:/.test(key) ? hereAt() : undefined);
 const acts = sender(ui.result, host, () => render(), where, (line) => {
   state.invite = { open: true, line, ...(state.invite.stale !== undefined && { stale: state.invite.stale }), ...(state.invite.making && { making: true }) };
   // Pressing Add a machine is the ask to copy; when the answer comes too late for the clipboard, Copy is there.
   navigator.clipboard.writeText(line).then(() => { if (state.invite.line === line) { state.invite.copied = "yes"; render(); } }, () => undefined);
   // This runs inside a render that already drew the card without the line.
   queueMicrotask(() => { render(); focusInvite(".line button"); });
-});
+}, async () => { await load(); return state.failed ? host.lost : undefined; });
 // On the page: while an act runs the card's own controls are off, and the focus they held is the page's.
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && state.invite.open && !link.picking()) closeInvite(); });
 
@@ -127,62 +134,78 @@ function copyLine(code?: HTMLElement): void {
     render();
   });
 }
+const roaming = roam(ui.sea);
+const rowOf = (key: string) => ui.sea.querySelector<HTMLElement>(`.t[data-party="${CSS.escape(key)}"]`);
 const gripOf = (key: string) => ui.sea.querySelector<HTMLElement>(`[data-grip="${CSS.escape(key)}"]`);
-const link = linker(ui.sea, [ui.asks, ui.side, ui.zones, ui.idle, ui.machines, ui.cuts, ui.links], {
+const link = linker(ui.sea, [ui.bar, ui.side, ui.here, ui.tools, ui.zones, ui.outside, ui.machines, ui.cuts], {
   board: () => state.board,
   name: nameOf,
-  busy: () => acts.busy(),
+  busy: () => acts.busy() || state.failed,
   drop(from, to, drop) {
     const [a, b] = [nameOf(from.key), nameOf(to.key)];
     if (drop.act === "unpair") acts.ask({ ...cutQuestion({ on: from.key, a: from.key, b: to.key, conversation: drop.conversation }, nameOf)!, at: () => where(to.key), back: gripOf(from.key) });
     else if (drop.act === "pair") acts.send({ input: { act: "pair", on: from.key, to: to.key }, names: [a], doing: `Asking ${a} to link with ${b}…`, anchor: to.key }, gripOf(from.key));
     else {
-      acts.words({ title: `Introduce ${a} and ${b}`, told: "Each gets a prompt that says who the other is and how to message it, with your note if you write one.", anchor: to.key, back: gripOf(from.key),
+      acts.words({ title: `Introduce ${a} and ${b}`, told: "Starts a turn in both right away and can't be taken back. Each is told who the other is and how to message it, with your note if you write one.", anchor: to.key, back: gripOf(from.key),
         act: (text) => ({ input: { act: "introduce", on: from.key, to: to.key, text }, names: [a, b], doing: `Introducing ${a} and ${b}…`, done: `${a} and ${b} were introduced`, anchor: to.key }) });
     }
-  },
-  unfold(key) {
-    state.open.add(key);
-    state.unfolding = true;
-    render();
-    state.unfolding = false;
-  },
-  connect(to) {
-    if (to.acts.includes("machine-invite")) { acts.send(inviteAct(to)); return; }
-    joins.hold(to);
-    acts.send({ input: { act: "machine-join", on: to.key }, names: [], doing: `Connecting to ${to.name}…`, anchor: to.key, until: joinedHere });
   },
   cut(el, sure) {
     const { a, b } = el.dataset;
     const cut = cutQuestion(el.dataset, nameOf);
     if (cut && sure) acts.send(cut.act);
-    // The dot or the list's Cut is drawn anew while the question stands.
-    else if (cut) acts.ask({ ...cut, at: () => [...document.querySelectorAll<HTMLElement>(".cut, .unlink")].find((c) => c.dataset.a === a && c.dataset.b === b) });
+    // The dot is drawn anew while the question stands.
+    else if (cut) acts.ask({ ...cut, at: () => [...document.querySelectorAll<HTMLElement>(".cut")].find((c) => c.dataset.a === a && c.dataset.b === b) });
   },
 });
 
-const peek = peekCard((key) => (state.board ? peekWords(key, state.board, state.names, Date.now()) : undefined), () => link.picking());
+const peek = peekCard({
+  words: (key) => (state.board ? peekWords(key, state.board, state.names, Date.now()) : undefined), off: () => link.picking() || acts.asking() || state.invite.open, open,
+  cut: (cut, row) => { const q = cutQuestion(cut, nameOf); if (q && !acts.busy()) acts.ask({ ...q, at: () => where(row), back: rowOf(row) }); },
+});
 
-async function load(): Promise<void> {
-  if (state.loading) { state.again = true; return; }
-  state.loading = true;
+let loading: Promise<void> | undefined;
+/** One at a time: asked for meanwhile, it asks once more after. */
+function load(): Promise<void> {
+  if (loading) { state.again = true; return loading; }
+  loading = ask();
+  return loading;
+}
+
+async function ask(): Promise<void> {
   try {
     const board = (await host.ask("board")) as Board;
     if (!state.board || board.revision >= state.board.revision) state.board = board;
     state.firstSeen ??= board.seen ?? 0;
     state.failed = false;
     state.at = Date.now();
+    acts.unsay(host.lost);
   } catch {
     state.failed = true;
-  } finally {
-    state.loading = false;
   }
+  loading = undefined;
   render();
   if (state.again) { state.again = false; void load(); }
 }
 
-function open(key: string): void {
-  host.ask("open", key).catch(() => acts.say(`${nameOf(key)}'s terminal could not be opened.`, key));
+async function open(key: string): Promise<void> {
+  const from = acts.pressed();
+  const went = await host.ask("open", key).then((r) => (r as { focused?: boolean } | null)?.focused !== false, () => false);
+  if (went) return;
+  await load();
+  acts.say(state.failed ? host.lost : `${nameOf(key)}'s terminal could not be opened.`, key, from);
+}
+
+// What the page shows once nobody answers is from before, so every press gets the one thing to do, and asks again.
+for (const type of ["click", "submit"]) {
+  addEventListener(type, (event) => {
+    const at = event.target as Element;
+    if (!state.failed || !at.closest("main, .peek") || !at.closest("button, input, label, summary, form") || at.closest(".close")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    acts.say(host.lost);
+    void load();
+  }, true);
 }
 
 /** data-about: it is about a session, but pressing it does not open that session's terminal. */
@@ -191,53 +214,62 @@ function partyAt(target: EventTarget | null): string | undefined {
   return at?.party ?? at?.about;
 }
 
-function hueOfParty(board: Board): (key: string) => number {
-  const project = new Map(board.parties.map((p) => [p.key, p.project]));
-  return (key) => hueOf(project.get(key) ?? OUTSIDE.slice(2));
-}
-
 function render(): void {
   talk.hold();
   const board = state.board;
   const now = Date.now();
   state.lit = state.hover ?? partyAt(document.activeElement);
-  fillNote(now);
-  if (!board) return;
+  you.lost(state.failed ? host.lost : undefined, state.at ? ` What you see is from ${agoWords(now - state.at)}.` : "");
+  if (!board) { ui.empty.hidden = state.failed; return; }
   const names = displayNames(board, board.parties);
   for (const app of board.apps ?? []) names.set(app.key, app.name);
   for (const contact of board.contacts ?? []) names.set(contact.key, contact.name);
   state.names = names;
   const parties = new Map(board.parties.map((p) => [p.key, p]));
-  const hue = hueOfParty(board);
-  document.body.classList.toggle("side", board.talk.length > 0);
-  renderAsks(board, names, parties, now);
-  renderHead(board);
-  // Nothing moves under a drag but the group it opens: the cards stay where the person is aiming.
-  if (!link.picking() || state.unfolding) {
-    const layout = boardLayout(board, mem, state.open, now, narrow.matches ? ZONE_IDLE_NARROW : ZONE_IDLE_MAX);
-    // A project keeps its place also while it rests in Idle.
-    const keys = new Set([...board.parties, ...(board.apps ?? []), ...(board.contacts ?? []), ...layout.zones].map((p) => p.key));
+  const old = toRestart(board.parties, now);
+  ui.unsaid.hidden = !unsaid(board, old);
+  document.body.classList.toggle("side", board.talk.length > 0 || !ui.unsaid.hidden);
+  ui.frame.hidden = !board.parties.length && !board.machines?.some((m) => m.key === "m:here");
+  const ask = { send: acts.send, busy: acts.busy(), now, open: (key: string) => void open(key) };
+  const waiting = [...invitations(board.machines, { ...ask, twins: twinsOf(board.machines) }), ...waitings(board, names, parties, ask)].sort((a, b) => a.since - b.since);
+  you.paint(waiting, now, state.failed);
+  head.paint(board, state.failed ? 0 : waiting.length);
+  const layout = boardLayout(board, mem, now, sea.packs(board));
+  const leads = new Set(layout.zones.flatMap((z) => (z.lead ? [z.lead] : [])));
+  const hueOfTie = (tie: Parameters<typeof tieHue>[0]) => tieHue(tie, mem, leads);
+  // Nothing moves under a drag: the rows stay where the person is aiming.
+  if (!link.picking()) {
+    const keys = new Set([...board.parties, ...(board.apps ?? []), ...(board.contacts ?? [])].map((p) => p.key));
     for (const p of board.parties) keys.add(zoneKey(p.project));
     state.kept = keepMemory(mem, store, keys, state.kept);
-    // When no session is heard one sentence says so; marking every card would only make working ones look dead.
-    const live = board.parties.some((p) => p.live);
-    const unheard = (p: Party) => live && p.kind === "claude" && !p.live && p.state !== "quiet";
-    // A card that has focus draws its own ring; focus on its row lights it as pointing does.
+    // A row that has focus draws its own ring; focus on its row in Talk lights it as pointing does.
     const pointed = state.hover ?? document.activeElement?.closest<HTMLElement>("[data-about]")?.dataset.about;
-    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...(pointed && { hover: pointed }) };
+    const asks = new Map(board.asks.flatMap((a) => (a.kind === "pairing" ? [] : [[a.key, a] as const])));
+    const input = { board, layout, names, now, asks, hit: head.hit, find: head.sought(), hue: (key: string) => mem.hues.get(key) ?? PLAIN, tieHue: hueOfTie, ...(pointed && { hover: pointed }) };
+    renderMachines(board, names, now);
     sea.paintZones(input);
-    sea.paintIdle(input);
-    const machines = renderMachines(board, names, now);
-    renderEmpty(board);
-    sea.paintLines([...layout.ties, ...machineTies(machines)], caches.machines, state.lit, input, !narrow.matches);
+    paintEmpty(ui.empty, board, old, names);
+    cables = () => sea.paintLines(layout.ties, state.lit, input, narrow.matches);
+    stand();
+    cables();
+    roaming();
   }
-  const arrived = talk.paint(board, state.firstSeen || undefined, { names, parties, now, hue, ...(state.lit && { lit: state.lit }) });
-  if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX));
+  const arrived = talk.paint(board, state.firstSeen || undefined, { names, parties, now, ...(state.lit && { lit: state.lit }) });
+  if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX), hueOfTie);
   acts.paint(board, now);
   link.paint();
   peek.paint();
   fitOver();
   saveSeen(board);
+}
+
+let cables: () => void = () => undefined;
+let stood = 0;
+/** The other machines stay in view while they fit there, and their cables go with them. */
+function stand(): void {
+  const on = !narrow.matches && ui.bar.offsetHeight + ui.away.offsetHeight + 2 * OVER_PAD <= innerHeight;
+  ui.sea.classList.toggle("stays", on);
+  stood = ui.away.offsetTop;
 }
 
 /** The invite card and the line over the board are out of its flow, so the board grows to hold them: the dots and Talk then reach as far. */
@@ -251,61 +283,17 @@ function fitOver(): void {
   if (state.bringInvite) ui.invite.scrollIntoView({ block: "nearest" });
 }
 
-/** A message under way: its line draws and a dot runs, then the card that heard shows the words and calms down. */
-function arrivals(rows: ReturnType<typeof talk.paint>): void {
+/** A message under way: a dot along its cable. Its words are in Talk, where the new row lights up. */
+function arrivals(rows: ReturnType<typeof talk.paint>, hue: (tie: Parameters<typeof tieHue>[0]) => number): void {
   const spots = new Map((state.board?.contacts ?? []).map((c) => [c.key, spotOf(c)]));
   for (const row of rows) {
     for (const to of row.to) {
       if (!to.key) continue;
       const [a, b] = [spots.get(row.from) ?? row.from, spots.get(to.key) ?? to.key];
       const route = sea.routes().find((r) => (r.a === a && r.b === b) || (r.b === a && r.a === b));
-      const heard = () => hear(b, `${nameOf(row.from)}: ${row.text ?? ""}`);
-      if (route) run(ui.lines, route.d, route.b === a, heard);
-      else heard();
+      if (route) run(ui.lines, route.d, route.b === a, hue(route.tie));
     }
   }
-}
-
-function hear(key: string, words: string): void {
-  // Another machine's session has no line for the words; its name calms down as a card does.
-  const chip = ui.machines.querySelector(`[data-chip="${CSS.escape(key)}"]`);
-  if (chip) { chip.classList.add("hit"); setTimeout(() => chip.classList.remove("hit"), HEARD_MS); return; }
-  const card = sea.cards.get(key);
-  const small = card?.querySelector("small");
-  if (!card || !small) return;
-  small.dataset.was ??= small.textContent ?? "";
-  // The card keeps its height, so nothing below it moves under the pointer.
-  small.style.height = `${small.getBoundingClientRect().height}px`;
-  card.classList.add("hit");
-  small.textContent = words;
-  small.classList.remove("swap");
-  void small.offsetWidth;
-  small.classList.add("swap");
-  setTimeout(() => {
-    // Drawn anew meanwhile, or a later message holds it.
-    if (!small.isConnected || small.textContent !== words) return;
-    card.classList.remove("hit");
-    small.textContent = small.dataset.was ?? "";
-    delete small.dataset.was;
-    small.style.height = "";
-  }, HEARD_MS);
-}
-
-function renderHead(board: Board): void {
-  const { working, waiting, quiet } = counts(board.parties);
-  // Only machines that joined count: one nearby, found or asking is not one of them yet.
-  const joined = (board.machines ?? []).filter((m) => m.key.startsWith("m:")).length;
-  const machines = joined > 1 ? joined : 0;
-  const parts = ([[working, "working"], [waiting, "waiting"], [quiet, "idle"], [machines, "machines"]] as const).filter(([n, word]) => n || word === "working" || word === "idle");
-  const sig = parts.flat().join("|");
-  if (ui.head.dataset.sig === sig) return;
-  ui.head.dataset.sig = sig;
-  ui.head.replaceChildren(...parts.map(([n, word]) => {
-    const span = element("span", word === "waiting" ? "waits" : "");
-    if (word === "working" || word === "waiting") span.append(element("i"));
-    span.append(element("strong", "", String(n)), ` ${word}`);
-    return span;
-  }));
 }
 
 /** Names given by more than one machine this board shows. */
@@ -316,7 +304,7 @@ function twinsOf(machines: readonly Machine[] | undefined): Set<string> {
   return twins;
 }
 
-function renderMachines(board: Board, names: ReadonlyMap<string, string>, now: number): Machine[] {
+function renderMachines(board: Board, names: ReadonlyMap<string, string>, now: number): void {
   // Answered, or refused: from here the switches show what the board says.
   if (!acts.busy()) wanted.clear();
   const held = joins.with(board.machines ?? [], now);
@@ -336,43 +324,21 @@ function renderMachines(board: Board, names: ReadonlyMap<string, string>, now: n
   const kept = card?.state === "open" && here?.acts.includes("machine-invite-end") && !state.invite.open && !(acts.busy() && state.invite.ended === card.until);
   const mui = {
     board, names, ...(state.lit && { lit: state.lit }),
-    send: acts.send, busy: acts.busy(), now, hold: (m: Machine) => joins.hold(m), add: () => { if (here) addMachine(here); }, twins, alone: here?.state === "alone", waits: Boolean(here?.waits),
-    wanted, open: state.open, met: new Map((board.contacts ?? []).map((c) => [spotOf(c), c])),
+    send: acts.send, busy: acts.busy(), now, hold: (m: Machine) => joins.hold(m), add: () => { if (here) addMachine(here); }, twins, alone: here?.state === "alone", waits: Boolean(here?.waits), here: here?.name ?? "this machine",
+    // What the person looks for may be behind a fold.
+    wanted, open: head.sought() ? new Set(list.map((m) => m.key)) : state.open, met: new Map((board.contacts ?? []).map((c) => [spotOf(c), c])),
     ...(kept && { invite: { says: cardSays(card, now), end: () => inviteSend({ input: { act: "machine-invite-end", on: "m:here" }, names: [], doing: "Ending the invite…", anchor: "m:here", done: "The invite is ended; machines already in stay in" }) } }),
     others: held.list.filter((m) => m.key.startsWith("m:") && m.key !== "m:here").length,
-    renaming: state.renaming, rename: (on: boolean) => { if (state.renaming === on) return; state.renaming = on; render(); if (!on) setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>("#machines .name-btn")?.focus(); }); },
-    nearby: held.list.length > 1,
+    renaming: state.renaming, rename: (on: boolean) => { if (state.renaming === on) return; state.renaming = on; render(); if (!on) setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>("#here .name-btn")?.focus(); }); },
+    nearby: held.list.length > 1, narrow: narrow.matches,
     ...(state.confirming && { confirming: state.confirming }), confirm: (what?: string) => { state.confirming = what; render(); },
   };
-  const shown = machinesShown(list);
-  reconcile(ui.machines, shown ? machineZones(list, joining, mui) : aloneKeyed(here, mui), caches.machines);
-  paintInvite(ui.invite, here, state.invite, { send: inviteSend, busy: acts.busy(), now, close: closeInvite, copy: copyLine }, caches.machines.get("m:here"));
-  return shown ? list : [];
-}
-
-function fillNote(now: number): void {
-  ui.note.hidden = !state.failed;
-  const text = state.failed ? `${host.lost}${state.at ? ` What you see is from ${agoWords(now - state.at)}.` : ""}` : "";
-  if (ui.note.textContent !== text) ui.note.textContent = text;
-}
-
-function renderAsks(board: Board, names: ReadonlyMap<string, string>, parties: ReadonlyMap<string, Party>, now: number): void {
-  const sorted = [...board.asks].sort((a, b) => a.since - b.since);
-  const ask = { send: acts.send, busy: acts.busy(), now, open };
-  reconcile(ui.asks, [...invitations(board.machines, { ...ask, twins: twinsOf(board.machines) }), ...sorted.map((a) => askKeyed(a, names, parties, ask))], caches.asks);
-}
-
-function renderEmpty(board: Board): void {
-  const quiet = !board.talk.length;
-  ui.empty.hidden = !quiet;
-  if (!quiet) return;
-  const sig = !board.parties.length ? "none" : board.parties.some((p) => p.live) ? "live" : "first";
-  if (ui.empty.dataset.sig === sig) return;
-  ui.empty.dataset.sig = sig;
-  if (sig === "none") ui.empty.replaceChildren(element("strong", "", "No Claude Code session is running yet."), element("p", "", "Start one and it shows here."));
-  // What it gives first, then the one thing to do, with the command set apart.
-  else if (sig === "first") ui.empty.replaceChildren(element("strong", "", "No messages yet."), element("p", "", "To see what your sessions say to each other, quit each one in its terminal, then run"), element("code", "", "claude --resume"), element("p", "", "It keeps the conversation."));
-  else ui.empty.replaceChildren(element("strong", "", "Nothing said yet."), element("p", "", "When one session messages another, or hands work to Codex or Grok, it shows here."));
+  const [top, tools] = hereKeyed(here, mui);
+  reconcile(ui.here, [top], caches.machines);
+  reconcile(ui.tools, tools ? [tools] : [], caches.machines);
+  reconcile(ui.machines, machineBoxes(list, joining, mui), caches.machines);
+  ui.sea.classList.toggle("two", ui.machines.childElementCount > 0 || (board.apps ?? []).length > 0 || (board.contacts ?? []).some((c) => !c.in));
+  paintInvite(ui.invite, here, state.invite, { send: inviteSend, busy: acts.busy(), now, close: closeInvite, copy: copyLine }, [...document.querySelectorAll<HTMLElement>("#add-machine")].find((b) => b.offsetParent) ?? where("m:here"));
 }
 
 /** The newest row shown while the page is open is where the person stopped reading; Orca closes a hidden panel. */
@@ -392,9 +358,10 @@ function relight(): void {
 
 document.addEventListener("click", (event) => {
   const target = (event.target as HTMLElement).closest<HTMLElement>("[data-party], [data-project]");
-  if (!target) return;
+  // The card knows what a press on a session's own row does.
+  if (!target || target.dataset.peek) return;
   const { party, project } = target.dataset;
-  if (party) { if (state.board?.parties.find((p) => p.key === party)?.opens) open(party); return; }
+  if (party) { if (state.board?.parties.find((p) => p.key === party)?.opens) void open(party); return; }
   if (state.open.has(project!)) state.open.delete(project!);
   else state.open.add(project!);
   render();
@@ -411,20 +378,26 @@ document.documentElement.addEventListener("pointerleave", () => { state.hover = 
 document.addEventListener("focusin", relight);
 // After a redraw moves focus to the new copy of a button, the old one's focusout must not unlight it.
 document.addEventListener("focusout", () => queueMicrotask(relight));
-roam(ui.sea);
 for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(type, () => { state.bringInvite = false; }, { passive: true, capture: true });
 for (const type of ["pointermove", "keydown", "scroll", "focus"]) addEventListener(type, () => { state.looked = Date.now(); }, { passive: true, capture: true });
 // What these do changes sizes again, so it waits for the next frame: within the same one the browser reports a loop.
 const onSize = (el: HTMLElement, then: () => void) => new ResizeObserver(() => requestAnimationFrame(then)).observe(el);
-// The question card stays in view.
-onSize(ui.asks, () => document.documentElement.style.setProperty("--asks-h", getComputedStyle(ui.asks).position === "sticky" ? `${ui.asks.offsetHeight}px` : "0px"));
+const follow = () => { if (ui.away.offsetTop !== stood) { stood = ui.away.offsetTop; cables(); link.paint(); } };
+// The head stays in view, with what waits; Talk beside the board starts under it, and what takes focus never hides there.
+onSize(ui.bar, () => { document.documentElement.style.setProperty("--bar", `${ui.bar.offsetHeight}px`); follow(); });
 let lastSize = "";
 onSize(ui.sea, () => {
   const size = `${document.documentElement.clientWidth}x${ui.sea.clientHeight}`;
   if (size !== lastSize) { lastSize = size; render(); }
 });
-setInterval(() => { if (document.visibilityState === "visible") void load(); }, TICK_MS);
+let moving = false;
+addEventListener("scroll", () => { if (!moving) { moving = true; requestAnimationFrame(() => { moving = false; follow(); }); } }, { passive: true });
+const visible = () => document.visibilityState === "visible";
+setInterval(() => { if (visible()) void load(); }, TICK_MS);
+// Each load keeps the board watched and built, which nobody looks at in a hidden tab.
+document.addEventListener("visibilitychange", () => { if (visible()) void load(); });
 host.listen("changed", (revision) => {
+  if (!visible()) return;
   if (typeof revision !== "number" || !state.board || revision > state.board.revision || state.failed) void load();
 });
 void load();

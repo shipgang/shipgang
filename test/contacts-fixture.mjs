@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { build } from "esbuild";
 import { parseInvite } from "../sdk/src/invite.ts";
+import { hosting } from "../src/hub/hosting.ts";
 
 const root = join(import.meta.dirname, "..");
 export const TOOL = "mcp__shipgang__message_contact";
@@ -161,7 +162,7 @@ export class Machine {
   /** The machines this one's ssh reaches, by name: { home, bin?, conn? }; and each ssh argv, in order. */
   ssh = {};
   sshCalls = [];
-  /** A real ~/.shipgang-machines and a free port, for the relay a session of this machine starts itself. */
+  /** A real ~/.shipgang-machines and a free port, for the relay ShipGang's background process starts here. */
   async hosts(t) {
     this.real = mkdtempSync(join(tmpdir(), "contacts-host-"));
     this.hostPort = await new Promise(resolve => {
@@ -171,10 +172,26 @@ export class Machine {
     t.after(() => {
       // A session can ask for one after its test ended; none starts then, or it would keep the file running.
       this.ended = true;
-      for (const child of this.relays) child.kill("SIGKILL");
+      return this.crash();
     });
     reals.add(this.real);
     return this;
+  }
+  /** ShipGang's background process, as far as hosting goes; its relay is real, on this machine's own port and folder, loopback only. */
+  background() {
+    if (this.hub || this.ended) return;
+    this.hub = hosting(this.real, join(root, "plugin/dist/relay.mjs"), () => () => {}, () => {}, Date.now, (args, env) => {
+      const child = spawn(process.execPath, [...args, "--listen", "127.0.0.1", "--port", String(this.hostPort), "--state", join(this.real, "relay.json")], { stdio: ["ignore", "pipe", "pipe"], env });
+      this.relays.push(child);
+      return child;
+    });
+  }
+  /** It is killed, and the relay with it. */
+  async crash() {
+    const { hub } = this;
+    this.hub = undefined;
+    for (const child of this.relays) child.kill("SIGKILL");
+    await hub?.close();
   }
   /** Every curl the plugin started here, to see none outlives its terminal. */
   curls = [];
@@ -277,32 +294,6 @@ async function curl(session, argv, input) {
   return it;
 }
 
-/** The relay as a session that hosts starts it, for real: on this machine's own port and folder, loopback only. Its
- * life is the stream's, as in Claude Code. */
-function hostedRelay(session, argv) {
-  const { machine } = session;
-  // offline: the machine has neither a Tailscale nor a LAN address, so the relay ends as it then does.
-  const args = machine.offline ? ["-e", "console.error('No address.'); process.exit(3)"]
-    : [...argv.slice(1), "--listen", "127.0.0.1", "--port", String(machine.hostPort), "--state", join(machine.real, "relay.json")];
-  const child = spawn(process.execPath, args,
-    { stdio: ["ignore", "pipe", "pipe"], env: process.env });
-  machine.relays.push(child);
-  session.relays.push(child);
-  const pieces = [];
-  let wake, ended;
-  const push = piece => { pieces.push(piece); wake?.(); };
-  child.stdout.on("data", c => push({ stream: "stdout", text: String(c) }));
-  child.stderr.on("data", c => push({ stream: "stderr", text: String(c) }));
-  child.on("close", (code, signal) => { ended = { code, signal }; wake?.(); });
-  return {
-    [Symbol.asyncIterator]() { return this; },
-    next: async () => {
-      while (!pieces.length && !ended) await new Promise(resolve => { wake = resolve; });
-      return pieces.length ? { done: false, value: pieces.shift() } : { done: true, value: ended };
-    },
-    return: async () => { child.kill(); return { done: true, value: undefined }; },
-  };
-}
 const HOSTED = "/home/me/.shipgang-machines/";
 /** The search reads real files in a process of its own: the session's files under its folder, written out once. */
 const projects = new Map();
@@ -398,7 +389,6 @@ export class Session {
   dead = false;
   batch = [];
   waiting = [];
-  relays = [];
   constructor(machine, { id, cwd, remote = null, root: repoRoot = cwd, noRepo, env = {}, files = [], plugins = [contacts.register], title, unpinned, headless = false }) {
     // files: paths, or [path, text] for the search to read. headless: as claude -p.
     const texts = new Map(files.map(f => Array.isArray(f) ? f : [f, ""]));
@@ -443,11 +433,16 @@ export class Session {
           return { tool: name, dispose: async () => { this.tools = this.tools.filter(t => t !== tool); } };
         },
       },
-      // The example connector's; the relay's plugin goes through curl.
+      // The example connector's and the background process's; the relay's plugin goes through curl.
       http: { fetch: async (url, init) => {
         machine.inflight++;
         try {
           if (session.dead) throw new Error("killed");
+          if (init?.socketPath) {
+            if (!machine.hub) throw new Error("connect ECONNREFUSED");
+            const out = await machine.hub.routes[new URL(url).pathname]?.(JSON.parse(init.body));
+            return { status: 200, ok: true, text: JSON.stringify(out ?? {}), headers: {} };
+          }
           session.fetched.push(new URL(url).pathname);
           const r = await fetch(url, init);
           return { status: r.status, ok: r.ok, text: await r.text(), headers: {} };
@@ -457,10 +452,10 @@ export class Session {
         run: async (argv, init) => argv[0] === "curl" ? (await curl(session, argv, init?.stdin)).done
           : argv[0] === "ssh" ? sshTo(machine, argv, init?.stdin, init?.timeoutMs)
           : argv[0] === "node" && argv.at(-1) === "secret" ? secret(machine, init?.stdin)
+          : argv[1]?.endsWith("/hub.mjs") && machine.real ? (machine.background(), { exitCode: 0, stdout: JSON.stringify({ socket: "/hub.sock" }), stderr: "" })
           : argv[0] === "sh" ? localSh(machine, argv, init?.stdin)
           : argv.at(-1) === "find" ? find(session, init.stdin) : this.processRun?.(argv) ?? { exitCode: 1, stdout: "", stderr: "not here" },
         spawn: ({ argv, input }) => {
-          if (argv[0] === "node") return session.dead || machine.ended ? { next: () => new Promise(() => {}), return: async () => ({ done: true, value: undefined }) } : hostedRelay(session, argv);
           const call = curl(session, argv, input);
           let read = false;
           return {
@@ -563,10 +558,6 @@ export class Session {
   }
   /** As in Claude Code: a child the plugin spawned ends with the session. */
   async end() {
-    // As in Claude Code: the processes the session started end before its session.end hooks run.
-    const running = this.relays.filter(child => child.exitCode === null && child.signalCode === null);
-    for (const child of running) child.kill();
-    await Promise.all(running.map(child => new Promise(resolve => child.once("exit", resolve))));
     return await this.dispatch("session.end", { reason: "exit", sessionId: this.id }, async () => ({}));
   }
   /** A /clear, a resume or a branch: the process goes on under a new id with no session.start; a branch ends nothing. */

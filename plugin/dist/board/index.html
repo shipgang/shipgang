@@ -22,26 +22,36 @@
       <symbol id="i-app" viewBox="0 0 24 24"><path d="M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z" fill="currentColor"/></symbol>
       <symbol id="i-ship" viewBox="0 0 39 32"><path fill="currentColor" d="M1 15h26l3-3h8l-5 10q-4 3-8 0-4 3-8 0-4 3-8 0H5zM4 25q3 2 5 0 4 3 8 0 4 3 8 0 4 2 8 0l-1 3q-4 2-7 0-4 3-8 0-4 3-8 0-3 2-5 0zM5 8h6v5H5zM13 8h6v5h-6zM21 8h6v5h-6zM13 1h6v5h-6zM2 3h6v3H2z"/></symbol>
       <symbol id="i-machine" viewBox="0 0 24 24"><path d="M4 5h16v11H4zM9 19.5h6M12 16v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-run" viewBox="0 0 16 16"><g fill="currentColor"><rect x="2" y="6" width="3" height="7" rx="1"/><rect x="6.5" y="3" width="3" height="10" rx="1"/><rect x="11" y="7.5" width="3" height="5.5" rx="1"/></g></symbol>
+      <symbol id="i-ask" viewBox="0 0 16 16"><path d="M5.2 5.8a2.9 2.9 0 1 1 4.3 2.5C8.4 9 8 9.4 8 10.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="8" cy="13.4" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.5 9.8A6 6 0 0 1 6.2 2.5a6 6 0 1 0 7.3 7.3z" fill="currentColor"/></symbol>
     </defs></svg>
     <button id="fresh" type="button" hidden></button>
+    <div id="bar">
+      <header id="top">
+        <svg class="logo" aria-hidden="true"><use href="#i-ship"/></svg><b class="brand">ShipGang</b>
+        <p id="head" class="sum"></p>
+        <input id="find" type="search" placeholder="Find a session" aria-label="Find a session by name" aria-keyshortcuts="/" autocomplete="off" spellcheck="false" hidden />
+        <button id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark"><svg aria-hidden="true"><use href="#i-sun"/></svg><svg aria-hidden="true"><use href="#i-moon"/></svg></button>
+      </header>
+      <section id="you" aria-labelledby="you-name" hidden><h2 id="you-name">You <small></small></h2><div id="asks" aria-live="polite"></div><button id="more-asks" class="link" type="button" hidden></button></section>
+      <p id="note" role="status" hidden></p>
+    </div>
     <main>
       <section id="sea" aria-label="Board">
         <svg id="lines" aria-hidden="true"></svg>
-        <header id="top"><svg class="logo" aria-hidden="true"><use href="#i-ship"/></svg><b class="brand">ShipGang</b><p id="head" class="sum"></p></header>
-        <section id="asks" aria-label="Waiting for you" aria-live="polite"></section>
-        <p id="note" role="status" hidden></p>
-        <div id="empty" hidden></div>
-        <div id="zones"></div>
-        <ul id="links"></ul>
-        <div id="low">
-          <section id="idle" class="zone plain" aria-label="Idle" hidden><h2></h2><div class="pills"></div></section>
+        <div id="empty"><p>Looking for your sessions…</p></div>
+        <div id="frame" hidden><div id="here"></div><div id="zones"></div><p id="none" role="status" hidden></p><div id="tools"></div></div>
+        <div id="away">
           <div id="machines"></div>
+          <section id="outside" class="mach" data-card aria-label="Apps and contacts" hidden><h2>Apps and contacts</h2><div class="rows"></div></section>
         </div>
         <div id="cuts"></div>
-        <section id="invite" class="invite" role="dialog" aria-label="Add a machine with an invite" hidden></section>
+        <section id="invite" class="invite" role="dialog" aria-label="Add a machine" hidden></section>
         <div id="result" role="status" hidden></div>
       </section>
-      <aside id="side" aria-label="Talk"><h2>Talk</h2><ol id="talk" aria-label="What was said, newest first"></ol></aside>
+      <aside id="side" aria-label="Talk"><h2>Talk</h2><p id="unsaid" hidden>Nothing said yet. When one session messages another, or hands work to Codex or Grok, it shows here.</p><ol id="talk" aria-label="What was said, newest first"></ol></aside>
     </main>
     <script type="module" src="./board.js"></script>
   </body>

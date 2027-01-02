@@ -1,187 +1,161 @@
-// A way round the cards for a line whose plain curve would run behind one: straight runs in the gaps beside them, with round corners.
+// Cables run in the gaps beside the cards: out of a row's side, along a lane of their own, past a column only between two of its cards.
 export type Rect = { left: number; right: number; top: number; bottom: number };
 export type Point = { x: number; y: number };
-type Run = { across: boolean; at: number; from: number; to: number; wide?: true };
-/** What already runs straight, lines and the edges of projects: the next line takes another lane where there is one. */
-export type Runs = Run[];
+/** A row, and the card it stands in, whose sides its cables leave from. */
+export type Box = Rect & { card: Rect };
+export type Ground = { cards: readonly Rect[]; width: number; /** One column: every cable runs in the margin left of it. */ slim: boolean };
 
-/** A line this close to a card would seem to touch it. */
-const TOUCH = 3;
-const CHIP_HEIGHT = 40;
-/** Between two chips a line has 8 px, between two cards 12: these are the middle of each. */
-const NEAR_CHIP = 4;
-const NEAR_CARD = 6;
-/** Where there is room a line keeps this far away: between a card and its project's edge, the middle. */
-const FAR_CHIP = 10;
-const FAR_CARD = 11;
-/** The middle of the gap between two projects. */
-const BETWEEN = 8;
-const CLOSE_COST = 1.3;
-const SHARED_COST = 4;
-const TURN_COST = 60;
-const EDGE = 4;
-const CORNER = 16;
-const SAME = 2.5;
-/** A line this close to a project's edge reads as part of it. */
-const BESIDE = 5;
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** Cards that share this much across stand in one column. */
+const SHARE = 20;
+/** A lane keeps this far from a card. */
+const CLEAR = 12;
+const LANE = 12;
+const LANE_MIN = 6;
+const SLIM_CLEAR = 6;
+const SLIM_LANE = 5;
+const SLIM_MIN = 4;
+const PORT = 9;
+const PORT_EDGE = 8;
+/** Two runs in one lane end and start this far apart. */
+const APART = 8;
+const CORNER = 8;
+/** Two ends this close are drawn level. */
+const LEVEL = 6;
+const OVER = 10;
+const HALF = 0.5;
 
-const nearOf = (r: Rect) => (r.bottom - r.top < CHIP_HEIGHT ? NEAR_CHIP : NEAR_CARD);
-const farOf = (r: Rect) => (r.bottom - r.top < CHIP_HEIGHT ? FAR_CHIP : FAR_CARD);
-export const touches = (r: Rect, p: Point) => p.x > r.left - TOUCH && p.x < r.right + TOUCH && p.y > r.top - TOUCH && p.y < r.bottom + TOUCH;
-export const holds = (r: Rect, o: Rect) => r.left <= o.left && r.right >= o.right && r.top <= o.top && r.bottom >= o.bottom;
+type Column = { left: number; right: number; cards: Rect[] };
+type Run = { way: Way; from: number; to: number; x: number };
+type Way = { a: Box; b: Box; ya: number; yb: number; first: number; last: number; runs: Run[]; gaps: number[] };
 
-/** What stands in the way from a to b: not the two themselves, what holds them, nor what they hold. */
-export const between = (a: Rect, b: Rect, walls: readonly Rect[]) => walls.filter((w) => !holds(w, a) && !holds(w, b) && !holds(a, w) && !holds(b, w));
-
-const edgesOf = ({ left, right, top, bottom }: Rect): Runs => [
-  { across: true, at: top, from: left, to: right, wide: true }, { across: true, at: bottom, from: left, to: right, wide: true },
-  { across: false, at: left, from: top, to: bottom, wide: true }, { across: false, at: right, from: top, to: bottom, wide: true },
-];
-/** A curve between two cards side by side is a straight run like any other. */
-export function keepRun(runs: Runs, p: Point, q: Point): void {
-  if (Math.abs(p.y - q.y) < SAME) runs.push({ across: true, at: (p.y + q.y) / 2, from: Math.min(p.x, q.x), to: Math.max(p.x, q.x) });
-  else if (Math.abs(p.x - q.x) < SAME) runs.push({ across: false, at: (p.x + q.x) / 2, from: Math.min(p.y, q.y), to: Math.max(p.y, q.y) });
-}
-
-/** The cheapest first. */
-function heap<T extends { cost: number }>() {
-  const list: T[] = [];
-  const swap = (i: number, j: number) => { const was = list[i]!; list[i] = list[j]!; list[j] = was; };
-  return {
-    push(item: T): void {
-      let i = list.push(item) - 1;
-      for (let up = (i - 1) >> 1; i > 0 && list[i]!.cost < list[up]!.cost; i = up, up = (i - 1) >> 1) swap(i, up);
-    },
-    pop(): T | undefined {
-      const top = list[0];
-      const last = list.pop();
-      if (!list.length || !last) return top;
-      list[0] = last;
-      for (let i = 0; ;) {
-        const [l, r] = [2 * i + 1, 2 * i + 2];
-        let least = i;
-        if (l < list.length && list[l]!.cost < list[least]!.cost) least = l;
-        if (r < list.length && list[r]!.cost < list[least]!.cost) least = r;
-        if (least === i) return top;
-        swap(i, least);
-        i = least;
-      }
-    },
-  };
-}
-
-const lanes = (values: number[], max: number) => [...new Set(values.map(Math.round))].filter((v) => v >= EDGE && v <= max - EDGE).sort((a, b) => a - b);
-
-/** walls: everything a line must not run behind or across; zones: the projects, which it may cross but not run along the edge of. */
-export type Ground = { walls: readonly Rect[]; zones: readonly Rect[]; width: number; height: number };
-
-/** What a step between two crossings costs for each pixel, going right and going down from each crossing; 0 is shut. Marked once, as a search asks for the same step many times. */
-function costs(xs: readonly number[], ys: readonly number[], walls: readonly Rect[], taken: Runs) {
-  const [wide, high] = [xs.length, ys.length];
-  const at = (i: number, j: number) => i * high + j;
-  const right = new Float64Array(wide * high).fill(1);
-  const down = new Float64Array(wide * high).fill(1);
-  const around = (r: Rect, by: number, cost: number) => {
-    for (let i = 0; i < wide && xs[i]! < r.right + by; i++) for (let j = 0; j < high && ys[j]! < r.bottom + by; j++) {
-      if (ys[j]! > r.top - by && xs[i + 1]! > r.left - by) right[at(i, j)] = cost;
-      if (xs[i]! > r.left - by && ys[j + 1]! > r.top - by) down[at(i, j)] = cost;
-    }
-  };
-  for (const r of walls) around(r, farOf(r) - 1, CLOSE_COST);
-  for (const r of taken) {
-    const [lines, along, cost] = r.across ? [ys, xs, right] : [xs, ys, down];
-    lines.forEach((line, n) => {
-      if (Math.abs(r.at - line) >= (r.wide ? BESIDE : SAME)) return;
-      for (let m = 0; m + 1 < along.length && along[m]! < r.to; m++) {
-        const k = r.across ? at(m, n) : at(n, m);
-        // Two runs in one lane make it no dearer than one.
-        if (along[m + 1]! > r.from && cost[k]! < SHARED_COST) cost[k]! *= SHARED_COST;
-      }
-    });
+function columnsOf(cards: readonly Rect[]): Column[] {
+  const out: Column[] = [];
+  for (const card of [...cards].sort((a, b) => a.left - b.left || a.top - b.top)) {
+    const col = out.at(-1);
+    if (col && card.left < col.right - SHARE) { col.cards.push(card); col.right = Math.max(col.right, card.right); }
+    else out.push({ left: card.left, right: card.right, cards: [card] });
   }
-  for (const r of walls) around(r, TOUCH, 0);
-  /** From one crossing to the next one beside it. */
-  return (i: number, j: number, i2: number, j2: number) => (j === j2 ? right : down)[at(Math.min(i, i2), Math.min(j, j2))]!;
+  for (const col of out) col.cards.sort((a, b) => a.top - b.top);
+  return out;
 }
 
-/** From the middle of a side of a to the middle of a side of b, or nothing when every way is shut. */
-export function wayRound(a: Rect, b: Rect, { walls, zones, width, height }: Ground, runs: Runs): Point[] | undefined {
-  const all = [...between(a, b, walls), a, b];
-  const mid = (r: Rect) => ({ x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2) });
-  const [ma, mb] = [mid(a), mid(b)];
-  const beside = (low: "left" | "top", high: "right" | "bottom") => [
-    ...all.flatMap((r) => [r[low] - nearOf(r), r[low] - farOf(r), r[high] + nearOf(r), r[high] + farOf(r)]), ...zones.flatMap((r) => [r[low] - BETWEEN, r[high] + BETWEEN])];
-  const taken = [...runs, ...zones.flatMap(edgesOf)];
-  const xs = lanes([...beside("left", "right"), ma.x, mb.x], width);
-  const ys = lanes([...beside("top", "bottom"), ma.y, mb.y], height);
-  const door = (r: Rect, m: Point, [dx, dy]: readonly [number, number]) => {
-    const edge = { x: dx ? (dx > 0 ? r.right : r.left) : m.x, y: dy ? (dy > 0 ? r.bottom : r.top) : m.y };
-    return { edge, i: xs.indexOf(Math.round(edge.x + dx * nearOf(r))), j: ys.indexOf(Math.round(edge.y + dy * nearOf(r))) };
+const cy = (r: Rect) => (r.top + r.bottom) / 2;
+
+/** Where a cable gets past a column on its way from one height to another: the gap between two cards, or over or under all, that costs least. */
+function past({ cards }: Column, from: number, to: number): number {
+  const gaps = [cards[0]!.top - OVER, ...cards.slice(1).map((c, i) => (cards[i]!.bottom + c.top) / 2), cards.at(-1)!.bottom + OVER];
+  const cost = (y: number) => Math.abs(y - from) + Math.abs(y - to);
+  return gaps.reduce((best, y) => (cost(y) < cost(best) ? y : best));
+}
+
+/** The heights at which each cable meets its rows: spread over the row, in the order of where they go, so they do not cross at once. */
+function spread(ways: readonly Way[], slim: boolean): void {
+  const ports = new Map<string, { way: Way; end: "ya" | "yb"; row: Box; to: number }[]>();
+  const add = (way: Way, end: "ya" | "yb", row: Box, other: Box, side: string) => {
+    const id = `${row.left} ${row.top} ${side}`;
+    ports.set(id, [...(ports.get(id) ?? []), { way, end, row, to: cy(other) }]);
   };
-  const costOf = costs(xs, ys, all, taken);
-  // Never more than what is left, so the first way that arrives is the cheapest.
-  const left = (i: number, j: number) => {
-    const [x, y, n] = [xs[i]!, ys[j]!, nearOf(b) + 1];
-    return Math.max(0, b.left - n - x, x - b.right - n) + Math.max(0, b.top - n - y, y - b.bottom - n);
-  };
-  /** cost: spent so far and at least still to come. */
-  type State = { i: number; j: number; d: number; spent: number; cost: number; was?: State };
-  const queue = heap<State>();
-  const idOf = (i: number, j: number, d: number) => (i * ys.length + j) * SIDES.length + d;
-  const ends = new Map<number, Point>();
-  SIDES.forEach((side, d) => {
-    const out = door(a, ma, side);
-    if (out.i >= 0 && out.j >= 0 && !all.some((r) => touches(r, { x: xs[out.i]!, y: ys[out.j]! }))) queue.push({ i: out.i, j: out.j, d, spent: 0, cost: left(out.i, out.j) });
-    const into = door(b, mb, side);
-    // Going in is the way out turned round.
-    if (into.i >= 0 && into.j >= 0) ends.set(idOf(into.i, into.j, d ^ 1), into.edge);
+  for (const w of ways) {
+    add(w, "ya", w.a, w.b, slim ? "left" : "right");
+    add(w, "yb", w.b, w.a, slim || w.first !== w.last ? "left" : "right");
+  }
+  for (const list of ports.values()) {
+    list.sort((p, q) => p.to - q.to);
+    const gap = Math.min(PORT, (list[0]!.row.bottom - list[0]!.row.top - 2 * PORT_EDGE) / list.length);
+    list.forEach((p, i) => { p.way[p.end] = Math.round(cy(p.row) + (i - (list.length - 1) / 2) * gap); });
+  }
+}
+
+/** Short runs stay near the cards; each takes the first lane where nothing else runs beside it. */
+function lanes(runs: readonly Run[], start: number, room: number, [lane, least]: readonly [number, number], out: 1 | -1): void {
+  const taken: [number, number][][] = [];
+  const at = new Map<Run, number>();
+  for (const run of [...runs].sort((p, q) => Math.abs(p.from - p.to) - Math.abs(q.from - q.to))) {
+    const [low, high] = [Math.min(run.from, run.to) - APART, Math.max(run.from, run.to) + APART];
+    let n = taken.findIndex((t) => t.every(([l, h]) => h <= low || l >= high));
+    if (n < 0) n = taken.push([]) - 1;
+    taken[n]!.push([low, high]);
+    at.set(run, n);
+  }
+  // With more than fit, the longest go together in the last one, as a trunk.
+  const count = Math.max(1, Math.min(taken.length, Math.floor(room / least)));
+  const step = Math.min(lane, room / count);
+  for (const [run, n] of at) run.x = Math.round(start + out * Math.min(n, count - 1) * step);
+}
+
+/** The way of each pair, in the order given; that order, not who spoke last, decides the lanes. */
+export function waysOf(pairs: readonly (readonly [Box, Box])[], { cards, width, slim }: Ground): Point[][] {
+  const columns = columnsOf(cards);
+  const columnOf = (b: Box) => Math.max(0, columns.findIndex((c) => b.card.left >= c.left && b.card.left < c.right));
+  const ways = pairs.map(([p, q]): Way & { turned: boolean } => {
+    const turned = !slim && columnOf(p) > columnOf(q);
+    const [a, b] = turned ? [q, p] : [p, q];
+    return { a, b, ya: 0, yb: 0, first: columnOf(a), last: columnOf(b), runs: [], gaps: [], turned };
   });
-  const done = new Set<number>();
-  for (let s = queue.pop(); s; s = queue.pop()) {
-    const id = idOf(s.i, s.j, s.d);
-    if (done.has(id)) continue;
-    done.add(id);
-    const end = ends.get(id);
-    if (end) {
-      const points: Point[] = [end];
-      let first = s;
-      for (let p: State | undefined = s; p; p = p.was) { points.unshift({ x: xs[p.i]!, y: ys[p.j]! }); first = p; }
-      points.unshift(door(a, ma, SIDES[first.d]!).edge);
-      const way = points.filter((p, i) => { const [u, v] = [points[i - 1], points[i + 1]]; return !u || !v || !((u.x === p.x && p.x === v.x) || (u.y === p.y && p.y === v.y)); });
-      way.forEach((p, i) => { const q = way[i + 1]; if (q) keepRun(runs, p, q); });
-      return way;
+  spread(ways, slim);
+  const gutters = new Map<number, Run[]>();
+  const run = (way: Way, gutter: number, from: number, to: number) => {
+    const r: Run = { way, from, to, x: 0 };
+    way.runs.push(r);
+    gutters.set(gutter, [...(gutters.get(gutter) ?? []), r]);
+  };
+  for (const w of ways) {
+    if (slim || w.first === w.last) { run(w, slim ? -1 : w.first, w.ya, w.yb); continue; }
+    let y = w.ya;
+    for (let c = w.first; c < w.last; c++) {
+      if (c + 1 === w.last && Math.abs(y - w.yb) < LEVEL) w.yb = y;
+      const next = c + 1 === w.last ? w.yb : past(columns[c + 1]!, y, w.yb);
+      run(w, c, y, next);
+      if (c + 1 < w.last) w.gaps.push(next);
+      y = next;
     }
-    SIDES.forEach(([dx, dy], d) => {
-      if (d === (s.d ^ 1)) return;
-      const [i, j] = [s.i + dx, s.j + dy];
-      if (!(i in xs) || !(j in ys) || done.has(idOf(i, j, d))) return;
-      const cost = costOf(s.i, s.j, i, j);
-      if (!cost) return;
-      const spent = s.spent + (Math.abs(xs[i]! - xs[s.i]!) + Math.abs(ys[j]! - ys[s.j]!)) * cost + (d === s.d ? 0 : TURN_COST);
-      queue.push({ i, j, d, was: s, spent, cost: spent + left(i, j) });
-    });
   }
-  return undefined;
+  for (const [gutter, runs] of gutters) {
+    if (slim) { lanes(runs, columns[0]!.left - SLIM_CLEAR, columns[0]!.left - 2 * SLIM_CLEAR, [SLIM_LANE, SLIM_MIN], -1); continue; }
+    const from = columns[gutter]!.right;
+    const to = columns[gutter + 1]?.left ?? width;
+    lanes(runs, from + CLEAR, Math.max(LANE, to - from - 2 * CLEAR), [LANE, LANE_MIN], 1);
+  }
+  return ways.map((w) => {
+    const [xa, xb] = [slim ? w.a.card.left : w.a.card.right, slim || w.first !== w.last ? w.b.card.left : w.b.card.right];
+    const points = [{ x: xa, y: w.ya }, ...w.runs.flatMap((r) => [{ x: r.x, y: r.from }, { x: r.x, y: r.to }]), { x: xb, y: w.yb }];
+    const way = points.filter((p, i) => { const [u, v] = [points[i - 1], points[i + 1]]; return !u || !v || !((u.x === p.x && p.x === v.x) || (u.y === p.y && p.y === v.y)); });
+    return w.turned ? way.reverse() : way;
+  });
 }
 
 const gap = (p: Point, q: Point) => Math.hypot(q.x - p.x, q.y - p.y);
-const toward = (p: Point, q: Point, by: number): Point => { const d = gap(p, q) || 1; return { x: p.x + (q.x - p.x) * by / d, y: p.y + (q.y - p.y) * by / d }; };
+const TENTHS = 10;
+const tenth = (n: number) => Math.round(n * TENTHS) / TENTHS;
+const toward = (p: Point, q: Point, by: number): Point => { const d = gap(p, q) || 1; return { x: tenth(p.x + (q.x - p.x) * by / d), y: tenth(p.y + (q.y - p.y) * by / d) }; };
 
 export function roundPath(way: readonly Point[]): string {
   return way.map((p, i) => {
     const [u, v] = [way[i - 1], way[i + 1]];
     if (!u) return `M${p.x} ${p.y}`;
     if (!v) return `L${p.x} ${p.y}`;
-    const r = Math.min(CORNER, gap(u, p) / 2, gap(p, v) / 2);
+    const r = Math.min(CORNER, gap(u, p) * HALF, gap(p, v) * HALF);
     const [s, e] = [toward(p, u, r), toward(p, v, r)];
     return `L${s.x} ${s.y}Q${p.x} ${p.y} ${e.x} ${e.y}`;
   }).join("");
 }
 
-/** The middle of its longest run, where its Cut has the most room. */
-export function middle(way: readonly Point[]): Point {
-  let best: readonly [Point, Point] = [way[0]!, way[1]!];
-  way.forEach((p, i) => { const q = way[i + 1]; if (q && gap(p, q) > gap(...best)) best = [p, q]; });
-  return { x: (best[0].x + best[1].x) / 2, y: (best[0].y + best[1].y) / 2 };
+const CUT_HIGH = 24;
+/** As in the page's styles. */
+const CUT_WIDE = 42;
+const CUT_SLIM = 34;
+
+/** Where a cable takes its Cut: the middle of its longest run that has room for the word between the cards and the page's edge. shift: how far the button moves off the cable for that. */
+export function cutSpot(way: readonly Point[], { cards, width, slim }: Ground): Point & { shift: number } {
+  const wide = slim ? CUT_SLIM : CUT_WIDE;
+  const spots = way.slice(1).map((q, i) => ({ long: gap(way[i]!, q), x: (way[i]!.x + q.x) / 2, y: (way[i]!.y + q.y) / 2 })).sort((a, b) => b.long - a.long).map(({ x, y }) => {
+    const beside = cards.filter((c) => c.top < y + CUT_HIGH * HALF && c.bottom > y - CUT_HIGH * HALF);
+    const left = Math.max(0, ...beside.filter((c) => c.right <= x).map((c) => c.right));
+    const right = Math.min(width, ...beside.filter((c) => c.left >= x).map((c) => c.left));
+    const clear = right - left >= wide;
+    const at = clear ? Math.max(left + wide * HALF, Math.min(right - wide * HALF, x)) : Math.max(wide, left + right) * HALF;
+    return { x, y, shift: Math.round(at - x), free: clear && !beside.some((c) => c.left < x && c.right > x) };
+  });
+  const { x, y, shift } = spots.find((s) => s.free) ?? spots[0]!;
+  return { x, y, shift };
 }

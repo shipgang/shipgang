@@ -6,7 +6,8 @@ import { automaticLocal, localHere, stoppedHere, type Preference } from "./local
 import { pairedAs, projectOf, rememberedIn, storedIn, takeable, whoTakes } from "./remembered";
 import { baseName, nameFrom, ownId, ownName, ownNames } from "./own-name";
 import type { Named } from "../contacts/hooks/names";
-import { channelBusy, channelHost, channelRevision, endChannel, heldNames, listening, startChange, takeKept } from "./channel";
+import { channelBusy, channelHost, channelRevision, endChannel, listening, startChange, takeKept } from "./channel";
+import { heldNames } from "./name-locks";
 
 type Outcome = Awaited<ReturnType<typeof startChange>>;
 

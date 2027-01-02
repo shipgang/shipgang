@@ -13,6 +13,19 @@ Codex and Pi can download packages with `npx`. A [WebSocket profile](/docs/confi
 
 Opening **Sessions** can scan local conversations. Discovery can read names, IDs, process metadata and the Antigravity profile folder. It can query the Codex control socket for session status, run Muse or Orca discovery commands and open Orca’s identity database read-only. A scan sends no invitation.
 
+## What the board shows of a session
+
+For the [board](/docs/web/), ShipGang notes what each Claude Code session on this machine works on:
+
+- your last request and when you sent it;
+- its last four tool calls in this turn, by tool and file, by the description Claude gave the call, or by what it searched for or opened. A command without a description shows its first line, and a question to you its first question;
+- its last answer;
+- what it waits for, as Claude Code names it, such as a permission or a question.
+
+It keeps the first 200 characters of each text and masks text that looks like credentials, but it can miss secrets. It doesn’t note what a call read, wrote or returned, and it doesn’t read Claude Code’s transcripts.
+
+The notes stay in [a private file](/docs/files/#shipgang-home) while the session is open. The board on this machine shows them. ShipGang doesn’t send them to a relay, another machine, an app or a contact.
+
 ## Who receives the task?
 
 - **Send as written** gives the agent your text and the project path. ShipGang doesn’t attach the main chat history. The agent can use its own history, instructions and [accessible files](/docs/access/). Claude can still read activity and reply excerpts through `agent_list`.
@@ -35,6 +48,8 @@ A [terminal invitation](/docs/terminals/) contains a connection ticket. A manual
 ## Your machines
 
 **The relay host can read messages, answers and shared notes.** [Encryption](/docs/machines/#what-is-encrypted) protects the connection. Network observers can still see which machines communicate, when and how much.
+
+The host listens for the other machines on its private addresses until you choose [**Stop hosting**](/docs/machines/#pause-hosting-or-leave), also when Claude Code is closed.
 
 Other joined machines can see the machine name, shared session names, project names and addresses. They may see how recently you typed. The relay keeps a question’s text until the question ends. The relay can keep the answer for five minutes after the recipient reads it. Keep [relay files and backups](/docs/files/#outside-shipgang-home) private.
 

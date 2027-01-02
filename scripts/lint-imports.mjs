@@ -25,13 +25,14 @@ const layers = {
   connector: ["connector", "contacts", "types"],
   relay: ["relay", "sdk"],
   web: ["web", "board", "live", "platform", "messaging", "channel", "sdk", "shared"],
+  hub: ["hub", "web", "board", "channel", "platform", "messaging", "sdk", "shared"],
   sdk: ["sdk"],
 };
 
 function layer(path) {
   const file = path.replace(/^plugin\//, "");
   const [root, part] = file.split("/");
-  if (root === "src" && part === "web") return part;
+  if (root === "src" && (part === "web" || part === "hub")) return part;
   if (file.startsWith("skills/relay-message/scripts/hooks/")) return "hooks";
   if (file.startsWith("test/contacts-example/connector/")) return "connector";
   if (root !== "src") return root;

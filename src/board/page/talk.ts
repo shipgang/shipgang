@@ -5,10 +5,12 @@ import { MINUTE, talkItems } from "./model.ts";
 
 /** Rows shown before one press shows the rest. */
 const ROWS_MAX = 60;
+/** A new row keeps its tint this long; where nothing may move it stands still meanwhile. */
+const TINT_MS = 4000;
 /** Scrolled less than this, the reader is at the top and new rows push in. */
 const READ_FROM = 40;
 
-export type TalkView = { names: ReadonlyMap<string, string>; parties: ReadonlyMap<string, Party>; lit?: string; now: number; hue: (key: string) => number };
+export type TalkView = { names: ReadonlyMap<string, string>; parties: ReadonlyMap<string, Party>; lit?: string; now: number };
 
 export function talker(list: HTMLElement, side: HTMLElement, fresh: HTMLElement, still: MediaQueryList) {
   const cache = new Map<string, HTMLElement>();
@@ -32,7 +34,7 @@ export function talker(list: HTMLElement, side: HTMLElement, fresh: HTMLElement,
 
   function reading(): { el: Element; top: number } | undefined {
     if (top() < READ_FROM) return undefined;
-    const inset = scroller() ? side.getBoundingClientRect().top : (document.getElementById("asks")?.getBoundingClientRect().bottom ?? 0);
+    const inset = scroller() ? side.getBoundingClientRect().top : (document.getElementById("bar")?.getBoundingClientRect().bottom ?? 0);
     const el = [...list.querySelectorAll(".row")].find((row) => row.getBoundingClientRect().bottom > inset);
     return el && { el, top: el.getBoundingClientRect().top };
   }
@@ -77,7 +79,9 @@ export function talker(list: HTMLElement, side: HTMLElement, fresh: HTMLElement,
       if (known.has(item.id) || !painted || view.now - item.row.at >= MINUTE) return;
       arrived.push(item.row);
       landed.push(els[i]!);
-      if (!still.matches) els[i]!.classList.add("in");
+      const el = els[i]!;
+      el.classList.add("in");
+      setTimeout(() => el.classList.remove("in"), TINT_MS);
     });
     known = ids;
     painted = true;

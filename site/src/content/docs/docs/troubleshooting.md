@@ -63,11 +63,11 @@ Replace `<marketplace>` with the listed marketplace. Start a new session. A conn
 
 ## Another machine doesn’t appear on the board
 
-[Check why](/docs/machines/#if-the-other-machine-doesnt-appear), or connect it with the invite line from **Add a machine with an invite**.
+[Check why](/docs/machines/#if-the-other-machine-doesnt-appear), or connect it with the invite line from **Add a machine**.
 
 ## Host does not answer
 
-Open **Machines** on the host. If you chose **Host here**, or pressed **Invite** or **Add a machine with an invite** on the board, keep an interactive Claude Code session open there. If you started the relay in a shell, check that it’s still running.
+Open **Machines** on the host. If you chose **Host here**, or pressed **Invite** or **Add a machine** on the board, keep an interactive Claude Code session open there. If you started the relay in a shell, check that it’s still running.
 
 Check that both machines can reach the same private network. “This machine has neither a Tailscale nor a LAN address now” means the host needs a private network connection. If the address changed, [update the other machines](/docs/relay/#move-or-restore-the-host).
 

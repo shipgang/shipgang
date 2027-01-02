@@ -1,21 +1,30 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { build } from "esbuild";
 import { openGang } from "../sdk/src/gang.ts";
 
 export const root = join(import.meta.dirname, "..");
 export const helper = join(root, "plugin/skills/relay-message/scripts/message.mjs");
-const bundle = await build({ stdin: { contents: 'export * from "./channel.ts"; export * from "./channel-take.ts";', resolveDir: join(root, "plugin/hooks"), loader: "ts" },
+const bundle = await build({ stdin: { contents: 'export * from "./channel.ts"; export * from "./channel-command.ts"; export * from "./channel-take.ts";', resolveDir: join(root, "plugin/hooks"), loader: "ts" },
   bundle: true, format: "esm", write: false });
 const source = "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64");
 export const answer = "mcp__shipgang__submit_answer";
 export const search = "mcp__shipgang__search_project";
 export const waitFor = (t, check, timeout = 7000) => t.waitFor(async () => assert.ok(await check()), { timeout });
+export const gone = pid => { try { process.kill(pid, 0); return false; } catch { return true; } };
+// The background process of this home. Ended as a crash would, every session starts it again.
+export const hubPid = home => { try { return JSON.parse(readFileSync(join(home, ".shipgang/v1/hub/hub.json"), "utf8")).pid; } catch {} };
+export async function crash(t, home) {
+  const pid = hubPid(home);
+  process.kill(pid, "SIGKILL");
+  await waitFor(t, () => gone(pid));
+}
 export const delay = (ms, fn) => { const timer = setTimeout(fn, ms); return { cancel: () => clearTimeout(timer) }; };
 
 export async function setup(t, parent, options = {}) {
@@ -25,9 +34,11 @@ export async function setup(t, parent, options = {}) {
   const path = join(home, "in" + randomUUID().slice(0, 8));
   const server = createServer();
   const children = [];
+  const requests = new Set();
+  let dead = false;
   const hooks = {};
   const tools = [];
-  const { channelCommand, endChannel, channelHooks, takeHooks, grants, updateGrant, scheduleLocal, openPairing, answerAppFromBoard, answerRequest, pairRequests } = await import(source + "#" + randomUUID());
+  const { channelCommand, endChannel, channelHooks, takeHooks, grants, updateGrant, scheduleLocal, openPairing, answerAppFromBoard, answerRequest, pairRequests, channelHost } = await import(source + "#" + randomUUID());
   // The terminal state the contacts hooks keep: the title the person gave and the project's name.
   const named = { alive: { title: options.title }, projectName: options.projectName ?? "project" };
   const on = (event, ...args) => {
@@ -54,7 +65,7 @@ export async function setup(t, parent, options = {}) {
     store, state: { get: async ref => ({ value: state.get(ref.key) }), set: async (ref, value) => { state.set(ref.key, value); return { isSet: true }; } },
     plugin: { root: join(root, "plugin") }, env: { get: async () => path }, fs: { stat: async name => ({ realPath: realpathSync(resolve(home, "project", name)) }) },
     session: { id: async () => sessionId, repo: async () => null, cwd: async () => join(home, "project"), info: async () => ({ isHosted: false }), redact: async text => text },
-    clock: { now: Date.now, after: delay },
+    clock: { now: Date.now, after: delay, sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) },
     tool: {
       register: async spec => {
         const tool = "mcp__shipgang__" + spec.name;
@@ -78,10 +89,25 @@ export async function setup(t, parent, options = {}) {
           async return() { child.kill(); },
         };
       },
-      run(argv, { stdin }) {
-        const { stdout, status } = spawnSync(process.execPath, argv.slice(1), { env, encoding: "utf8", input: stdin, timeout: 3500 });
-        return { exitCode: status, stdout };
-      },
+      run: (argv, { stdin = "", timeoutMs }) => new Promise(resolve => {
+        const child = execFile(process.execPath, argv.slice(1), { env, encoding: "utf8", timeout: timeoutMs }, (error, stdout) => resolve({ exitCode: error ? 1 : 0, stdout }));
+        children.push(child);
+        child.stdin.on("error", () => {}).end(stdin);
+      }),
+    },
+    http: {
+      fetch: (url, { method, body, socketPath, timeoutMs }) => new Promise((resolve, reject) => {
+        const req = request({ socketPath, path: new URL(url).pathname, method, agent: false, timeout: timeoutMs }, async res => {
+          try {
+            let text = "";
+            for await (const part of res.setEncoding("utf8")) text += part;
+            resolve({ status: res.statusCode, ok: res.statusCode === 200, text });
+          } catch (error) { reject(error); }
+        });
+        requests.add(req);
+        req.on("error", reject).on("timeout", () => req.destroy(new Error("Timed out"))).on("close", () => requests.delete(req)).end(body);
+        if (dead) req.destroy(new Error("Session ended"));
+      }),
     },
     ui: { invalidate() {}, toasts: [], toast(text) { this.toasts.push(text); } },
   };
@@ -91,8 +117,14 @@ export async function setup(t, parent, options = {}) {
   const cleanup = parent?.cleanup ?? [];
   if (!parent) t.after(async () => {
     try { await Promise.all(cleanup.map(close => close())); }
-    finally { rmSync(home, { recursive: true, force: true }); }
+    finally {
+      const pid = hubPid(home);
+      if (pid && !gone(pid)) { process.kill(pid, "SIGKILL"); await waitFor(t, () => gone(pid)); }
+      rmSync(home, { recursive: true, force: true });
+    }
   });
+  // A wake no test reads would keep the server open.
+  server.on("connection", socket => cleanup.push(() => socket.destroy()));
   cleanup.push(async () => {
     await endChannel($).catch(() => {});
     await Promise.all(children.map(async child => {
@@ -160,10 +192,13 @@ export async function setup(t, parent, options = {}) {
     $.clock.after = delay;
     await task();
   }
-  return { $, hooks, start, cleanup, home, client, pair, arrive, question, sessionId, children, named, state, grants: () => grants($),
+  const breakOff = () => { for (const req of requests) req.destroy(new Error("Broken off")); };
+  // As when its claude is killed: nothing is said, its requests just end.
+  const die = () => { dead = true; breakOff(); };
+  return { $, hooks, start, die, breakOff, cleanup, home, client, pair, arrive, question, sessionId, children, named, state, grants: () => grants($),
     change: (view, choice) => updateGrant($, view, choice), run: args => channelCommand($, args), end: reason => endChannel($, reason),
     boardAnswer: (id, allow) => answerAppFromBoard($, id, allow, Date.now()),
-    pairHere: name => openPairing($, name), answer: (id, allowed) => answerRequest($, id, allowed), requests: () => pairRequests() };
+    pairHere: name => openPairing($, name), answer: (id, allowed) => answerRequest($, id, allowed), requests: () => pairRequests(), host: () => channelHost() };
 }
 
 // Claude Code submits a held message, then starts its turn.

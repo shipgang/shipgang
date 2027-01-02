@@ -1,9 +1,9 @@
 ---
 title: "Run a relay without Claude"
-description: "Keep your machines connected without an open Claude session, distribute a join file or replace the host’s key."
+description: "Run the host on a machine where nobody opens Claude Code, distribute a join file or replace the host’s key."
 ---
 
-Run the relay in a shell to keep your machines connected when Claude Code closes. For a host where you leave Claude open, use [Host here](/docs/machines/#connect-from-the-machines-tab) instead.
+[Host here](/docs/machines/#connect-from-the-machines-tab) keeps your machines connected after Claude Code closes, until you log out or restart the host. Run the relay yourself on a machine where nobody opens Claude Code after a restart, or where only SDK apps run.
 
 ## Start the relay
 

@@ -1,10 +1,10 @@
 // The owner's calls for invites, as the Machines page of the machine that hosts makes them.
-import { hostname, networkInterfaces } from "node:os";
+import { networkInterfaces } from "node:os";
+import { machineName } from "../../sdk/src/machine-name.ts";
 import { inviteWord } from "../../sdk/src/invite.ts";
 import { kindOf } from "../../sdk/src/relay.ts";
 import { showCode } from "./invites.ts";
 import type { Members } from "./members.ts";
-import { machineName } from "./words.ts";
 
 type Route = (d: Record<string, unknown>) => object;
 type Where = () => { hosts: string[]; port: number; pin: string };
@@ -20,8 +20,7 @@ const bridged = (a: string) => Object.entries(networkInterfaces()).some(([name, 
 /** Tailscale, then the LAN, then bridges; IPv4 before IPv6 in each. */
 const rank = (a: string) => (kindOf(a) === "tailscale" ? 0 : bridged(a) ? 4 : 2) + (a.includes(":") ? 1 : 0);
 
-export function inviteRoutes(members: Members, where: Where, say: (text: string) => void): Record<string, Route> {
-  let host = machineName(hostname().split(".")[0]);
+export function inviteRoutes(members: Members, where: Where, say: (text: string) => void, host: string): Record<string, Route> {
   // What others reach it at; a relay that listens on this machine alone can be joined only from here.
   const invited = () => {
     const { hosts } = where();

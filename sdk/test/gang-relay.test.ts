@@ -139,12 +139,14 @@ test("an empty or cut kept membership is named, not a raw JSON error", async () 
 test("one membership per account: apps share it, name@this machine is found here, and it is used again without a line", async () => {
   const home = machine();
   const relays = join(home, ".shipgang", "v1", "relays");
+  writeFileSync(join(home, ".shipgang-machines", "name"), "192\n");
   const [svc, asker] = await Promise.all([gang("svc", home), gang("asker", home)]);
   await Promise.all([svc.list(), asker.list()]);
   await svc.receive(question => "svc: " + question.text, { machines: true });
   assert.equal(readdirSync(relays).length, 1, "two apps that started at once keep one membership");
   const elsewhere = await gang("asker", machine());
   const far = await fullName(elsewhere, "svc");
+  assert.equal(far, "svc@192", "the machine name the person chose wins over the system name");
   assert.equal((await elsewhere.list()).find(c => c.name === far)?.id, undefined, "a contact through the relay has no id");
   assert.deepEqual(await asker.ask(far, "here?"), { state: "answered", text: "svc: here?", shown: "yes" }, "name@this machine is this machine");
   const lineOnly = machine(false);

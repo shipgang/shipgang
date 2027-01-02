@@ -18,8 +18,9 @@ export type Reply = { status: number; body?: unknown };
 /** address and group are this terminal's own at the relay, from its last receive; held are its claims, by message id. */
 export type Relay = { terminal: string; removed: boolean; refused?: boolean; busy?: string; stop?: () => void; wake?: () => void;
   under?: string; atRelay?: { done: Promise<void>; resolve: () => void };
-  ask?: AsyncGenerator<unknown, unknown>; asked?: Promise<unknown>; unlisted?: string; child?: { stop: () => void; ready: Promise<boolean> }; hostSaid?: string;
-  hostWait?: { ms: number; until: number }; address?: string; routesAt?: number; group?: string; held: Map<string, { claim: string; kind: string; shown?: true }>; waits?: boolean;
+  ask?: AsyncGenerator<unknown, unknown>; asked?: Promise<unknown>; unlisted?: string;
+  /** Where ShipGang's background process listens, once asked for. */
+  hub?: string; address?: string; routesAt?: number; group?: string; held: Map<string, { claim: string; kind: string; shown?: true }>; waits?: boolean;
   listed: Map<string, { name: string; note?: string }>;
   /** This machine's open ask as last read, which the page draws from. */
   knocking?: Ask & Asked; knockSaid?: string };

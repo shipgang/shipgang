@@ -176,6 +176,51 @@ test("a contact with a space in its name, such as an app, has its card, its row 
   assert.deepEqual(said(b), [["c:app:Deploy bot", "shop-api", "Deployed."]]);
 });
 
+test("a session's work shows on its own machine's board, and nothing it gives other machines carries it", async t => {
+  const lan = await lanRelay(t);
+  const [mini, studio] = [computer(t), computer(t)];
+  const [api, billing] = [await mini.open("api", "shop-api"), await studio.open("bill", "billing")];
+  await api.slash("join " + lan.address + " " + lan.firstCode + " " + lan.pin + " mini");
+  await billing.slash("join " + lan.address + " " + await lan.newCode() + " " + lan.pin + " studio");
+  const sent = [];
+  const { spawn, run } = api.mine.$.process;
+  api.mine.$.process = { spawn: a => { sent.push(JSON.stringify(a)); return spawn(a); }, run: (...a) => { sent.push(JSON.stringify(a)); return run(...a); } };
+  const reports = [];
+  const { call } = api.mine.$.mcp;
+  api.mine.$.mcp = { call: (server, tool, body) => { reports.push(body); return call(server, tool, body); } };
+  const work = async () => (await mini.board()).parties.find(p => p.name === "shop-api").work;
+
+  await api.type("Change the zebra invoice");
+  const ended = Promise.withResolvers();
+  const edit = api.dispatch("tool.call", { tool: "Edit", file_path: "/work/shop-api/src/zebra.ts", new_string: "okapi" }, () => ended.promise);
+  await api.dispatch("tool.call", { tool: "Bash", command: "npm test\n# okapi", description: "Run the zebra tests", agentId: "a1" }, async () => ({ result: "ran" }));
+  await api.use("Bash", { command: "npm run zebra\n# okapi" });
+  await api.use("mcp__plugin_shipgang_shipgang__agent_send", { text: "okapi" });
+  await mini.m.advance(1000);
+  const during = await work();
+  assert.equal(during.asked.text, "Change the zebra invoice");
+  assert.deepEqual(during.tools, [{ text: "Edit src/zebra.ts", on: true }, { text: "Bash: npm run zebra" }, { text: "shipgang: agent_send" }]);
+
+  ended.resolve({ result: "ran" });
+  await edit;
+  await api.dispatch("turn.complete", { turnId: api.turn, reason: "answer", answer: "## Done\n**The zebra invoice** is changed." }, async () => ({}));
+  await api.report({ takes: true });
+  await mini.board();
+  await mini.m.advance(POLL * 2);
+  await api.mine.part.watchMachines(api.mine.$, api.mine);
+  await studio.m.advance(POLL * 2);
+  const after = await work();
+  assert.deepEqual([after.tools, after.answer.text], [[], "Done The zebra invoice is changed."]);
+  assert.match((await api.use(TOOL, { to: "billing@studio", text: "Which port?" })).result, /^Sent/);
+  await studio.m.advance(POLL * 2);
+
+  assert.ok(reports.some(r => r.work) && reports.some(r => r.machines));
+  assert.ok(!JSON.stringify(reports).includes("okapi"), "what a call was given stays in the session");
+  for (const r of reports) assert.ok(!JSON.stringify({ ...r, work: undefined }).includes("zebra"), "only the part for this board has it");
+  assert.ok(sent.length && !sent.some(s => s.includes("zebra")), "no request to the relay");
+  assert.ok(!JSON.stringify(await studio.board()).includes("zebra"));
+});
+
 test("the machines are back after a newer session told of them and closed before this one looked again", async t => {
   const lan = await lanRelay(t);
   const [mini, studio] = [computer(t), computer(t)];

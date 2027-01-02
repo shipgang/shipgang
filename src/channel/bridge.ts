@@ -8,7 +8,7 @@ import { hiddenCharacters } from "../../plugin/shared/characters.ts";
 import { redact } from "../redaction.ts";
 
 export type Dispatch = "queued" | "refused" | "busy" | "unknown";
-type Open = { claim: string; wake: string; message: Delivery; ticket?: string; entered?: boolean; shown?: boolean; closing?: boolean; late?: ReturnType<typeof setTimeout> };
+type Open = { claim: string; wake: string; message: Delivery; ticket?: string; entered?: boolean; shown?: boolean; answered?: boolean; closing?: boolean; late?: ReturnType<typeof setTimeout> };
 
 const HOLD_MS = 25_000;
 const INSTANCE_BYTES = 16;
@@ -16,6 +16,8 @@ const PAUSE_MS = 1_000;
 // The host ends a question at its deadline, and a loaded machine can stall this loop over that moment:
 // the busy end goes out this long before, or a quarter of what is left of a short question.
 const BEFORE_DEADLINE_MS = 400;
+// An app that never comes for its answer.
+const UNREAD_MS = 600_000;
 const unavailable = { error: "unavailable" };
 const invalid = { error: "invalid" };
 // Cut at a whole character: half an emoji is text the host refuses.
@@ -31,15 +33,22 @@ export function bridge(host: Host, name: string, dispatch: (wake: string) => Pro
   let open: Open | undefined;
   let taking = false;
   const decisions = new Set<Promise<Open | undefined>>();
+  // Answers their app has not read yet, by question: when each was given.
+  const unread = new Map<string, number>();
   const call = (body: Record<string, unknown>, signal?: AbortSignal) => host.handle(self, { v: 1, ...body }, signal) as Promise<Record<string, unknown>>;
 
   // The question stays open until the host has taken its end, so a refused finish can still be closed another way.
   async function finish(entry: Open, outcome: FinishOutcome, text?: string) {
     hold.abort();
     const done = await call({ op: "finish", claim: entry.claim, outcome, ...text !== undefined && { text } });
-    const taken = !("error" in done);
-    if (taken) settle(entry);
-    return taken;
+    if ("error" in done) return false;
+    settle(entry);
+    if (outcome !== "answered") return true;
+    // Concurrent replies get the same winning snapshot, without the text for an inbox.
+    if (done.state !== "answered" || entry.answered || (done.text !== undefined && done.text !== text)) return false;
+    entry.answered = true;
+    if (done.text !== undefined) unread.set(entry.message.id, Date.now());
+    return true;
   }
 
   function settle(entry: Open) {
@@ -48,7 +57,7 @@ export function bridge(host: Host, name: string, dispatch: (wake: string) => Pro
   }
 
   // A claim whose turn never began was not read by anyone: busy lets the app ask again.
-  async function unread(entry: Open) {
+  async function untaken(entry: Open) {
     entry.closing = true;
     if (!await finish(entry, "busy").catch(() => false)) entry.closing = false;
   }
@@ -75,7 +84,7 @@ export function bridge(host: Host, name: string, dispatch: (wake: string) => Pro
       // Before the host's deadline, which would end it as maybe shown.
       const left = m.deadline - Date.now();
       entry.late = setTimeout(() => {
-        if (open === entry && !entry.entered) void unread(entry);
+        if (open === entry && !entry.entered) void untaken(entry);
       }, Math.max(0, left - Math.min(BEFORE_DEADLINE_MS, left / 4)));
       return entry;
     } finally {
@@ -176,12 +185,17 @@ export function bridge(host: Host, name: string, dispatch: (wake: string) => Pro
   const running = loop();
   return {
     ops,
+    busy() {
+      for (const [id, at] of unread) if (Date.now() - at > UNREAD_MS) unread.delete(id);
+      return !!open || taking || decisions.size > 0 || unread.size > 0;
+    },
+    read: (id: string) => { unread.delete(id); },
     async close() {
       stop.abort();
       await running;
       // A message the last receive returned is claimed or ended before this receiver goes.
       await Promise.allSettled(decisions);
-      if (open && !open.entered) await unread(open);
+      if (open && !open.entered) await untaken(open);
       if (open) clearTimeout(open.late);
       await call({ op: "close", instance }).catch(() => {});
     },

@@ -37,7 +37,8 @@ function parse(argv: string[]): Options & { command: Command; rest: string[] } {
   const { values: v, positionals: [first = "start", ...rest] } = parseArgs({ args: argv, allowPositionals: true, options: {
     port: { type: "string", default: String(PORT) }, listen: { type: "string", multiple: true, default: [] },
     state: { type: "string", default: join(homedir(), ".shipgang-machines", "relay.json") },
-    // As ShipGang starts it from a Claude Code session of the machine that chose to host; not for a shell.
+    // As ShipGang's background process starts it on the machine that chose to host; not for a shell.
+    // instance: only a session of 0.8 that hosts says it. Remove after 0.9.0, with all it does here.
     hosted: { type: "boolean", default: false }, instance: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
   const port = /^\d+$/.test(v.port) ? Number(v.port) : NaN;
   if (!(port <= MAX_PORT)) throw new Error("The port is a number from 0 to " + MAX_PORT + ", not " + v.port + ".");
@@ -93,8 +94,8 @@ function banner(r: Relay, hosted: boolean) {
     + "\nThe relay keeps running until you stop it (Ctrl+C).";
 }
 
-/** Each second: machines of the join file silent for a week and idle terminals go; a relay a session started ends once Stop hosting
- * changed the choice, once that session is gone, and once its addresses changed, so the next one starts on the right ones. */
+/** Each second: machines of the join file silent for a week and idle terminals go; a hosted relay ends once Stop hosting
+ * changed the choice, once what started it is gone, and once its addresses changed, so the next one starts on the right ones. */
 function supervise(o: Options, r: Relay, parent: number) {
   const moved = () => { const now = addresses([]); return !now.includes(r.reach) || now.some(a => !r.hosts.includes(a)); };
   // Claude Code ends a session's processes before its hooks run, so the relay closes that session's receiver itself.

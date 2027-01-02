@@ -1,7 +1,7 @@
 // The relay as one route: found from a join line or the join file, joined once, kept as a member key in a 0600 file.
 import { readdir } from "node:fs/promises";
-import { hostname } from "node:os";
 import { join } from "node:path";
+import { defaultMachineName, givenMachineName } from "./machine-name.ts";
 import { INVITE_PREFIX } from "./invite.ts";
 import { joinRelay, parseJoinFile, parseJoinLine, reachInvite, relayCall, routeOf, type JoinFile, type JoinLine, type RelayTarget } from "./relay.ts";
 import { createSecret, folderOf, pinHash, readJoinFile, readSecret, relayPath, writeSecret } from "./local-files.ts";
@@ -84,9 +84,6 @@ export function rejoin(e: ShipGangError): ShipGangError {
 const waiting = (where: JoinLine | JoinFile) => (code: string) => console.error("ShipGang: waiting for the person at "
   + ("name" in where && where.name ? where.name : where.host + ":" + where.port) + " to accept this machine" + (code ? "; both screens show " + code : "") + ".");
 
-// The relay shows a member by the name it asked for, so a person reads name@machine.
-const machineName = () => hostname().split(".")[0]?.toLowerCase() || "machine";
-
 export class RelayLink {
   readonly #app: string;
   readonly #home: string;
@@ -145,7 +142,7 @@ export class RelayLink {
     }
     const kept = saved(path, text, where.pin);
     if (!kept) throw new ShipGangError("invalid", path + " does not hold a membership of this relay; delete it to join again");
-    const { key, member, routes: told } = await this.#joinWith(where, kept.key, text !== JSON.stringify(fresh));
+    const { key, member, routes: told } = await this.#joinWith(where, kept, text !== JSON.stringify(fresh));
     const routes = told === undefined ? kept.routes : routesIn(told);
     const m = { ...kept, host: where.host, port: where.port, key, member, ...routes?.length && { routes } };
     // Fields this version does not know stay: the plugin keeps its own in the same file.
@@ -158,13 +155,14 @@ export class RelayLink {
 
   // Removed stays removed for the joins an app makes by itself, else remove would mean nothing; a join the person
   // gives on purpose gets a new key. The relay refuses a removed key before it reads the code, so the code still works.
-  async #joinWith(where: JoinLine | JoinFile, key: string, kept: boolean): Promise<{ key: string; member: string; routes?: unknown }> {
+  async #joinWith(where: JoinLine | JoinFile, { key, member }: Membership, kept: boolean): Promise<{ key: string; member: string; routes?: unknown }> {
+    const name = member || givenMachineName(join(this.#home, ".shipgang-machines")) || await defaultMachineName();
     try {
-      return await joinRelay(where, machineName(), key, waiting(where));
+      return await joinRelay(where, name, key, waiting(where));
     } catch (e) {
       if (!kept || !(e instanceof ShipGangError) || e.reason !== "denied") throw e;
       if (typeof this.#option !== "string") throw rejoin(e);
-      return joinRelay(where, machineName(), undefined, waiting(where));
+      return joinRelay(where, name, undefined, waiting(where));
     }
   }
 

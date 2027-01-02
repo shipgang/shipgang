@@ -40,7 +40,7 @@ test("plugin, relay, package and runtime versions agree", () => {
   const lock = JSON.parse(read("package-lock.json"));
   assert.equal(lock.version, version);
   assert.equal(lock.packages[""].version, version);
-  for (const path of ["src/index.ts", "src/acp/link.ts"]) {
+  for (const path of ["src/index.ts", "src/acp/link.ts", "src/hub/main.ts"]) {
     assert.ok(read(path).includes('name: "shipgang", version: "' + version + '"'), path);
   }
 });
@@ -56,7 +56,7 @@ test("building a checkout with spaces from another cwd emits all executables", t
   const out = join(base, "build output");
   const result = spawnSync(process.execPath, [build, out], { cwd: tmpdir(), encoding: "utf8", timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "board", "channel.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "orca.mjs", "relay.mjs", "relay.mjs.LICENSE.txt", "report.mjs", "server.mjs", "watch.mjs", "web.mjs", "worker.mjs"]);
+  assert.deepEqual(readdirSync(out).sort(), ["THIRD_PARTY_NOTICES.txt", "board", "build.json", "channel.mjs", "hub.mjs", "intent.mjs", "live.mjs", "live.mjs.LICENSE.txt", "message.mjs", "orca.mjs", "relay.mjs", "relay.mjs.LICENSE.txt", "report.mjs", "server.mjs", "watch.mjs", "worker.mjs"]);
 });
 
 test("committed bundles match src (run npm run build)", async () => {

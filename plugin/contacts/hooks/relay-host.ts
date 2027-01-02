@@ -1,20 +1,20 @@
 import type { EngineInterface } from "claude-code";
 import type { Here } from "./deliver";
+import { askHub, startHub } from "./hub";
 import { homeOf } from "./membership";
 import { RELAY_NAME, STATE_FILE } from "./relay-file";
 import { joinRelay } from "./relay-join";
 import { at, denied, failure, HELLO, joined, kick, post, v1, type Failure, type Joined, type Relay } from "./relay-net";
 import { PIN, PORT, PROBE_MS, tailscale } from "./relay-where";
 
-// The port is the lock: only one session can host, and the relay watches the shared Stop choice.
+// The relay watches the shared Stop choice itself.
 
 const CHOICE = "/.shipgang-machines/host";
 const ROUNDS = 4;
 // Give the relay’s one-second host-choice poll time to observe Stop.
 const ENDS_MS = 300;
 const ENDS = 10;
-const PAUSE_MS = 4000;
-const PAUSE_MAX_MS = 60_000;
+const START_MS = 10_000;
 
 export type Hosting =
   | { state: "off"; stopped: boolean; previous: boolean }
@@ -54,48 +54,25 @@ async function ask($: EngineInterface, o: Own, path: string): Promise<{ pin?: st
   } catch (error) { return failure(error); }
 }
 
-function start($: EngineInterface, relay: Relay) {
-  const child = $.process.spawn({ argv: ["node", $.plugin.root + "/dist/relay.mjs", "--hosted", "--instance", relay.terminal] });
-  let ready!: (up: boolean) => void, stopped = false;
-  relay.child = {
-    stop: () => {
-      stopped = true;
-      void (child as AsyncGenerator<unknown, unknown>).return(undefined).catch(() => undefined);
-    },
-    ready: new Promise(resolve => { ready = resolve; }),
-  };
-  void (async () => {
-    let said = "", code: number | null = 1, up = false;
-    try {
-      for (;;) {
-        const piece = await child.next();
-        if (piece.done) {
-          code = piece.value.code;
-          break;
-        }
-        if (piece.value.stream === "stderr") said = piece.value.text;
-        // The relay announces its listening addresses on stdout.
-        else {
-          up = true;
-          ready(true);
-        }
-      }
-    } catch { said = NO_NODE; }
-    relay.child = undefined;
-    // Exit 2 is the relay’s port-in-use signal.
-    relay.hostSaid = stopped || code === 0 || code === null ? undefined : code === 2 ? TAKEN : said.trim().split("\n").at(-1) || "The relay stopped by itself.";
-    const ms = up || !relay.hostSaid || code === 2 ? 0 : Math.min(PAUSE_MAX_MS, 2 * (relay.hostWait?.ms ?? PAUSE_MS / 2));
-    relay.hostWait = ms ? { ms, until: await $.clock.now() + ms } : undefined;
-    ready(false);
-  })();
+/** ShipGang's background process runs the relay, so it outlives this session. Undefined while the relay still starts. */
+async function startHost($: EngineInterface, relay: Relay): Promise<string | undefined> {
+  const path = await $.env.get("PATH");
+  const press = async () => askHub($, relay.hub ??= await startHub($), "/relay/host", { path }, START_MS);
+  try {
+    const { taken, say } = await press().catch(() => { relay.hub = undefined; return press(); }) as { taken?: boolean; say?: string };
+    return taken ? TAKEN : say;
+  } catch (error) {
+    relay.hub = undefined;
+    const { message } = error as Error;
+    return /ENOENT|not found/i.test(message) ? NO_NODE : message;
+  }
 }
 
+/** While this machine hosts, its background process must run: after an update or a crash the next session starts it again. */
 export async function tend($: EngineInterface, relay: Relay) {
-  if (relay.child || await choice($) !== "on") return;
-  if (relay.hostWait && await $.clock.now() < relay.hostWait.until) return;
-  const o = await own($);
-  if (o && await ask($, o, "/hello") !== "down") return;
-  start($, relay);
+  if (await choice($) !== "on") return;
+  const { hub } = relay;
+  if (!hub || !await askHub($, hub, "/hello", {}, PROBE_MS).then(() => true, () => false)) relay.hub = await startHub($);
 }
 
 export async function hosting($: EngineInterface, _here: Here, relay: Relay): Promise<Hosting> {
@@ -107,13 +84,12 @@ export async function hosting($: EngineInterface, _here: Here, relay: Relay): Pr
   if (mark !== "on") return off;
   const got = o ? await ask($, o, "/admin/hosting") : "down";
   if (typeof got === "object") {
-    relay.hostSaid = undefined;
     if (got.pin !== o!.pin) return { state: "error", say: FOREIGN(at(o!.base)) };
     return got.hosted ? { state: "on", pin: got.pin } : off;
   }
   if (got !== "down") return { state: "error", say: got === "other" ? FOREIGN(at(o!.base)) : denied(got, o!.base) };
-  if (!relay.child) start($, relay);
-  return relay.hostSaid ? { state: "error", say: relay.hostSaid } : { state: "starting" };
+  const say = await startHost($, relay);
+  return say ? { state: "error", say } : { state: "starting" };
 }
 
 export async function relayHere($: EngineInterface, j: Joined) {
@@ -138,12 +114,8 @@ export async function hostHere($: EngineInterface, here: Here, relay: Relay): Pr
     if (before !== "on" && !up) await $.fs.write(home + CHOICE, "off\n").catch(() => undefined);
     return { ok: false, say };
   };
-  relay.hostSaid = undefined;
   let h = await hosting($, here, relay);
-  for (let i = 0; i < ROUNDS && (h.state === "starting" || (h.state === "error" && h.say === TAKEN)); i++) {
-    await relay.child?.ready;
-    h = await hosting($, here, relay);
-  }
+  for (let i = 0; i < ROUNDS && (h.state === "starting" || (h.state === "error" && h.say === TAKEN)); i++) h = await hosting($, here, relay);
   const o = await own($);
   if (h.state === "off" && o) return no("The relay at " + at(o.base) + " was started by hand or as a service, so ShipGang does not run it. Join it with the line its code command prints: npm exec --package=@shipgang/sdk -- shipgang-relay code.");
   if (h.state !== "on") return no(h.state === "error" ? h.say : "The relay did not answer after its start. Press Host here again.");

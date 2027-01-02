@@ -12,7 +12,7 @@ import { text } from "../live/reader.ts";
 import { isRecord } from "../../sdk/src/protocol.ts";
 
 // Coalesce file changes without skipping the board’s ten-second rescan.
-const CACHE_MS = 5000;
+const CACHE_MS = 9000;
 const OPEN_MS = 5000;
 // On Linux /usr/bin/orca is a screen reader, not the terminal host.
 export function orcaPath(env: NodeJS.ProcessEnv, platform = process.platform) {

@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
-import { get } from "node:http";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { get, request } from "node:http";
+import { connect, Server } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { openBoard } from "../src/board/board.ts";
-import { serve } from "../src/web/http.ts";
+import { alive } from "../src/platform/processes.ts";
+import { readPage, serve } from "../src/web/http.ts";
+import { boardServer } from "../src/web/server.ts";
 import { clearRedirects, redirectPath, redeemed } from "../src/web/redirect.ts";
 import { orcaPath, show, webHost } from "../src/web/orca.ts";
 import { file, folder, uuid } from "./board-fixture.ts";
@@ -40,7 +43,7 @@ test("only the empty entry document accepts a file navigation; board actions nee
   const { dir, put } = folder(t);
   for (const n of [1, 2]) put(uuid(n) + ".json", file(n, { takes: true }));
   const page = assets(dir);
-  const web = await serve(page, changed => openBoard(webHost(async () => null), { home: dir, changed, claude: async () => [] }), () => {});
+  const web = await serve(readPage(page), changed => openBoard(webHost(async () => null), { home: dir, changed, claude: async () => [] }), () => {});
   t.after(web.close);
   const url = new URL(web.launch(dir));
   const path = redirectPath(dir, url.href);
@@ -103,7 +106,7 @@ test("only the empty entry document accepts a file navigation; board actions nee
 
 test("the built board page holds nothing the server's CSP refuses: no style attribute, no inline style or script", async t => {
   const { dir } = folder(t);
-  const web = await serve(join(import.meta.dirname, "../plugin/dist/board"), changed => openBoard(webHost(async () => null), { home: dir, changed, claude: async () => [] }), () => {});
+  const web = await serve(readPage(join(import.meta.dirname, "../plugin/dist/board")), changed => openBoard(webHost(async () => null), { home: dir, changed, claude: async () => [] }), () => {});
   t.after(web.close);
   const { cookie, base } = await enter(new URL(web.launch(dir)));
   const page = await fetch(base, { headers: { cookie } });
@@ -121,7 +124,7 @@ test("a live EventSource gets revisions and keeps the server alive until the las
   const idle = 200;
   const done = Promise.withResolvers<void>();
   let notify!: (n: number) => void;
-  const web = await serve(assets(dir), changed => {
+  const web = await serve(readPage(assets(dir)), changed => {
     notify = changed;
     return openBoard(webHost(async () => null), { home: dir, changed, claude: async () => [] });
   }, done.resolve, idle);
@@ -147,40 +150,150 @@ test("a live EventSource gets revisions and keeps the server alive until the las
   await assert.rejects(fetch(base, { headers: { cookie } }));
 });
 
-test("concurrent commands and a second plugin copy share one private server, regardless of stale pid metadata", async t => {
+/** A plugin folder with the built program, in a home of its own. */
+function installed(t: TestContext) {
   const { dir } = folder(t);
-  assets(dir);
-  const bin = join(dir, "web.mjs");
-  copyFileSync(join(import.meta.dirname, "../plugin/dist/web.mjs"), bin);
-  const env = { HOME: dir, SHIPGANG_ORCA: join(dir, "missing"), SSH_CONNECTION: "remote" };
-  const root = join(dir, ".shipgang/v1/web");
-  const state = join(root, "server.json");
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  writeFileSync(state, JSON.stringify({ pid: process.pid, started: 1, port: 1 }));
-  const launch = async (path: string) => {
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [path], { env, timeout: 8000 });
+  const plugin = join(dir, "plugin");
+  mkdirSync(plugin);
+  assets(plugin);
+  const bin = join(plugin, "hub.mjs");
+  for (const name of ["hub.mjs", "relay.mjs"]) copyFileSync(join(import.meta.dirname, "../plugin/dist", name), join(plugin, name));
+  const built = (at: number, where = plugin) => writeFileSync(join(where, "build.json"), JSON.stringify({ built: at }));
+  built(1000);
+  const env = { HOME: dir, SHIPGANG_ORCA: join(dir, "missing"), SSH_CONNECTION: "remote", SESSION_SECRET: "stays" };
+  const root = join(dir, ".shipgang/v1");
+  const web = join(root, "web");
+  mkdirSync(web, { recursive: true, mode: 0o700 });
+  const launch = async (path = bin) => {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [path, "web"], { env, timeout: 30_000 });
     assert.equal(stderr, "");
     return new URL(stdout.split(" ").at(-1)!);
   };
-  const urls = await Promise.all([launch(bin), launch(bin), launch(bin)]);
-  const saved = JSON.parse(readFileSync(state, "utf8"));
-  assert.ok(saved.pid > 1 && saved.pid !== process.pid && saved.started > 1);
-  const change = watch(root);
-  t.after(() => change.close());
-  try {
-    assert.deepEqual(Object.keys(saved).sort(), ["pid", "port", "started"]);
-    assert.equal(statSync(state).mode & 0o777, 0o600);
-    const other = join(dir, "second/web.mjs");
-    mkdirSync(join(dir, "second"));
-    copyFileSync(bin, other);
-    urls.push(await launch(other));
-    assert.ok(urls.every(u => u.port === String(saved.port)));
-    assert.equal(new Set(urls.map(u => u.hash)).size, urls.length);
-    await Promise.all(urls.map(enter));
-  } finally {
-    const stopped = once(change, "change", { signal: AbortSignal.timeout(3000) });
-    process.kill(saved.pid, "SIGTERM");
-    await stopped;
+  // As the program does: the whole path can be too long for a socket.
+  const near = async <T>(name: string, use: (path: string) => Promise<T>) => {
+    const before = process.cwd();
+    process.chdir(join(root, name));
+    try { return await use("./" + (name === "hub" ? "hub.sock" : "open.sock")); } finally { process.chdir(before); }
+  };
+  const hello = () => near("hub", async socketPath => {
+    const [response] = await once(request({ socketPath, path: "/hello", method: "POST", agent: false }).end("{}"), "response");
+    return JSON.parse((await response.toArray()).join("")) as { pid: number };
+  });
+  t.after(async () => { try { process.kill((await hello()).pid, "SIGKILL"); } catch {} });
+  return { dir, bin, plugin, web, launch, near, hello, built };
+}
+const answer = async (path: string) => (await connect(path).toArray()).join("");
+
+test("concurrent commands and a second plugin copy share one background process and one board", async t => {
+  const { dir, launch, hello, near, web } = installed(t);
+  const urls = await Promise.all([launch(), launch(), launch()]);
+  const { pid } = await hello();
+  const other = join(dir, "second/hub.mjs");
+  cpSync(join(dir, "plugin"), join(dir, "second"), { recursive: true });
+  urls.push(await launch(other));
+  // What a session of 0.8 does: it connects and reads an address.
+  urls.push(new URL(await near("web", answer)));
+  assert.equal(new Set(urls.map(u => u.port)).size, 1);
+  assert.equal(new Set(urls.map(u => u.hash)).size, urls.length);
+  assert.equal((await hello()).pid, pid);
+  await Promise.all(urls.map(enter));
+  process.kill(pid, "SIGTERM");
+  const end = Date.now() + 5000;
+  // oxlint-disable-next-line no-await-in-loop -- polls another process
+  while (existsSync(join(web, "open.sock")) && Date.now() < end) await delay(20);
+  assert.ok(!existsSync(join(web, "open.sock")));
+});
+
+test("the background process asks the session's own claude, with what that session passed and nothing else of it; its page outlives the plugin folder", async t => {
+  const { dir, plugin, launch } = installed(t);
+  const seen = join(dir, "seen");
+  mkdirSync(join(dir, ".local/bin"), { recursive: true });
+  writeFileSync(join(dir, ".local/bin/claude"), "#!/bin/sh\n/usr/bin/env > '" + seen + "'\necho '[]'\n", { mode: 0o700 });
+  const first = await launch();
+  rmSync(plugin, { recursive: true });
+  const { base, cookie, ask } = await enter(first);
+  assert.equal(await (await fetch(base + "board.js", { headers: { cookie } })).text(), "board.js");
+  assert.equal((await ask("board")).status, 200);
+  const env = readFileSync(seen, "utf8");
+  assert.match(env, new RegExp("^HOME=" + dir + "$", "m"));
+  assert.doesNotMatch(env, /SESSION_SECRET|SSH_CONNECTION/);
+});
+
+test("beside ShipGang 0.8.1 one board opens, whichever came first, and the one that runs keeps its pages", async t => {
+  for (const first of ["0.8.1", "this one"]) {
+    const { dir, launch, hello } = installed(t);
+    const old = join(dir, "old");
+    mkdirSync(old);
+    assets(old);
+    copyFileSync(join(import.meta.dirname, "released/0.8.1/web.mjs"), join(old, "web.mjs"));
+    const starts = [() => launch(join(old, "web.mjs")), () => launch()];
+    if (first !== "0.8.1") starts.reverse();
+    // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
+    const a = await starts[0]!(), b = await starts[1]!();
+    assert.equal(a.port, b.port, first);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const { base, cookie } = await enter(a);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    assert.equal((await fetch(base, { headers: { cookie } })).status, 200, first);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const state = JSON.parse(readFileSync(join(dir, ".shipgang/v1/web/server.json"), "utf8")), { pid } = await hello();
+    assert.equal(state.pid === pid, first !== "0.8.1");
+    if (state.pid !== pid) process.kill(state.pid, "SIGTERM");
+  }
+});
+
+test("no cookie of an earlier server is ever accepted, since anyone can hear it on the port it left", async t => {
+  const { launch, hello, built, web } = installed(t);
+  const ended = async (pid: number) => {
+    const end = Date.now() + 5000;
+    // oxlint-disable-next-line no-await-in-loop -- polls another process
+    for (; alive(pid); await delay(20)) assert.ok(Date.now() < end, "it ended");
+  };
+  let page = await enter(await launch());
+  for (const [what, end] of [
+    ["crash", async (pid: number) => { process.kill(pid, "SIGKILL"); await ended(pid); }],
+    ["hang", (pid: number) => { process.kill(pid, "SIGSTOP"); }],
+    ["end", async (pid: number) => { process.kill(pid, "SIGTERM"); await ended(pid); }],
+    ["update", () => { built(2000); }],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const { pid } = await hello();
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await end(pid);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    const next = await enter(await launch()), { origin } = new URL(next.base);
+    for (const base of [next.base, origin + new URL(page.base).pathname]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      const answer = await fetch(base + "ask/board", { method: "POST", headers: { cookie: page.cookie, origin, "content-type": "application/json" }, body: "{}" });
+      assert.equal(answer.status, 403, what);
+    }
+    page = next;
+    assert.notEqual((await hello()).pid, pid, what);
+    assert.deepEqual(readdirSync(web).filter(f => f.endsWith(".json")), ["server.json"], what);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(web, "server.json"), "utf8"))), ["pid", "started"], what);
+  }
+});
+
+test("a board that closed leaves no socket open in the process", async t => {
+  const { dir } = folder(t);
+  const at = join(dir, "hub");
+  mkdirSync(at);
+  const before = process.cwd();
+  process.chdir(at);
+  t.after(() => process.chdir(before));
+  const open = () => (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles().filter((h): h is Server => h instanceof Server && typeof h.address() === "string");
+  // A leaked one would keep this run alive.
+  t.after(() => { for (const server of open()) server.close(); });
+  const sockets = () => open().length;
+  let holds = 0;
+  const board = await boardServer(dir, readPage(assets(dir)), () => { holds++; return () => { holds--; }; }, 100);
+  for (let i = 0; i < 2; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await board.open({ HOME: dir });
+    assert.equal(sockets(), 1);
+    // oxlint-disable-next-line no-await-in-loop -- polls
+    for (const end = Date.now() + 3000; (holds || sockets()) && Date.now() < end;) await delay(20);
+    assert.deepEqual([holds, sockets()], [0, 0]);
   }
 });
 

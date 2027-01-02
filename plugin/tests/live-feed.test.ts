@@ -42,3 +42,22 @@ test("the board hears a turn end even if no message follows", async ($, on) => {
   await $.session.state({ status: "idle" });
   expect(states).toEqual(["busy", "idle"]);
 });
+
+test("what a session waits for is told again when it changes, keeps its start, and goes when the waiting ends", async ($, on) => {
+  const sent: unknown[] = [];
+  let now = 1000;
+  on("mcp.call", (_, e) => {
+    if (e.tool === "live_report" && e.args?.activity) sent.push([e.args.activity, e.args.waitingFor]);
+    return { value: { content: [], isError: false } };
+  });
+  on("classic.SessionStart", () => ({}));
+  on("clock.now", () => ({ value: now }));
+  on("session.state", (_, e) => ({ status: e.status }));
+  await $.classic.SessionStart({ source: "startup", cwd: "/work/shop" });
+  await $.session.state({ status: "waiting", waitingFor: "permission prompt" });
+  now = 2000;
+  await $.session.state({ status: "waiting", waitingFor: "input needed" });
+  now = 3000;
+  await $.session.state({ status: "busy" });
+  expect(sent).toEqual([[{ status: "waiting", at: 1000 }, "permission prompt"], [{ status: "waiting", at: 1000 }, "input needed"], [{ status: "busy", at: 3000 }, undefined]]);
+});

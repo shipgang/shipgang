@@ -297,9 +297,12 @@ export function front(now: number): Board {
 export function sharing(now: number): Board {
   const at = { takes: true };
   const parties = [
-    party("lead", "shop", "working", now - 6 * MINUTE, { ...at, folder: "~/work/shop" }),
-    party("api", "shop", "working", now - 9 * MINUTE, { ...at, name: "api · shop", folder: "~/work/shop" }), party("api2", "shop", "waiting", now - 2 * MINUTE, { ...at, name: "api · shop 2", folder: "~/work/shop-hotfix" }),
-    party("api3", "blog", "quiet", now - 200 * MINUTE, { ...at, name: "api · blog", folder: "~/work/blog" }), party("photos", "blog", "quiet", now - 80 * MINUTE, { ...at, folder: "~/work/blog" }),
+    party("lead", "shop", "working", now - 6 * MINUTE, { ...at, folder: "~/work/shop", work: { asked: { text: "Make checkout take two payment methods in one order, and ask the API session what it needs to know first", at: now - 6 * MINUTE },
+      tools: [{ text: "Grep: payment_method" }, { text: "Read src/cart.ts" }, { text: "Edit src/cart.ts" }, { text: "Bash: Run the checkout tests and keep only the failures", on: true }] } }),
+    party("api", "shop", "working", now - 9 * MINUTE, { ...at, name: "api · shop", folder: "~/work/shop", work: { asked: { text: "Start the API on a free port", at: now - 9 * MINUTE }, tools: [{ text: "Bash: Find a free port" }, { text: "Edit …/config/ports.ts" }] } }),
+    party("api2", "shop", "waiting", now - 2 * MINUTE, { ...at, name: "api · shop 2", folder: "~/work/shop-hotfix", work: { asked: { text: "Fix the rounding in the totals", at: now - 7 * MINUTE }, tools: [{ text: "Edit src/totals.ts" }, { text: "Bash: Push the fix", on: true }] } }),
+    party("api3", "blog", "quiet", now - 200 * MINUTE, { ...at, name: "api · blog", folder: "~/work/blog" }), party("photos", "blog", "quiet", now - 80 * MINUTE, { ...at, folder: "~/work/blog", work: { asked: { text: "Which photos are larger than 2 MB?", at: now - 82 * MINUTE }, tools: [],
+      answer: { text: "Seven photos are larger than 2 MB. The largest is harbour.jpg at 9 MB. All seven are in posts from May, and none of them has a smaller copy, so each page loads the whole file. I can make the copies now.", at: now - 80 * MINUTE } } }),
   ];
   const said = ([[1, "api", "lead", "4008"], [1, "lead", "api", "Which port does the API use?"], [3, "api", "c:billing", "Yes. Nothing else reads it yet."], [4, "c:billing", "api", "Can I change the invoice format?"], [9, "lead", "api2", "Please fix the rounding in the totals, then run the whole set of tests once more"]] as const);
   return { revision: 1, seen: now - 12 * MINUTE, parties, asks: [], talk: said.map(([minutes, from, to, text], i) => ({ id: `h${i}`, at: now - minutes * MINUTE, kind: "message", from, to: [{ key: to, name: to }], text })),
@@ -366,20 +369,6 @@ export function tenMachines(now: number): Board {
   const others: Machine[] = Array.from({ length: 9 }, (_, i) =>
     ({ key: `m:box${i}`, name: `box-${i}`, state: i < 2 ? "online" : "offline", sessions: i < 2 ? ["api"] : [], acts: [] }));
   return { ...noTalk(now), machines: [{ key: "m:here", name: "studio", state: "online", route: "tailscale", sessions: [], acts: HOSTS }, ...others] };
-}
-
-/** 54 sessions and 200 rows, for measuring. */
-export function busy(now: number): Board {
-  const parties = Array.from({ length: 54 }, (_, i) =>
-    party(`sg-${String(i).padStart(2, "0")}`, `project-${i % 9}`, i % 3 ? "quiet" : "working", now - i * MINUTE));
-  let seed = 7;
-  const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
-  const talk: Row[] = Array.from({ length: 200 }, (_, i) => {
-    const from = parties[next(54)]!.key;
-    const to = Array.from({ length: i % 17 === 0 ? 5 : 1 }, () => parties[next(54)]!.key);
-    return { id: `b${i}`, at: now - i * 17_000, kind: "message", from, to: to.map((key) => ({ key, name: key })), text: `Message ${i}: the tests pass, two small things are left` };
-  });
-  return { revision: 1, seen: now - 20 * MINUTE, parties, talk, asks: [] };
 }
 
 /** The questions at the top: an app the board can allow, one only a terminal here can answer, and one whose terminal does not open from here. */

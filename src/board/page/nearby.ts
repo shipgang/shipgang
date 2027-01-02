@@ -45,8 +45,8 @@ export function standing(m: Machine, now: number): Machine["invited"] {
 }
 
 /** The state an n: zone says beside its name, and the sentence under it. */
-/** alone: this machine is in no relay, so a host nearby can invite it. */
-export function nearbyText(m: Machine, now: number, alone = true): { words: string; note: string } {
+/** alone: this machine is in no relay, so a host nearby can invite it. here: its name as it shows there. */
+export function nearbyText(m: Machine, now: number, alone = true, here = "this machine"): { words: string; note: string } {
   if (m.state === "blocked") return { words: "blocked", note: `You refused it, so it cannot invite this machine or ask to join it until you unblock it.` };
   const i = standing(m, now);
   if (i?.state === "open") return { words: "invited", note: `Waiting for ${m.name} to press Accept, ${timeLeft(i.until, now)}. ${compared(i)}${i.check === "failed" ? " Press Invite again for new digits." : ""}` };
@@ -55,7 +55,7 @@ export function nearbyText(m: Machine, now: number, alone = true): { words: stri
   if (i?.state === "joined") return { words: "joined", note: "" };
   // A member cannot invite; a dead button would only say no, so the zone says who can.
   if (m.inviter) return { words: "nearby", note: `${m.inviter} can invite it.` };
-  if (m.hosts && alone) return { words: "nearby", note: `Press Invite on ${m.name}.` };
+  if (m.hosts && alone) return { words: "nearby", note: `On ${m.name}, press Invite beside ${here}.` };
   return { words: "nearby", note: "" };
 }
 
@@ -87,11 +87,11 @@ export function gives(m: Machine, here: Machine | undefined): string {
 }
 
 /** An invitation to this machine, or a machine asking to join, stands with the questions at the top, where the eye goes first. */
-export function invitations(machines: readonly Machine[] | undefined, ui: { send: Send; busy: boolean; now: number; twins: ReadonlySet<string> }): Keyed[] {
+export function invitations(machines: readonly Machine[] | undefined, ui: { send: Send; busy: boolean; now: number; twins: ReadonlySet<string> }): (Keyed & { since: number })[] {
   const here = machines?.find((m) => m.key === "m:here");
   const off = ui.busy || Boolean(here?.waits);
   const asks = (machines ?? []).filter((m) => m.state === "invites" || m.state === "asking");
-  return asks.sort((a, b) => (a.since ?? 0) - (b.since ?? 0)).map((m) => {
+  return asks.map((m) => {
     const invites = m.state === "invites";
     const when = m.since ? agoShort(ui.now - m.since) : "";
     // An invitation lasts while the inviter announces it, so only one with a deadline counts down.
@@ -108,8 +108,8 @@ export function invitations(machines: readonly Machine[] | undefined, ui: { send
       return b;
     };
     return {
-      key: m.key, sig: [m.name, route, m.code, m.check, m.acts.join(), left, from(m), came, given, ui.twins.has(m.name)].join("|"),
-      make: () => element("section", "ask invitation"),
+      key: m.key, since: m.since ?? Number.MAX_SAFE_INTEGER, sig: [m.name, route, m.code, m.check, m.acts.join(), left, from(m), came, given, ui.twins.has(m.name)].join("|"),
+      make: () => element("section", "ask"),
       mark: (el) => { for (const b of el.querySelectorAll<HTMLButtonElement>("button")) b.disabled = off; },
       fill: (el) => {
         el.setAttribute("aria-label", invites ? `${m.name} invites this machine` : `${m.name} asks to join`);

@@ -193,22 +193,24 @@ async function pairedReview(t) {
   await owner.end();
   return { a, idOf };
 }
-const failOnce = f => {
-  const spawn = f.$.process.spawn;
-  f.$.process.spawn = () => { f.$.process.spawn = spawn; throw new Error("spawn failed"); };
+const onOpen = (f, act) => {
+  const { fetch } = f.$.http;
+  f.$.http.fetch = async (url, init) => {
+    if (url.endsWith("/listen/open")) { f.$.http.fetch = fetch; act(); }
+    return fetch(url, init);
+  };
 };
+const failOnce = f => onOpen(f, () => { throw new Error("open failed"); });
 
 test("an automatic listener that cannot come back after a failed start says so", async t => {
   const { a } = await localOn(t);
   const b = await setup(t, a);
   await b.start();
   const { id } = b.$.session;
-  failOnce(b);
-  const spawn = b.$.process.spawn;
-  b.$.process.spawn = (...args) => {
+  onOpen(b, () => {
     b.$.session.id = async () => { b.$.session.id = id; throw new Error("session unavailable"); };
-    return spawn(...args);
-  };
+    throw new Error("open failed");
+  });
   assert.match(await listenAs(b, "free"), /^Not done/);
   assert.equal((await b.grants()).alias, undefined);
   assert.ok(b.$.ui.toasts.includes("Local not started again · open Settings → App access"));

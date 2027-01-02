@@ -4,8 +4,9 @@ import { createSocket, type Socket } from "node:dgram";
 import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
-import { hostname, networkInterfaces } from "node:os";
+import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
+import { defaultMachineName, givenMachineName, machineName } from "../../sdk/src/machine-name.ts";
 import { kindOf } from "../../sdk/src/relay.ts";
 import { findSwitch } from "../live/find.ts";
 import { announced, announcement, publicOf } from "../../sdk/src/invite.ts";
@@ -14,7 +15,7 @@ import { folderOf } from "../../sdk/src/local-files.ts";
 import { HASH, idOf, NEAR_MAX, PIN } from "../live/nearby.ts";
 import type { LiveNear, LiveNearby } from "../live/format.ts";
 import { writeAtomic } from "../live/writer.ts";
-import { alive } from "../live/reader.ts";
+import { alive } from "../platform/processes.ts";
 
 export const NEAR_PORT = 47621;
 // Organisation-local scope, as SSDP's 239.255.255.250; a TTL of 1 keeps it on this network.
@@ -22,7 +23,6 @@ export const GROUP = "239.255.47.62";
 const FORMAT = 1;
 const PACKET_MAX = 1024;
 const NAME_RAW_MAX = 64;
-const NAME_MAX = 32;
 const KEY_BYTES = 32;
 const SIG_BYTES = 64;
 const MAX_PORT = 65_535;
@@ -102,8 +102,6 @@ export type NearbyOptions = {
 type Heard = LiveNear & { invite: string[]; spoke: number; t: number; port: number; since?: number };
 type Relay = { port: number; pin: string; members: string[]; near: { key: string; machine: string; at: number; until: number; state: string; na?: string; as?: string }[] };
 
-export const machineName = (raw: string) => raw.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase()
-  .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_MAX) || "machine";
 const json = (path: string) => { try { return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>; } catch { return undefined; } };
 
 export function lanInterfaces() {
@@ -166,7 +164,7 @@ export class Nearby {
   constructor(o: NearbyOptions) {
     const platform = o.platform ?? process.platform;
     this.refusal = new Refusal(platform);
-    this.o = { port: NEAR_PORT, bind: "0.0.0.0", name: machineName(hostname().split(".")[0] ?? ""), platform, interfaces: lanInterfaces,
+    this.o = { port: NEAR_PORT, bind: "0.0.0.0", name: "", platform, interfaces: lanInterfaces,
       targets: () => tailnetPeers(platform), addresses: () => [...lanInterfaces(), ...selfIPs], allow: privateSender, ...o };
   }
   /** The port it holds, once it holds one. */
@@ -264,10 +262,7 @@ export class Nearby {
   private async know() {
     const seed = this.seed();
     if (seed !== this.me.seed) this.me = { ...this.me, seed, key: publicOf(seed) };
-    // The name its person gave it, which the plugin keeps there.
-    let given = "";
-    try { given = readFileSync(join(dirname(this.o.relayState), "name"), "utf8").trim(); } catch { /* none given */ }
-    this.me.name = given ? machineName(given) : this.o.name;
+    this.me.name = givenMachineName(dirname(this.o.relayState)) ?? (this.o.name ||= await defaultMachineName());
     const r = json(this.o.relayState);
     const relay = r && Number.isInteger(r.port) && typeof r.pin === "string" && PIN.test(r.pin)
       ? { port: r.port as number, pin: r.pin, members: Object.keys((r.machines as object | undefined) ?? {}), near: Array.isArray(r.near) ? (r.near as Relay["near"]).filter(n => typeof n?.key === "string" && HASH.test(n.key)) : [] } : undefined;

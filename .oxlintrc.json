@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["plugin/dist", "site", "plugin/.claude-plugin/types", ".e2e", "plugin/skills/relay-message/scripts/message.mjs", "plugin/skills/live-chat/scripts/live.mjs",
+  "ignorePatterns": ["plugin/dist", "test/released", "site", "plugin/.claude-plugin/types", ".e2e", "plugin/skills/relay-message/scripts/message.mjs", "plugin/skills/live-chat/scripts/live.mjs",
     "sdk/dist"],
   "jsPlugins": ["./scripts/oxlint-comments.mjs"],
   "rules": {

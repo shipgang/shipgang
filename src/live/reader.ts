@@ -1,16 +1,13 @@
-import { execFile } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { isRecord as record } from "../../sdk/src/protocol.ts";
+import { alive, sameStart, startTimes } from "../platform/processes.ts";
 import { nearbyOf, PIN } from "./nearby.ts";
-import { ANSWERS_MAX, FILE_MAX, LIVE_VERSION, SESSIONS_MAX, TALK_MAX, TEXT_MAX, type LiveAgent, type LiveAnswer, type LiveApp, type LiveAsk, type LiveContact, type LiveFile, type LiveHeard, type LiveInvite, type LiveMachines, type LivePair, type LiveTalk, type LiveTarget, WAS_MAX } from "./format.ts";
+import { ANSWERS_MAX, FILE_MAX, LIVE_VERSION, SESSIONS_MAX, STEPS_MAX, TALK_MAX, TEXT_MAX, type LiveAgent, type LiveAnswer, type LiveApp, type LiveAsk, type LiveContact, type LiveFile, type LiveHeard, type LiveInvite, type LiveMachines, type LivePair, type LiveTalk, type LiveTarget, type LiveWork, WAS_MAX } from "./format.ts";
 
 const MASK = 0o777;
-const PS_MS = 5000;
 // A pid reused within this long keeps a dead server's file on a board that long.
 const VERIFIED_MS = 60_000;
 const CWD_MAX = 4096;
-// ps prints start times to the second.
-const START_SLACK_MS = 2000;
 const AGENTS_MAX = 50;
 const MACHINES_MAX = 50;
 const HERE_STATES = new Set(["connected", "down", "removed", "asking"]);
@@ -65,31 +62,6 @@ export function privateFolder(path: string) {
   return !!s && s.isDirectory() && s.uid === process.geteuid!() && (s.mode & MASK) === 0o700;
 }
 
-export function alive(pid: number) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-
-const PS = ["/bin/ps", "/usr/bin/ps"];
-
-// One ps for all: a reused pid belongs to a process that started later than the file says.
-function startTimes(pids: number[]) {
-  return new Promise<Map<number, number>>(resolve => {
-    const ps = PS.find(p => existsSync(p));
-    if (!ps || !pids.length) return resolve(new Map());
-    execFile(ps, ["-o", "pid=,lstart=", "-p", pids.join(",")], { env: { PATH: "/bin:/usr/bin", LC_ALL: "C", TZ: "UTC" }, timeout: PS_MS }, (error, stdout) => {
-      const starts = new Map<number, number>();
-      if (!error || stdout) for (const line of String(stdout).split("\n")) {
-        const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
-        // ps prints local time with no zone: asked for UTC, read as UTC, whatever TZ this process has.
-        const at = m ? Date.parse(m[2]! + " GMT") : NaN;
-        if (m && Number.isFinite(at)) starts.set(Number(m[1]), at);
-      }
-      resolve(starts);
-    });
-  });
-}
-
 /** The files whose writer still runs: its pid is alive and started when the file says. A ps that cannot say keeps the file.
  * verified: pairs ps confirmed lately, so a board that looks every few seconds asks ps only of new ones. */
 export async function current<T extends { pid: number; started: number }>(files: T[], verified?: Map<string, number>, now = Date.now()) {
@@ -101,7 +73,7 @@ export async function current<T extends { pid: number; started: number }>(files:
     if (verified?.has(pair(f))) return true;
     const start = starts.get(f.pid);
     if (start === undefined) return true;
-    const same = Math.abs(start - f.started) <= START_SLACK_MS;
+    const same = sameStart(start, f.started);
     if (same) verified?.set(pair(f), now);
     return same;
   });
@@ -179,6 +151,13 @@ function contact(c: unknown): LiveContact | undefined {
   return { id: c.id, name: text(c.name)!, at: c.at, ...optional("asks", time(c.asks) ? c.asks : undefined) };
 }
 
+function work(w: unknown): LiveWork | undefined {
+  if (!record(w)) return;
+  const said = (v: unknown) => record(v) && time(v.at) && text(v.text, TEXT_MAX) ? { text: text(v.text, TEXT_MAX)!, at: v.at } : undefined;
+  return { ...optional("asked", said(w.asked)), ...optional("answer", said(w.answer)),
+    tools: list(w.tools, STEPS_MAX, t => record(t) && text(t.text, TEXT_MAX) ? { text: text(t.text, TEXT_MAX)!, ...(t.on === true && { on: true as const }) } : undefined) };
+}
+
 const list = <T>(v: unknown, max: number, each: (x: unknown) => T | undefined) =>
   Array.isArray(v) ? v.slice(-max).map(each).filter((x): x is T => x !== undefined) : [];
 
@@ -232,10 +211,10 @@ function liveFile(f: unknown): LiveFile | undefined {
   if (!id(s.id) || !name || typeof s.cwd !== "string") return;
   const a = s.activity;
   const activity = record(a) && time(a.at) && a.at <= f.at && (a.status === "idle" || a.status === "busy" || a.status === "waiting")
-    ? { at: a.at, status: a.status } as const : undefined;
+    ? { at: a.at, status: a.status, ...optional("waitingFor", a.status === "waiting" && text(a.waitingFor) || undefined) } as const : undefined;
   const session = { id: s.id, name, ...optional("activity", activity), cwd: text(s.cwd, CWD_MAX)!, ...optional("address", address(s.address)), ...optional("was", Array.isArray(s.was) ? list(s.was, WAS_MAX, address) : undefined) };
   const extra = { ...optional("takes", f.takes === true ? true as const : undefined), ...optional("answers", Array.isArray(f.answers) ? list(f.answers, ANSWERS_MAX, answer) : undefined), ...optional("pairs", Array.isArray(f.pairs) ? list(f.pairs, PAIRS_MAX, pair) : undefined),
     ...optional("apps", Array.isArray(f.apps) ? list(f.apps, APPS_MAX, app) : undefined), ...optional("contacts", Array.isArray(f.contacts) ? list(f.contacts, CONTACTS_MAX, contact) : undefined),
-    ...optional("nearby", nearbyOf(f.nearby)) };
+    ...optional("nearby", nearbyOf(f.nearby)), ...optional("work", work(f.work)) };
   return { v: LIVE_VERSION, instance: f.instance, pid: f.pid as number, started: f.started, at: f.at, session, talk: list(f.talk, TALK_MAX, talk), agents: list(f.agents, AGENTS_MAX, agent), ...optional("machines", machines(f.machines)), ...extra };
 }

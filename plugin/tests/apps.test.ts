@@ -8,11 +8,12 @@ const request = { id: "00000000-0000-4000-8000-0000000000aa", app: "dashboard", 
 const pane = paneAt(46, 17);
 const STORE = "app-pairings-v1";
 const remembered = (held = false) => ({ [STORE]: { "/project": { lead: { receiver: "a".repeat(32), keys: [{ keyHash: "b".repeat(64), name: "demo" }] } } }, held });
+const HUB = "/fixture/hub.sock";
 type Op = Record<string, unknown> & { op?: string };
 const ROW = /^(request|paired|listen|kept):/;
 const PAIRED_DEMO = 'paired:["lead","demo"]', PAIRED_DASHBOARD = 'paired:["review","dashboard"]';
 
-// The helper child tells of each request; the page shows it with no press.
+// The background process tells of each request; the page shows it with no press.
 async function asks(state: ReturnType<typeof setup>["state"], clock: ReturnType<typeof setup>["clock"], requests: unknown[]) {
   state.requests = requests;
   const last = requests.at(-1) as typeof request;
@@ -26,7 +27,7 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
   const { held = false, ...stored } = seed;
   mock.store(on, { ...automatic ? { ...installChecked, "local-terminal-v2": sessionId } : installChecked, ...stored });
   const state = { requests: [] as unknown[], apps: [] as string[], register: 0, sessionId, held, tools: [] as string[], served: [] as Record<string, unknown>[],
-    ops: [] as Op[], toasts: [] as string[], lines: [] as string[], wake: () => {}, opened: 0 };
+    ops: [] as Op[], toasts: [] as string[], lines: [] as string[], wake: () => {}, opened: 0, closed: 0 };
   const out = (value: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(value), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } });
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("session.cwd", () => ({ value: "/project" }));
@@ -43,8 +44,28 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
     if (e.argv[2] === "local-epoch") return out(sessionId);
     if (e.argv[2] === "held") return out({ held: state.held ? JSON.parse(String(e.init?.stdin)).names : [] });
     if (e.argv[2] === "taken") return out({ taken: [] });
-    expect(e.argv[2]).toBe("control");
-    const body = JSON.parse(String(e.init?.stdin)).data as Op;
+    expect(e.argv.slice(1)).toEqual([e.init?.cwd + "/dist/hub.mjs", "start"]);
+    return out({ socket: HUB });
+  });
+  let told = 0;
+  on("http.fetch", async (_, e) => {
+    expect(e.init?.socketPath).toBe(HUB);
+    const out = (value: unknown) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(value) } });
+    const path = new URL(e.url).pathname, asked = JSON.parse(String(e.init?.body));
+    if (path === "/listen/open") {
+      state.served.push(asked);
+      // Local takes the first of its names under the id it was given; a paired name is told once it is held.
+      const local = asked.access === "local";
+      return out({ locked: !local && !state.held, name: local ? asked.names[0] : asked.name, receiver: local ? asked.receiver : undefined });
+    }
+    if (path === "/listen/next") {
+      while (!state.lines.length) await new Promise<void>(resolve => { state.wake = resolve; });
+      const events = state.lines.splice(0).map(line => JSON.parse(line));
+      return out({ events, at: told += events.length });
+    }
+    if (path === "/listen/close") { state.closed++; return out({ ok: true }); }
+    expect(path).toBe("/listen/control");
+    const body = asked.data as Op;
     state.ops.push(body);
     if (body.op === "state") return out({ listening: !state.held, held: state.held, apps: state.apps, requests: state.requests });
     if (body.op === "decline") {
@@ -61,12 +82,6 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
       state.apps = state.apps.filter(name => name !== body.app);
       return out({ ok: true, empty: !state.apps.length, pairings: { receiver: "c".repeat(32), keys: [] } });
     }
-    // Stopping declines what is open, and the child says so before it goes.
-    if (body.op === "stop" && state.requests.length) {
-      state.requests = [];
-      state.lines.push(JSON.stringify({ changed: true }) + "\n");
-      state.wake();
-    }
     return out({ ok: true, apps: [] });
   });
   on("process.spawn", async function* (_, e) {
@@ -74,17 +89,7 @@ function setup(on: On, automatic = false, seed: { [STORE]?: unknown; held?: bool
       yield { stream: "stdout", text: JSON.stringify({ held: !state.held }) + "\n" };
       await new Promise(() => {});
     }
-    expect(e.argv.slice(1)).toEqual([e.cwd + "/dist/channel.mjs", "serve"]);
-    const input = JSON.parse(String(e.input));
-    state.served.push(input);
-    // Local takes the first of its names under the id it was given; a paired name is told once it is held.
-    const local = input.access === "local";
-    const told = { identity: "1.2", locked: !local && !state.held, name: local ? input.names[0] : input.name, receiver: local ? input.receiver : undefined };
-    yield { stream: "stdout", text: JSON.stringify(told) + "\n" };
-    for (;;) {
-      while (state.lines.length) yield { stream: "stdout", text: state.lines.shift()! };
-      await new Promise<void>(resolve => { state.wake = resolve; });
-    }
+    throw new Error("unexpected process");
   });
   on("tool.list", () => ({ value: state.tools.map(name =>
     ({ name, mcp: true, registeredBy: { plugin: "shipgang" } })) as never }));
@@ -514,7 +519,7 @@ test("Apps: Stop here on a Local session takes one press and says how to turn it
   await ui.press({ key: "local-share" });
   expect(await words(ui)).toContain("Sharing is on here");
   await ui.press({ key: "local-disable" });
-  expect(state.ops.filter(o => o.op === "stop")).toHaveLength(1);
+  expect(state.closed).toBe(1);
   expect(state.toasts.at(-1)).toBe("Local off here · turn it on again in App access");
   await ui.unmount();
 });

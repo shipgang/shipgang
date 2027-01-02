@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "shipgang",
   "name": "ShipGang",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Who is here, who says what to whom, and a press to go to their terminal.",
   "engines": {
     "orca": ">=1.4.260"

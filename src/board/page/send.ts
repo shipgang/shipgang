@@ -2,7 +2,7 @@
 import type { Board } from "../view.ts";
 import { outcome, type Placed, REQUEST_MS, type Sent } from "./acts.ts";
 import { element } from "./dom.ts";
-import { placer } from "./place.ts";
+import { placer, type Rect } from "./place.ts";
 import type { Transport } from "./transport.ts";
 
 const SENTENCE_MAX = 500;
@@ -10,6 +10,8 @@ const SENTENCE_MAX = 500;
 const LATE_PAD_MS = 500;
 /** A line that says what went well goes by itself after this long; one that says what failed waits for the next act. */
 const HIDE_MS = 6000;
+/** What goes out this soon after a press came of it. */
+const PRESS_MS = 1000;
 /** The session refuses control and format characters; they are invisible, so the page drops them rather than refuse. */
 const HIDDEN = /[\p{Cc}\p{Cf}]/gu;
 
@@ -26,8 +28,8 @@ type Question = { text: string; yes: string; act: Act; at: () => HTMLElement | u
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^invalid_params:?\s*/, "");
 
-/** onLine: an answer that carries a line to copy; the invite card shows it. */
-export function sender(pop: HTMLElement, host: Transport, redraw: () => void, where: (key: string) => HTMLElement | undefined, onLine: (line: string) => void) {
+/** onLine: an answer that carries a line to copy; the invite card shows it. gone: asked after a failure, why nobody answers any more. */
+export function sender(pop: HTMLElement, host: Transport, redraw: () => void, where: (key: string) => HTMLElement | undefined, onLine: (line: string) => void, gone: () => Promise<string | undefined>) {
   let sent: (Sent & { anchor?: string; until?: (board: Board) => boolean }) | undefined;
   let seen: Board | undefined;
   let said: { text: string; anchor?: string; failed?: boolean } | undefined;
@@ -37,17 +39,36 @@ export function sender(pop: HTMLElement, host: Transport, redraw: () => void, wh
   let question: Question | undefined;
   let late = false;
   const withdrawn = new Set<string>();
-  const queue: Act[] = [];
+  const queue: { act: Act; from: typeof pressed }[] = [];
   let leaving = false;
   let touched = -Infinity;
   let last = { busy: false };
   const spot = placer(pop);
-  const place = (anchor: string | undefined) => spot.at(anchor ? where(anchor) : undefined);
+  let pressed: { at: number; scroll: number; rect: Rect } | undefined;
+  let press: typeof pressed;
+  addEventListener("click", (event) => {
+    const at = event.target as Element;
+    // A switch is pressed by its whole line.
+    const el = at.closest?.("label") ?? at.closest?.("button, input, summary");
+    if (!el || pop.contains(el)) return;
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    const { left, top, right, bottom } = (el.matches("label") ? words : el).getBoundingClientRect();
+    pressed = { at: Date.now(), scroll: scrollY, rect: { left, top, right, bottom } };
+  }, true);
+  const justPressed = () => (pressed && Date.now() - pressed.at < PRESS_MS ? pressed : undefined);
+  /** What is said next belongs there; a press inside the line itself leaves it where it is. */
+  const near = (from = justPressed()) => { if (from) { press = from; spot.forget(); } };
+  const place = (anchor: string | undefined) => {
+    const by = press && press.scroll - scrollY;
+    spot.at(anchor ? where(anchor) : undefined, by === undefined ? undefined : { ...press!.rect, top: press!.rect.top + by, bottom: press!.rect.bottom + by });
+  };
   pop.tabIndex = -1;
   pop.addEventListener("pointermove", () => { touched = Date.now(); });
   document.addEventListener("pointerdown", (event) => { if (question && !pop.contains(event.target as Node)) { question = undefined; redraw(); } });
 
-  async function send(act: Act, back?: HTMLElement | null): Promise<void> {
+  async function send(act: Act, back?: HTMLElement | null, from = justPressed()): Promise<void> {
+    near(from);
     words = undefined;
     question = undefined;
     asking = act;
@@ -62,7 +83,7 @@ export function sender(pop: HTMLElement, host: Transport, redraw: () => void, wh
         ...(act.until && !(seen && act.until(seen)) && { until: act.until }) };
       setTimeout(redraw, REQUEST_MS + LATE_PAD_MS);
     } catch (error) {
-      said = { text: `Not sent: ${reason(error)}`, failed: true, ...(act.anchor && { anchor: act.anchor }) };
+      said = { text: (await gone()) ?? `Not sent: ${reason(error)}`, failed: true, ...(act.anchor && { anchor: act.anchor }) };
     }
     asking = undefined;
     redraw();
@@ -204,7 +225,7 @@ export function sender(pop: HTMLElement, host: Transport, redraw: () => void, wh
       }
       pop.replaceChildren(...parts);
     }
-    if (pop.hidden) spot.forget();
+    if (pop.hidden) { press = undefined; spot.forget(); }
     else place(anchor);
     if (text && !last.busy && !asking && !failed) hideLater(sig);
     else stay();
@@ -213,18 +234,24 @@ export function sender(pop: HTMLElement, host: Transport, redraw: () => void, wh
     if (failed) { queue.length = 0; queueMicrotask(redraw); return; }
     // One at a time, however often the page is drawn before it goes.
     leaving = true;
-    queueMicrotask(() => { leaving = false; void send(queue.shift()!); });
+    queueMicrotask(() => { leaving = false; const next = queue.shift()!; void send(next.act, undefined, next.from); });
   }
 
   return {
-    send: (act: Act, back?: HTMLElement | null) => { if (act.queue && (last.busy || asking || queue.length)) queue.push(act); else void send(act, back); },
+    send: (act: Act, back?: HTMLElement | null) => { if (act.queue && (last.busy || asking || queue.length)) queue.push({ act, from: justPressed() }); else void send(act, back); },
     /** Asks for the person's own sentence, at the card it goes to; an empty one sends the plain introduction. */
-    words: (asked: Words) => { words = asked; question = undefined; redraw(); },
+    words: (asked: Words) => { press = undefined; spot.forget(); words = asked; question = undefined; redraw(); },
     /** Asks before an act, where it was pressed: only its own button sends it. */
-    ask: (asked: Question) => { question = asked; sent = undefined; said = undefined; redraw(); },
+    ask: (asked: Question) => { press = undefined; spot.forget(); question = asked; sent = undefined; said = undefined; redraw(); },
+    /** A box of its own waits for the person. */
+    asking: () => words !== undefined || question !== undefined,
     busy: () => last.busy || Boolean(asking) || queue.length > 0 || words !== undefined,
+    /** Where the press of a moment ago stood, for what is said of it later. */
+    pressed: justPressed,
     /** A failure the page itself met, such as a terminal that would not open: it stays until the next act. */
-    say: (text: string, anchor?: string) => { words = undefined; question = undefined; sent = undefined; said = { text, failed: true, ...(anchor && { anchor }) }; redraw(); },
+    say: (text: string, anchor?: string, from = justPressed()) => { near(from); words = undefined; question = undefined; sent = undefined; said = { text, failed: true, ...(anchor && { anchor }) }; redraw(); },
+    /** Takes back what it said, once that is so no more. */
+    unsay: (text: string) => { if (said?.text === text) said = undefined; },
     /** The machine an act is about, while it is under way. */
     pending: () => (asking?.anchor ?? sent?.anchor),
     paint,

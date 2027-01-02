@@ -53,6 +53,22 @@ export function displayNames(board: Board, shown: readonly Party[]): Map<string,
 /** Under its project's own heading the project in a name only takes the room of what tells two of them apart. */
 export const inProject = (name: string, project: string) => name.replace(` · ${project}`, "");
 
+/** The beginning most names of a project share, up to a break in them, so what tells them apart stands out. */
+export function sharedStart(names: readonly string[]): string {
+  const many = Math.max(2, Math.ceil(names.length / 2));
+  let best = "";
+  const count = new Map<string, number>();
+  for (const name of names) for (const m of name.matchAll(/[-_./ ]/g)) {
+    const start = name.slice(0, m.index + 1);
+    if (start.length < name.length) count.set(start, (count.get(start) ?? 0) + 1);
+  }
+  for (const [start, n] of count) if (n >= many && start.length > best.length) best = start;
+  return best;
+}
+
+/** A name as the beginning it shares and the rest. */
+export const apart = (name: string, start: string): [string, string] => (start && name.startsWith(start) && name.length > start.length ? [start, name.slice(start.length)] : ["", name]);
+
 /** What each does, in words: one that waits for the person is not at work. */
 export function counts(parties: readonly Party[]): { working: number; waiting: number; quiet: number } {
   const n = (state: Party["state"]) => parties.filter((p) => p.state === state).length;

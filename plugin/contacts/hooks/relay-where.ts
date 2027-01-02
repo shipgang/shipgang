@@ -102,6 +102,7 @@ export async function giveName($: EngineInterface, name: string) {
 export async function machineName($: EngineInterface) {
   const given = await givenName($);
   if (given) return given;
-  const r = await $.process.run(["hostname", "-s"], { timeoutMs: 3000 }).catch(() => undefined);
+  const root = $.plugin.root;
+  const r = await $.process.run(["node", root + "/dist/channel.mjs", "machine-name"], { cwd: root, timeoutMs: 3000 }).catch(() => undefined);
   return plain(r?.exitCode === 0 ? r.stdout.trim() : "");
 }

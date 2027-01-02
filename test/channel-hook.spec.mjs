@@ -5,11 +5,14 @@ import { once } from "node:events";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { serve } from "../src/channel/receiver.ts";
 import { lockDirectory } from "../src/platform/lock.ts";
 import { whoTakes } from "../plugin/hooks/remembered.ts";
-import { root, helper, answer, delay, setup, check, begin, outcome, waitFor } from "./channel-fixture.mjs";
+import { root, answer, crash, delay, hubPid, setup, check, begin, outcome, waitFor } from "./channel-fixture.mjs";
+
+const wake = async () => "queued";
 
 test("sharing covers only a live ticket's reply, and never overrides policy", async t => {
   const f = await setup(t);
@@ -70,11 +73,9 @@ for (const failure of ["missing relay executable", "blocked sender slot"]) test(
   }
   else renameSync(join(a.home, "claude"), join(a.home, "disabled"));
   t.after(() => Promise.all(held.map(lock => lock.close())));
-  const result = spawnSync(process.execPath, [join(root, "plugin/skills/live-chat/scripts/live.mjs"), "claude", "desk"], {
-    env: { HOME: a.home, PATH: a.home }, input: "Is it ready?", encoding: "utf8", timeout: 6000,
-  });
-  assert.equal(result.status, 0, result.error?.message);
-  assert.equal(JSON.parse(result.stdout).state, "busy");
+  const asking = promisify(execFile)(process.execPath, [join(root, "plugin/skills/live-chat/scripts/live.mjs"), "claude", "desk"], { env: { HOME: a.home, PATH: a.home }, timeout: 6000 });
+  asking.child.stdin.end("Is it ready?");
+  assert.equal(JSON.parse((await asking).stdout).state, "busy");
   const app = await a.client("second");
   const again = await app.ask("desk", "Another question");
   assert.deepEqual({ reason: again.reason, shown: again.shown }, { reason: "busy", shown: "no" });
@@ -94,7 +95,7 @@ test("a live helper with a PID invisible in this namespace keeps its sockets and
   assert.equal(readdirSync(dir).filter(name => name.startsWith("owner!" + pid + "!")).length, markers.length);
 });
 
-test("a new Local session reclaims only the killed helper's sockets and registration", async t => {
+test("after a crash every session listens again under its name, and what the crash left is gone", async t => {
   const a = await setup(t), live = await setup(t, a), next = await setup(t, a);
   assert.equal((await a.change(await a.grants(), persistent)).ok, true);
   const dir = join(a.home, ".shipgang-v1");
@@ -102,20 +103,19 @@ test("a new Local session reclaims only the killed helper's sockets and registra
   const old = sockets();
   assert.ok(old.length > 0);
   await live.start();
-  const exited = once(a.children[0], "exit");
-  a.children[0].kill("SIGKILL");
-  await exited;
+  await crash(t, a.home);
+  for (const f of [a, live]) await waitFor(t, async () => (await f.grants()).listening);
   await next.start();
   const rows = JSON.parse(readFileSync(join(dir, "endpoints.json"), "utf8"));
-  assert.deepEqual(rows.map(r => r.sessionId).sort(), [live.sessionId, next.sessionId].sort());
+  assert.deepEqual(rows.map(r => r.sessionId).sort(), [a.sessionId, live.sessionId, next.sessionId].sort());
   assert.ok(old.every(name => !sockets().includes(name)));
-  assert.deepEqual(await names(await live.client("watcher")), ["project", "project-2"]);
+  assert.deepEqual(await names(await live.client("watcher")), ["desk", "project", "project-2"]);
 });
 
 test("Local consent covers new sessions; Stop here survives reload, a paired session stays paired and Stop all retires idle children", async t => {
   const first = await setup(t), next = await setup(t, first), paired = await setup(t, first);
   await first.start();
-  assert.equal(first.children.length, 0);
+  assert.equal(hubPid(first.home), undefined, "nothing starts for a session that shares nothing");
   assert.equal((await first.change(await first.grants(), persistent)).ok, true);
   await next.start();
   const nextName = "project";
@@ -130,17 +130,16 @@ test("Local consent covers new sessions; Stop here survives reload, a paired ses
   assert.equal((await paired.pair(app, "paired")).ok, true);
   await paired.start();
   assert.equal((await paired.grants()).local, false);
-  const exited = once(next.children[0], "exit", { signal: AbortSignal.timeout(12500) });
   assert.equal((await paired.change(await paired.grants(), stopAll)).ok, true);
-  await exited;
+  await waitFor(t, async () => !(await names(watcher)).includes(nextName));
   await assert.rejects(watcher.ask(nextName, "stopped"));
   assert.deepEqual(await names(watcher), ["paired"]);
-  assert.equal((await next.grants()).local, false);
+  await waitFor(t, async () => !(await next.grants()).local);
   const { ticket, q } = await paired.question(app, { to: "paired" });
   assert.equal((await paired.hooks[answer](paired.$, { ticket, answer: "Still paired" })).result, "Reply sent.");
   assert.equal((await q.wait()).text, "Still paired");
   await next.start();
-  assert.equal(next.children.length, 1);
+  assert.equal((await next.grants()).local, false);
   assert.equal((await first.grants()).pref.automatic, false);
   assert.equal((await first.change(await first.grants(), persistent)).ok, true);
   await paired.end();
@@ -165,11 +164,11 @@ test("Stop all during preflight and stale UI snapshots cannot resurrect Local", 
   };
   await b.start();
   assert.equal(stopped, true);
-  assert.equal(b.children.length, 0);
+  assert.equal((await b.grants()).alias, undefined);
   assert.equal((await c.change(old, persistent)).ok, false);
   assert.equal((await c.grants()).pref.automatic, false);
   assert.equal((await c.change(await c.grants(), persistent)).ok, true);
-  await assert.rejects(serve(join(a.home, ".shipgang-v1"), helper, { key: randomUUID(), sessionId: b.sessionId, socketPath: await b.$.env.get(),
+  await assert.rejects(serve(join(a.home, ".shipgang-v1"), wake, { key: randomUUID(), sessionId: b.sessionId, socketPath: await b.$.env.get(),
     names: ["bad"], receiver: randomUUID().replaceAll("-", ""), project: "project", access: "local", epoch: old.pref.epoch }), /changed/);
 });
 
@@ -197,7 +196,6 @@ test("Failed consent CAS closes the provisional channel and failed automatic che
   b.$.session.info = async () => ({ isHosted: false });
   b.$.tool.list = async () => [{ name: answer, registeredBy: { plugin: "other" } }];
   await b.start();
-  assert.equal(b.children.length, 0);
   assert.equal((await b.grants()).local, false);
   assert.equal((await b.grants()).pref.automatic, true);
 });
@@ -216,7 +214,7 @@ test("a Local session never answers to a live name of its own project; another p
     inbox.listen(socketPath);
     await once(inbox, "listening");
     chmodSync(socketPath, 0o600);
-    return serve(join(home, ".shipgang-v1"), helper, { key: randomUUID(), socketPath, sessionId: randomUUID(),
+    return serve(join(home, ".shipgang-v1"), wake, { key: randomUUID(), socketPath, sessionId: randomUUID(),
       names: ["work", "work-2"], receiver: randomUUID().replaceAll("-", ""), project: join(home, "other"), access: "local", epoch });
   };
   const second = await start();
@@ -275,16 +273,14 @@ test("live-chat CLI finds Claude Local and waits for the answer", async t => {
   assert.equal((await output).text, "Ready");
 });
 
-test("an app keeps asking by name after the helper crashed and Local was turned on again", async t => {
-  const { $, hooks, question, change, grants, children, client } = await setup(t);
+test("an app keeps asking by name after a crash, with nothing done by the person", async t => {
+  const { $, hooks, question, change, grants, home, client } = await setup(t);
   const share = { kind: "local", alias: "review" };
   assert.equal((await change(await grants(), share)).ok, true);
   const app = await client("demo");
   assert.deepEqual(await names(app), ["review"]);
-  const exited = once(children[0], "exit");
-  children[0].kill("SIGKILL");
-  await exited;
-  assert.equal((await change(await grants(), share)).ok, true);
+  await crash(t, home);
+  await waitFor(t, async () => (await grants()).listening);
   const { ticket, q } = await question(app);
   await hooks[answer]($, { ticket, answer: "Checked" });
   assert.equal((await q.wait()).text, "Checked");
@@ -430,10 +426,10 @@ test("a revoke the store did not save says so, and a reply without pairings neve
   a.$.store.set = async () => ({ isSet: false });
   assert.deepEqual(await a.change(await a.grants(), { kind: "revoke", app: "demo", alias: "lead" }), notSaved);
   a.$.store.set = set;
-  const { run } = a.$.process;
-  a.$.process.run = async (argv, options) => {
-    const result = await run(argv, options);
-    return options.stdin?.includes('"op":"revoke"') ? { ...result, stdout: JSON.stringify({ ...JSON.parse(result.stdout), pairings: null }) } : result;
+  const { fetch } = a.$.http;
+  a.$.http.fetch = async (url, init) => {
+    const result = await fetch(url, init);
+    return init.body.includes('"op":"revoke"') ? { ...result, text: JSON.stringify({ ...JSON.parse(result.text), pairings: null }) } : result;
   };
   assert.deepEqual(await a.change(await a.grants(), { kind: "revoke", app: "bot", alias: "lead" }), notSaved);
   assert.equal(await stored(), before);
@@ -545,7 +541,7 @@ test("a pairing window closes after five minutes with no app and no request", as
   const { home, $ } = await setup(t);
   const real = Date.now;
   t.after(() => { Date.now = real; });
-  const receiver = await serve(join(home, ".shipgang-v1"), helper, { key: randomUUID(), sessionId: randomUUID(),
+  const receiver = await serve(join(home, ".shipgang-v1"), wake, { key: randomUUID(), sessionId: randomUUID(),
     socketPath: await $.env.get(), name: "review", access: "pair", project: join(home, "project") });
   assert.equal(await receiver.check(), true);
   Date.now = () => real() + 5 * 60_000 + 1;
@@ -579,8 +575,7 @@ test("a question whose turn never began ends busy when the session ends", async 
   // The app is already waiting, as an app does, when the session ends.
   const ending = q.wait();
   await new Promise(resolve => setTimeout(resolve, 500));
-  const serving = a.children.findLast(child => child.spawnargs.includes("serve"));
-  serving.kill("SIGTERM");
+  await a.end();
   const end = await ending;
   assert.deepEqual([end.state, end.reason, end.shown], ["ended", "busy", "no"], JSON.stringify(end));
 });

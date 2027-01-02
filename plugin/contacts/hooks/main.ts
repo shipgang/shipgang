@@ -106,7 +106,7 @@ export function register(on: On, { here, lock, relay }: Terminal) {
   on("session.start", { cwd: ANY }, ($, e, next) => afterInnerHook(next(e), async () => {
     if (!here.files.alive) here.files = await filesOf($);
     await begin($, here, lock, life, relay, e.cwd).catch(() => undefined);
-    // claude -p never hosts: its relay would end with the one answer.
+    // claude -p never starts hosting.
     await startRelay($, here, lock, relay, e.isInteractive ? () => tend($, relay) : undefined);
     if (here.since) void prune($, here.files).catch(() => undefined);
   }));

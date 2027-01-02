@@ -2,6 +2,41 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+**Updating from 0.8:** In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**. Then quit each open session and run `claude --resume`: a session shows its work on the board, and uses less memory, only once it has restarted. If you use the board in Orca, update the plugin there too: this version fixes a security problem in it.
+
+### Added
+
+- **See what a session works on.** Point at a session on the board for what you last asked it, the tool it runs now and the last few before it, and the start of its last answer. [It stays on this machine](https://shipgang.dev/docs/privacy/#what-the-board-shows-of-a-session).
+- **See what a session waits for.** The board says what a session wants to run, or its question, next to **Answer**.
+- **Find a session by name.** From 15 sessions on, the board has a field for it. Press `/` to go there.
+- A switch on the board for its light or dark look.
+
+### Changed
+
+- **The board has a new look.** Each project is a card with one row per session. A row says what the session runs, what it waits for or how its last answer began. Coloured lines show who talks with whom, and the lead of a project stands out in blue. [What the board shows](https://shipgang.dev/docs/web/#what-the-board-shows).
+- Everyone who waits for you is in one yellow bar at the top, the longest wait first. It stays in view as you scroll.
+- Cut a session’s links from its card too. On a touch screen, or when the board can’t open the terminal, a press on a session opens its card.
+- **Add a machine with an invite** is now **Add a machine**. A machine on your own Tailscale account shows **Join** instead of **Connect**, and one that must invite this machine says which button to press there.
+- The line **Shares** counts only the Claude Code sessions that are open. Its rows no longer open a card: the session’s own row does.
+- The ring to introduce a session shows when you point at the session, and always on a touch screen. **Introduce** says first that it starts a turn in both sessions and can’t be taken back.
+- In a narrow panel, the board draws the lines too. This machine’s controls are in **Add a machine and more**, below its sessions.
+- **The host keeps your machines connected after you close Claude Code there.** It used to stop with the last session. Choose **Stop hosting** to end it. After a restart, it starts again with your next session.
+- **Sharing with apps takes far less memory.** Your sessions now share one background process instead of running one each: about 30 MB for 50 shared sessions, where 0.8 took 930 MB. It starts when a session needs it and ends a few minutes after the last one.
+
+### Fixed
+
+- **Security:** a session name from another machine can no longer run code in the board inside Orca. In 0.8.0 and 0.8.1, a machine you had connected could do that with a crafted name. The board in your browser was not affected.
+- When several apps ask to pair, the next one stays where it is after you press **Allow**, so a second press can’t answer another app.
+- A session whose sharing crashed listens again under the same name. It used to stop sharing.
+- A Mac uses its local name instead of the first part of an IP address, such as “192”. Names you chose stay the same.
+- ShipGang keeps running on a system that blocks `ps`.
+- When the board’s server has stopped, an open page turns grey and says how to open the board again. It used to say that a session’s terminal could not be opened.
+- Sessions that show no work or messages until they restart are named in one line above all others, with what to do.
+- While the board opens, it says that it looks for your sessions. It used to stay empty.
+- A session no longer says “Reply sent” if the question timed out or closed without an answer before the reply arrived.
+
 ## [0.8.1] - 2027-01-02
 
 **Updating from 0.8.0:** In Claude Code, choose `/plugin` → **Installed → ShipGang → Update now**, then enter `/reload-plugins` in your other open sessions. If another machine’s invite still doesn’t show, quit one session and run `claude --resume`.

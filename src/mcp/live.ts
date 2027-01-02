@@ -6,8 +6,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { handlerFor } from "../adapters.ts";
 import { SHIPGANG_HOME } from "../config.ts";
-import { ANSWERS_MAX, SESSIONS_MAX, TALK_MAX, TALK_MS, TEXT_MAX, WAS_MAX, type LiveAgent, type LiveAnswer, type LiveApp, type LiveAsk, type LiveContact, type LiveHeard, type LiveMachines, type LiveNearby, type LivePair, type LiveSession, type LiveTalk, type LiveTarget } from "../live/format.ts";
-import { alive, APPS_MAX, boardNames, CONTACTS_MAX, current, PAIR_CODE, readLive } from "../live/reader.ts";
+import { ANSWERS_MAX, SESSIONS_MAX, STEPS_MAX, TALK_MAX, TALK_MS, TEXT_MAX, WAS_MAX, type LiveAgent, type LiveAnswer, type LiveApp, type LiveAsk, type LiveContact, type LiveHeard, type LiveMachines, type LiveNearby, type LivePair, type LiveSession, type LiveTalk, type LiveTarget, type LiveWork } from "../live/format.ts";
+import { alive } from "../platform/processes.ts";
+import { APPS_MAX, boardNames, CONTACTS_MAX, current, PAIR_CODE, readLive } from "../live/reader.ts";
 import { HASH, PIN } from "../live/nearby.ts";
 import { takeRequest } from "../live/requests.ts";
 import { LiveWriter, sweep, takeEnded, type LiveState } from "../live/writer.ts";
@@ -83,13 +84,19 @@ const appSchema = z.strictObject({
   connected: z.literal(true).optional(), asked: stamp.optional(), id: z.uuid().optional(), code: z.string().regex(PAIR_CODE).optional(),
 });
 const contactSchema = z.strictObject({ id: z.string().min(1).max(ID_MAX), name: z.string().min(1).max(ID_MAX), at: stamp, asks: stamp.optional() });
+const saidSchema = z.strictObject({ text: z.string().max(SUMMARY_MAX), at: stamp });
+// Not strict: hooks loaded before an update also send how many calls there were.
+const workSchema = z.object({
+  asked: saidSchema.optional(), answer: saidSchema.optional(),
+  tools: z.array(z.strictObject({ text: z.string().max(SUMMARY_MAX + ID_MAX), on: z.literal(true).optional() })).max(STEPS_MAX),
+});
 type Whole<T> = T extends readonly (infer U)[] ? Whole<U>[] : T extends object ? { [K in keyof T]-?: Whole<T[K]> } : T;
 /** T, or never once a field is on one side only: the schemas are strict, so a field one misses would silence the whole report. */
 type Both<T, S extends z.ZodType> = [Whole<T>, Whole<z.infer<S>>] extends [Whole<z.infer<S>>, Whole<T>] ? T : never;
 type Report = {
-  activity?: LiveSession["activity"]; session?: z.infer<typeof sessionSchema>; talk?: z.infer<typeof talkSchema>[]; machines?: Both<LiveMachines, typeof machinesSchema> | null;
+  activity?: LiveSession["activity"]; waitingFor?: string; session?: z.infer<typeof sessionSchema>; talk?: z.infer<typeof talkSchema>[]; machines?: Both<LiveMachines, typeof machinesSchema> | null;
   answers?: Both<Omit<LiveAnswer, "at">, typeof answerSchema>[]; takes?: boolean; pairs?: Both<LivePair, typeof pairSchema>[];
-  apps?: Both<LiveApp, typeof appSchema>[]; contacts?: Both<LiveContact, typeof contactSchema>[];
+  apps?: Both<LiveApp, typeof appSchema>[]; contacts?: Both<LiveContact, typeof contactSchema>[]; work?: Both<LiveWork, typeof workSchema>;
 };
 type Known = { mtime: number; session: string; name: string; address?: string; pid: number; started: number };
 
@@ -103,6 +110,7 @@ export class Live {
   private pairs: LivePair[] = [];
   private apps: LiveApp[] = [];
   private contacts: LiveContact[] = [];
+  private work?: LiveWork;
   /** From before this conversation was resumed: its contacts and the addresses it had. */
   private earlier: LiveContact[] = [];
   private was: string[] = [];
@@ -128,7 +136,7 @@ export class Live {
   // Without the session's id a viewer cannot place the file.
   changed() { if (this.session.id) this.writer.changed(); }
 
-  report({ session, activity, talk, machines, answers, takes, pairs, apps, contacts }: Report) {
+  report({ session, activity, waitingFor, talk, machines, answers, takes, pairs, apps, contacts, work }: Report) {
     const before = this.session.id;
     // null: the session is no longer the one a board chose.
     if (machines !== undefined) this.machines = machines ?? undefined;
@@ -137,8 +145,13 @@ export class Live {
     if (pairs) this.pairs = pairs.slice(0, PAIRS_MAX).map(p => ({ ...p, name: clip(p.name) || p.cli }));
     if (apps) this.apps = apps.slice(0, APPS_MAX).flatMap(a => clip(a.name) && clip(a.alias) ? [{ ...a, name: clip(a.name), alias: clip(a.alias) }] : []);
     if (contacts) this.contacts = contacts.slice(-CONTACTS_MAX).flatMap(c => clip(c.name) ? [{ ...c, name: clip(c.name) }] : []);
-    if (session) this.session = { id: session.id, ...(activity && { activity }), name: (session.name && clip(session.name)) || this.session.name || basename(session.cwd) || session.cwd, cwd: session.cwd, ...((uds(session.address) ?? this.session.address) && { address: uds(session.address) ?? this.session.address }) };
-    if (session && session.id !== before) void this.comeBack(session.id);
+    if (session) this.session = { id: session.id, ...(activity && { activity: { ...activity, ...(waitingFor && { waitingFor }) } }), name: (session.name && clip(session.name)) || this.session.name || basename(session.cwd) || session.cwd, cwd: session.cwd, ...((uds(session.address) ?? this.session.address) && { address: uds(session.address) ?? this.session.address }) };
+    if (session && session.id !== before) { this.work = undefined; void this.comeBack(session.id); }
+    if (work) {
+      const said = (s: LiveWork["asked"]) => s && clip(s.text) ? { text: clip(s.text), at: s.at } : undefined;
+      const [asked, answer] = [said(work.asked), said(work.answer)];
+      this.work = { ...(asked && { asked }), ...(answer && { answer }), tools: work.tools.map(t => ({ ...t, text: clip(t.text) })) };
+    }
     const seen = new Set(this.talk.map(t => t.id));
     for (const t of talk ?? []) {
       if (seen.has(t.id)) continue;
@@ -287,7 +300,7 @@ export class Live {
     const contacts = [...this.earlier.filter(c => now - c.at < TALK_MS && !this.contacts.some(x => x.id === c.id)), ...this.contacts].slice(-CONTACTS_MAX);
     const was = [...new Set(this.was)].filter(a => a !== this.session.address).slice(-WAS_MAX);
     const extra = { ...(this.machines && { machines: this.machines }), ...(this.takes && { takes: true as const }), ...(this.answers.length && { answers: this.answers }), ...(this.pairs.length && { pairs: this.pairs }),
-      ...(this.apps.length && { apps: this.apps }), ...(contacts.length && { contacts }), ...(this.nearby && { nearby: this.nearby }) };
+      ...(this.apps.length && { apps: this.apps }), ...(contacts.length && { contacts }), ...(this.nearby && { nearby: this.nearby }), ...(this.work && { work: this.work }) };
     return { session: { ...this.session, ...(was.length && { was }) }, talk: this.talk, agents: this.agents(), ...extra };
   }
 }
@@ -310,9 +323,11 @@ export function startLive(server: McpServer, fleet: Fleet, folder = LIVE_FOLDER)
     description: "Internal: what this Claude Code session sent, for viewers outside it. Never call it.",
     inputSchema: {
       activity: part("activity", z.strictObject({ status: z.enum(["busy", "waiting", "idle"]), at: stamp })),
+      // Beside activity, not in it: a server from before takes only its two fields, and would drop it whole.
+      waitingFor: part("waitingFor", z.string().max(ID_MAX)),
       session: sessionSchema.optional(), talk: part("talk", z.array(talkSchema).max(TALK_MAX)), machines: part("machines", machinesSchema.nullable()),
       answers: part("answers", z.array(answerSchema).max(ANSWERS_MAX)), takes: z.boolean().optional(), pairs: part("pairs", z.array(pairSchema).max(PAIRS_MAX)),
-      apps: part("apps", z.array(appSchema).max(APPS_MAX)), contacts: part("contacts", z.array(contactSchema).max(CONTACTS_MAX)),
+      apps: part("apps", z.array(appSchema).max(APPS_MAX)), contacts: part("contacts", z.array(contactSchema).max(CONTACTS_MAX)), work: part("work", workSchema),
     },
   }, async input => {
     live.report(input);

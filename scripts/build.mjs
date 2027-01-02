@@ -1,10 +1,12 @@
 // A copied plugin has no node_modules; each CLI must be self-contained.
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const STAMP = "build.json";
 
 // Bundle minification strips licence headers; distribute third-party licences beside the bundles.
 function writeNotices(metafile, file, bundled) {
@@ -22,7 +24,7 @@ function writeNotices(metafile, file, bundled) {
 
 export async function bundle(outdir) {
   const { metafile } = await build({
-    entryPoints: { web: "src/web/main.ts", channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts", relay: "src/relay/main.ts", orca: "orca/worker.ts" },
+    entryPoints: { hub: "src/hub/main.ts", channel: "src/channel/main.ts", server: "src/index.ts", watch: "src/watch.ts", intent: "src/intent.ts", report: "src/report-native.ts", worker: "src/worker.ts", relay: "src/relay/main.ts", orca: "orca/worker.ts" },
     outdir,
     absWorkingDir: root,
     outExtension: { ".js": ".mjs" },
@@ -63,9 +65,19 @@ export async function bundleBoard(outdir) {
   for (const f of ["index.html", "board.css"]) copyFileSync(join(root, "src/board/page", f), join(outdir, f));
 }
 
+function digest(dir) {
+  const hash = createHash("sha256");
+  if (existsSync(dir)) for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) if (f.isFile() && f.name !== STAMP) hash.update(f.name).update(readFileSync(join(f.parentPath, f.name)));
+  return hash.digest("hex");
+}
+
 if (process.argv[1] && process.argv[1] !== "-" && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
-  await bundle(process.argv[2] ?? join(root, "plugin/dist"));
+  const out = process.argv[2] ?? join(root, "plugin/dist");
+  const before = digest(out);
+  await bundle(out);
   await bundleLive(process.argv[2] ? join(process.argv[2], "live.mjs") : join(root, "plugin/skills/live-chat/scripts/live.mjs"));
   await bundleMessage(process.argv[2] ? join(process.argv[2], "message.mjs") : join(root, "plugin/skills/relay-message/scripts/message.mjs"));
-  await bundleBoard(join(process.argv[2] ?? join(root, "plugin/dist"), "board"));
+  await bundleBoard(join(out, "board"));
+  // Told apart by time: a background process of this build takes the place of one built before.
+  if (!existsSync(join(out, STAMP)) || digest(out) !== before) writeFileSync(join(out, STAMP), JSON.stringify({ built: Date.now() }) + "\n");
 }

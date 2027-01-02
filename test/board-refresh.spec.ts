@@ -105,3 +105,24 @@ test("a turn ending wakes a busy board without waiting for another Claude list o
   assert.equal((await door.board()).parties[0]?.state, "quiet");
   assert.equal(calls, 1);
 });
+
+test("what a session works on reaches the board without asking Claude's list again", async t => {
+  const { dir, live } = folder(t);
+  const server = new Live(new Fleet({}), live);
+  t.after(() => server.writer.close());
+  const session = file(3).session;
+  server.report({ session });
+  server.writer.flush();
+  let calls = 0;
+  const door = openBoard({ agents: async () => [], open: async () => false }, { home: dir, changed() {}, claudeSoonMs: 1, claude: async () => { calls++; return []; } });
+  t.after(() => door.close());
+  await door.board();
+  const settled = calls;
+  for (const text of ["Read src/cart.ts", "Edit src/cart.ts"]) {
+    server.report({ work: { tools: [{ text, on: true }] } });
+    server.writer.flush();
+    for (let i = 0; i < 100 && (await door.board()).parties[0]?.work?.tools[0]?.text !== text; i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal((await door.board()).parties[0]?.work?.tools[0]?.text, text);
+  }
+  assert.equal(calls, settled);
+});

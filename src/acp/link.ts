@@ -135,7 +135,7 @@ export class Link {
       l.init = await withTimeout(l.conn.agent.request("initialize", {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: "shipgang", version: "0.8.1" },
+        clientInfo: { name: "shipgang", version: "0.9.0" },
         ...(spec.initMeta && { _meta: spec.initMeta }),
       }), startMs, "initialize");
     } catch (e) {

@@ -8,8 +8,7 @@ import { serve as publish, type LocalServer, type PairRequest, type Pairings } f
 import { isRecord, PAIR_MS } from "../../sdk/src/protocol.ts";
 import { MAX_APPS, MAX_QUESTION_MS, UUID } from "../../plugin/shared/channel.ts";
 import { registerEndpoint, resolveEndpoint, unregisterEndpoint } from "../messaging/registry.ts";
-import { relay } from "../messaging/relay.ts";
-import { bridge } from "./bridge.ts";
+import { bridge, type Dispatch } from "./bridge.ts";
 import { firstFree, hold, holderOf, letGo, ownId } from "./holders.ts";
 import { currentEpoch, watchEpoch } from "./epoch.ts";
 import { fingerprint, listen } from "./wire.ts";
@@ -24,6 +23,8 @@ const KEY_HASH = /^[\da-f]{64}$/;
 const MAX_NAMES = 16;
 // A holder that is not told its pairings in this time gives the name back.
 const CLAIM_MS = 10_000;
+// An app that is suspended never closes its connection. Under the half second a session waits to hear that its name is free.
+const CLOSE_MS = 300;
 
 type Request = { id: string; app: string; code: string; expires: number; decide(allowed: boolean): void };
 
@@ -37,8 +38,9 @@ export function pairingsOf(value: unknown): Pairings | undefined {
   return { receiver: value.receiver, keys };
 }
 
+// wake: hands the session at this address a question's wake.
 // tell: what the hooks show without being asked, such as the name now held or an app asking to pair.
-export async function serve(dir: string, cli: string, input: unknown, tell: (event: object) => void = () => {}) {
+export async function serve(dir: string, wake: (address: string, text: string) => Promise<Dispatch>, input: unknown, tell: (event: object) => void = () => {}) {
   if (!isRecord(input)) throw new Error("Invalid setup");
   const { key, sessionId, socketPath, epoch, project } = input;
   const local = input.access === "local";
@@ -97,11 +99,17 @@ export async function serve(dir: string, cli: string, input: unknown, tell: (eve
     return !closed && !stopped;
   }
 
-  const session = bridge(host, name, async wake => {
+  const session = bridge(host, name, async text => {
     try { await resolveEndpoint(dir, address); } catch { return "refused"; }
     if (!await check()) return "refused";
-    return relay(dir, cli, address, wake, true);
+    return wake(address, text);
   }, check);
+
+  const seen: typeof host = { ...host, async handle(...call) {
+    const answer = await host.handle(...call);
+    if ("state" in answer && answer.state === "answered") session.read(String((answer as { id?: unknown }).id));
+    return answer;
+  } };
 
   // The person is asked only when the request can be shown; any other answer says why.
   async function approve({ name: app, code, signal }: PairRequest): Promise<boolean | { busy: string }> {
@@ -143,7 +151,7 @@ export async function serve(dir: string, cli: string, input: unknown, tell: (eve
   async function start() {
     if (server || closed || stopped || !enabled) return;
     if (local) {
-      server = await publish({ host, home, pairings: store });
+      server = await publish({ host: seen, home, pairings: store });
       return;
     }
     if (!(lock = await hold(dir, holder))) {
@@ -181,7 +189,7 @@ export async function serve(dir: string, cli: string, input: unknown, tell: (eve
     // First, so an unread question ends busy: a stopped host answers each waiting app with the state as it is.
     await session.close().catch(() => {});
     host.stop();
-    await server?.close().catch(() => {});
+    await Promise.race([server?.close().catch(() => {}), delay(CLOSE_MS)]);
     server = undefined;
     await lock?.close().catch(() => {});
     if (idLock) await letGo(dir, idLock.id, idLock.lock).catch(() => {});
@@ -224,7 +232,7 @@ export async function serve(dir: string, cli: string, input: unknown, tell: (eve
       saved = pairingsOf(pairings);
       clearTimeout(claimTimer);
       quietSince = Date.now();
-      server = await publish({ host, home, approve, pairings: store });
+      server = await publish({ host: seen, home, approve, pairings: store });
       return { ok: true };
     },
     window() {
@@ -273,6 +281,7 @@ export async function serve(dir: string, cli: string, input: unknown, tell: (eve
       if (!await check()) throw new Error("Local access changed");
     }
     await start();
-    return { identity: socket.identity, locked: !local && !!lock, name, receiver: saved?.receiver, close, check, ended };
+    return { identity: socket.identity, locked: !local && !!lock, name, receiver: saved?.receiver, control, close, check, ended,
+      busy: () => session.busy() || requests.size > 0 };
   } catch (error) { await close(); throw error; }
 }

@@ -39,7 +39,8 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
   return el;
 }
 
-const sr = (text: string) => element("span", "sr", text);
+/** Said to a screen reader only. */
+export const sr = (text: string) => element("span", "sr", text);
 
 /** A name that opens its terminal; pointing at it or focusing it marks its rows. */
 export function partyButton(key: string, name: string, party: Party | undefined): HTMLElement {
@@ -52,13 +53,7 @@ export function partyButton(key: string, name: string, party: Party | undefined)
   return button;
 }
 
-export function dot(party: Party | undefined): HTMLElement {
-  const el = element("i", `dot ${party?.state ?? "quiet"}`);
-  el.setAttribute("aria-hidden", "true");
-  return el;
-}
-
-export type RowView = { names: ReadonlyMap<string, string>; parties: ReadonlyMap<string, Party>; lit?: string; now: number; hue: (key: string) => number };
+export type RowView = { names: ReadonlyMap<string, string>; parties: ReadonlyMap<string, Party>; lit?: string; now: number };
 
 export function itemKeyed(item: Item, view: RowView): Keyed {
   if (item.type === "silence") {
@@ -67,11 +62,11 @@ export function itemKeyed(item: Item, view: RowView): Keyed {
   }
   if (item.type === "seen") {
     const text = `you were here ${agoShort(view.now - item.at)}`;
-    return { key: item.id, sig: text, make: () => element("li", "here"), fill: (el) => { el.textContent = text; } };
+    return { key: item.id, sig: text, make: () => element("li", "seen"), fill: (el) => { el.textContent = text; } };
   }
   const { row } = item;
   const lit = view.lit && (row.from === view.lit || row.to.some((to) => to.key === view.lit));
-  const sig = [row.text, row.delivered, row.unsent, ago(view.now - row.at), view.names.get(row.from), row.to.map((to) => `${targetKey(to)} ${view.names.get(targetKey(to)) ?? to.name}`).join(), view.hue(row.from)].join("|");
+  const sig = [row.text, row.delivered, row.unsent, ago(view.now - row.at), view.names.get(row.from), row.to.map((to) => `${targetKey(to)} ${view.names.get(targetKey(to)) ?? to.name}`).join()].join("|");
   return {
     key: item.id, sig, make: () => element("li", "row"), fill: (el) => fillRow(el, row, view),
     mark: (el) => el.classList.toggle("lit", Boolean(lit)),
@@ -95,7 +90,6 @@ function fillRow(el: HTMLElement, row: Row, view: RowView): void {
   const called = view.names.get(row.from) ?? row.from;
   const sender = row.from.startsWith(GONE) ? element("span", "name gone", called) : partyButton(row.from, called, from);
   sender.classList.add("from");
-  sender.style.setProperty("--hue", String(view.hue(row.from)));
   who.append(from ? markOf(from, true) : keyMark(row.from), sender);
   const arrow = element("span", "arrow", "→");
   arrow.setAttribute("aria-hidden", "true");
@@ -141,14 +135,18 @@ export function rove(list: HTMLElement): void {
   });
 }
 
-/** The board is one Tab stop: arrows go to the nearest card that way, and a card's own port follows it in Tab order. */
-export function roam(box: HTMLElement): void {
+/** The board is one Tab stop: arrows go to the nearest row that way, and a row's own buttons follow it in Tab order.
+ * What it returns gives the one Tab stop back after a redraw. */
+export function roam(box: HTMLElement): () => void {
   const all = () => [...box.querySelectorAll<HTMLElement>("[data-roam]")].filter((el) => el.offsetParent);
-  const settle = (current: HTMLElement | undefined) => {
+  // By name, as a row drawn anew is another button.
+  let last: string | undefined;
+  const settle = (current?: HTMLElement) => {
     const list = all();
-    const stop = current && list.includes(current) ? current : list.find((el) => el.tabIndex === 0) ?? list[0];
-    for (const el of list) el.tabIndex = el === stop ? 0 : -1;
-    for (const port of box.querySelectorAll<HTMLElement>(".card .port")) port.tabIndex = stop && port.closest(".card") === stop.closest(".card") ? 0 : -1;
+    const stop = current ?? list.find((el) => el.dataset.peek === last) ?? list[0];
+    last = stop?.dataset.peek;
+    for (const el of list) if (el.tabIndex !== (el === stop ? 0 : -1)) el.tabIndex = el === stop ? 0 : -1;
+    for (const own of box.querySelectorAll<HTMLElement>(".party .port")) own.tabIndex = stop && own.closest(".party") === stop.closest(".party") ? 0 : -1;
   };
   box.addEventListener("keydown", (event) => {
     const dir = MOVES[event.key];
@@ -173,7 +171,7 @@ export function roam(box: HTMLElement): void {
     best.focus();
   });
   box.addEventListener("focusin", (event) => { if ((event.target as HTMLElement).hasAttribute?.("data-roam")) settle(event.target as HTMLElement); });
-  return void Object.assign(box, { settle: () => settle(undefined) });
+  return () => settle();
 }
 
 export function focusOnly(list: HTMLElement, target: HTMLButtonElement | null, focus = true): void {

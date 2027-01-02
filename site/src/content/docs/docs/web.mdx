@@ -7,7 +7,7 @@ import BoardPicture from "../../../components/BoardPicture.astro";
 
 Type `/shipgang web` in Claude Code. The board opens in your browser and shows every Claude Code session on this machine: who’s working, who’s waiting for you and what they said to each other.
 
-<BoardPicture name="board" alt="The board: a question waiting at the top, a project with its sessions joined by lines, a line from one of them to a session on another machine, and the Talk list on the right." caption="Made-up sessions and machines. The board follows your system’s dark or light setting." />
+<BoardPicture name="board" alt="The board: a yellow bar at the top where shop-api waits with an Answer button, the session shop-lead joined by coloured lines to the other sessions of its project, a line to a session on another machine, and the Talk list on the right." caption="Made-up sessions and machines. The board follows your system’s dark or light setting until you press the switch at the top right." />
 
 ## Board, panel or pane
 
@@ -18,6 +18,7 @@ Type `/shipgang web` in Claude Code. The board opens in your browser and shows e
 | To | Board | Orca | Pane |
 |---|---|---|---|
 | See every Claude Code session at once | Yes | Yes | As a list |
+| See what a session was asked and does now | Yes | Yes | No |
 | Read what sessions said to each other | Yes | Yes | No |
 | Open a session’s terminal | In an Orca terminal | Yes | No |
 | Answer a question or permission request | Opens the terminal or names it | Opens the terminal or names it | For agents it started |
@@ -36,44 +37,48 @@ Type `/shipgang web` in Claude Code. The board opens in your browser and shows e
 
 ## What the board shows
 
-- **The top line** counts the sessions that work, wait for you and are idle, and your machines once another one has joined.
-- **A question or a permission request** waits at the top. **Answer →** opens the session’s terminal. If the board can’t open it, it tells you which terminal to answer in.
+- **The top line** counts the sessions that work, wait for you and are idle, and your machines once another one has joined. From 15 sessions on, it has a field to find one by name. Press `/` to go there.
+- **You** lists every session that waits for you, the longest wait first: a permission with what it wants to run, a question, or another dialog. It stays in view as you scroll and goes when nobody waits. While you point at the board, it comes or goes up to five seconds later, so nothing moves under the pointer. **Answer** opens the session’s terminal. If the board can’t open it, it tells you which terminal to answer in.
 - **An [app asking to pair](/docs/apps/#pair-one-app)** has **Allow** and **No** right there. Choose **No** if you didn’t start it or the codes don’t match.
-- **Each project** has its own area, with its main session in the middle and the others around it. An idle session that talked with another project sits in that project’s area, whose heading then names both. After six idle sessions, or three in a narrow panel, **N more idle** shows the rest. Projects that have only waited for you, for more than a day, come last. Projects with nobody working sit under **Idle**: a session on its own by its name, several as **3 sessions**, which opens when you press it.
-- **Each session** says how long it has worked, waited or rested, as in `working 3m`, `waits for you 3m` or `idle 3m`.
-- **Talk** lists what sessions said to each other in the last hour, newest first, here and with your other machines. A session you close and resume within the hour [gets its messages and lines back](/docs/files/#shipgang-home). A session marked **messages not shown** shows its messages once it restarts: in its terminal, quit, then run `claude --resume`. It keeps the conversation.
+- **Each project** has its own card. A session that talks with at least two others of its project is its lead, in blue. On a wide page with few sessions, the lead stands on the left and the lines go from it to the others. Projects with too few sessions for a card of their own share **Other projects**, where each row names its project. Projects where nobody works, waits or talked lately come last.
+- **Each session** says how long it has worked, waited or rested, as in `working 3m`, `waits for you 3m` or `idle 3m`. The line under its name says what it runs now, what it waits for or how its last answer began.
+- **Point at a session** for a small card with its work: what you last asked it, the tool it runs now and the last few before it, and the start of its last answer. Its last messages with other sessions follow, and they light up under **Talk**. The card also has **Cut** for each of its links. What it was asked and does [stays on this machine](/docs/privacy/#what-the-board-shows-of-a-session).
+- **Press a session** to go to its terminal. If the board can’t open it, or on a touch screen, the press opens the card instead and keeps it open. On a touch screen, **Open its terminal** is on the card.
+- **With the keyboard**, Tab goes to the list of sessions and the arrow keys move between them. Enter does the same as a press, and Escape closes the card.
+- **Talk** lists what sessions said to each other in the last hour, newest first, here and with your other machines. A session you close and resume within the hour [gets its messages and lines back](/docs/files/#shipgang-home).
+- **Sessions to restart** are named in one line above all others. Until then the board shows only whether they work, wait or are idle. In the terminal of each one, quit, then run `claude --resume`. It keeps the conversation.
 
 The lines between sessions:
 
 | Line | Meaning |
 |---|---|
-| Faint, in the project’s colour | They talked in the last 30 minutes. |
-| Solid teal | A link: one can hand work to the other, or an app may ask it. |
-| Dotted teal | A link waiting for the other side to answer. |
-| Grey dashed | An app asking to be allowed, or a machine found nearby. |
-| Orange, with a dot | A new message on its way. |
+| In a colour | They talked in the last 30 minutes. The more they said, the wider the line. The longer ago, the fainter. |
+| Black, or white on a dark board | A link: one can hand work to the other, or an app may ask it. |
+| Dotted | A link waiting for the other side to answer. |
+| Grey dashed | An app asking to be allowed. |
+| A dot that runs along a line | A new message. It lights up under **Talk**. If your system reduces motion, no dot runs. |
 
-A line goes round the cards between its two sessions. For a session on another machine, it goes to that session’s name on the machine’s card.
+The icon of a working session has the colour of its line to the lead. A line goes round the cards between its two sessions. For a session on another machine, it goes to that session’s name on the machine’s card.
 
-Under 700 pixels wide, the board draws no lines and lists the links instead.
+Under 760 pixels wide, as in Orca’s sidebar, the lines run along the left edge. **You** shows two sessions, the second in short, and **+1 more** opens the rest. The number of machines and **Talk** in the top line go to what’s further down. The controls for this machine are in **Add a machine and more**, below its sessions.
 
 ## Introduce or link two sessions
 
-Drag from the round handle on a session’s card onto another session. Hold over a project under **Idle** and it opens, so you can let go on one of its sessions. Before you let go, the board says what will happen:
+Point at a session and drag the ring at its edge onto another session. On a touch screen, the rings always show. Before you let go, the board says what will happen:
 
-- **Onto another Claude Code session:** “Introduce *a* and *b*”. A box asks for an optional note. Then **Introduce** gives each session a new prompt, so it starts a turn. The prompt says who the other is and how to message it, with your note if you wrote one. It changes no permission.
+- **Onto another Claude Code session:** “Introduce *a* and *b*”. A box asks for an optional note. Then **Introduce** gives each session a new prompt, so both start a turn right away. You can’t take it back. The prompt says who the other is and how to message it, with your note if you wrote one. It changes no permission.
 - **Onto a terminal of another CLI:** “*a* can hand work to *b*”. The other CLI gets an invitation and has three minutes to join. See [Connect open terminals](/docs/terminals/#invite-another-cli).
 - **Onto a terminal it’s already linked to:** “Cut the link between *a* and *b*”. The board asks before it cuts.
 
-With the keyboard, press the handle, choose a session with the arrow keys and press Enter. Escape or **Stop** cancels.
+With the keyboard, press the ring, choose a session with the arrow keys and press Enter. Escape or **Stop** cancels.
 
 ## Cut a link
 
-A link has a dot in the middle of its line, which shows **Cut** when you point at it. Pull the dot off the line to cut at once. Or press it, and the board asks first: **Cut** cuts the link, **Keep** or Escape leaves it. With the keyboard, move to the dot and press Enter, Space or Delete; the board asks too. Cutting a link to an app stops that app from asking the session until you allow it again. Lines for talk and machines have no dot.
+A link has a dot on its line, which shows **Cut** when you point at it. Pull the dot off the line to cut at once. Or press it, and the board asks first: **Cut** cuts the link, **Keep** or Escape leaves it. With the keyboard, move to the dot and press Enter, Space or Delete; the board asks too. Cutting a link to an app stops that app from asking the session until you allow it again. Lines for talk have no dot. A session’s card has **Cut** for each of its links too.
 
 ## In Orca
 
-In an Orca terminal, `/shipgang web` opens the board in an Orca browser tab, and pressing a session opens its Orca terminal. Point at a session or focus it with the keyboard to highlight what it said.
+In an Orca terminal, `/shipgang web` opens the board in an Orca browser tab, and pressing a session opens its Orca terminal.
 
 ShipGang can also stay in Orca’s right sidebar as a **ShipGang** panel. It shows the same board for the agents in your Orca workspaces, and pressing one brings its terminal forward. It needs Orca 1.4.260 or newer. To add it:
 
@@ -87,12 +92,12 @@ The board finds your other machines on the same network. Press **Invite** beside
 
 Press this machine’s name to [rename it](/docs/machines/#rename-this-machine). Open **Will share** under its name, **Shares** once connected, to [choose which sessions the other machines see](/docs/machines/#choose-which-sessions-are-shared). **Share new sessions automatically** is the choice for sessions you open later.
 
-Point at a session of another machine to see the last messages with it. With the keyboard, move between sessions with the arrow keys. Escape closes the card.
+Point at a session of another machine to see the last messages with it. What it was asked and does shows only on the board of its own machine.
 
 ## Over SSH
 
 Over SSH or without a browser, the command prints a one-use link. Keep it private. The address works only on the machine running ShipGang. To use a browser on your own computer, forward the port in the link to the same local port first.
 
-The board’s server stops about a minute after you close the last tab. Run `/shipgang web` again for a fresh link.
+The board’s server stops about a minute after you close the last tab. A page that’s still open then turns grey and says **Board closed**. Run `/shipgang web` again for a fresh link.
 
 To assign tasks and review results, use [Board and workers](/docs/board/) in the pane.

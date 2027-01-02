@@ -146,7 +146,7 @@ async function setup($: Engine, on: On, { asked = false, joined = true, host = f
       relay.admin.push([...e.argv]);
       return ok(e.argv[2] === "code" ? "Join code: K7MPQ-3XHTR (one use, 10 min)\nOn another machine, in Claude Code: " + LINE : "Removed.");
     }
-    if (e.argv[0] === "hostname") return ok("laptop\n");
+    if (e.argv[0] === "node" && e.argv.at(-1) === "machine-name") return ok("laptop\n");
     if (e.argv[0] === "ssh") {
       relay.ssh.push([...e.argv]);
       return ok(e.argv.at(-2) === "studio" ? "shipgang wrote 100.101.7.3:47621\nshipgang installed\n" : "");

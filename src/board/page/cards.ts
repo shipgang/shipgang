@@ -1,35 +1,76 @@
-// One card for a session, an app or a contact: what it is, its name, one line on what it does, and where a link starts.
-import type { App, Board, Contact, Party } from "../view.ts";
+// One row for a session, an app or a contact: what it is, its name, its state, one line on what it does, and where a cable starts.
+import type { App, Ask, Board, Contact, Party } from "../view.ts";
 import { gripWhy } from "./acts.ts";
-import { element, type Keyed } from "./dom.ts";
+import { element, type Keyed, sr } from "./dom.ts";
 import { icon, markOf } from "./marks.ts";
-import { agoShort, lasted } from "./model.ts";
-import type { Side } from "./zones.ts";
+import { agoShort, apart, inProject, lasted } from "./model.ts";
 
-const RESTART = "Its messages show here once it restarts: in its terminal, quit, then run claude --resume. It keeps the conversation.";
+export const RESTART = "Its work and messages show here once it restarts: in its terminal, quit, then run claude --resume. It keeps the conversation.";
 
+/** The small card of a session's own row. */
+export const peekOfParty = (key: string) => `party:${key}`;
 
-
-/** Why nothing can be linked with this one, said on the card itself and not only during a drag. */
+/** Why nothing can be linked with this one, said in its small card and not only during a drag. */
 export function whyNot(party: Party): string | undefined {
   if (party.kind === "claude") return gripWhy(party);
   if (party.kind === "agent") return "It runs inside another session; link that session instead.";
   return party.pairs ? undefined : "ShipGang cannot see this terminal's conversation, so it cannot be linked.";
 }
 
-/** The card's one line: how long it has worked or waited, what it is linked to, or how long it rests. */
-export function partyLine(party: Party, board: Board, names: ReadonlyMap<string, string>, now: number): string {
-  const since = party.since === undefined ? "" : lasted(now - party.since);
+const since = (party: Party, now: number) => (party.since === undefined ? "" : lasted(now - party.since));
+export const stateWords = (party: Party, now: number) => (party.state === "working" ? "working" : party.state === "waiting" ? "waits for you" : "idle") + since(party, now);
+
+const linkWords = (party: Party, board: Board, names: ReadonlyMap<string, string>) => {
   const pair = (board.pairs ?? []).find((p) => p.to.key === party.key && (p.state === "joined" || p.state === "waiting"));
+  return pair && `${pair.state === "waiting" ? "linking to" : "linked to"} ${names.get(pair.from) ?? pair.from}`;
+};
+
+/** In one line: what it is linked to or runs in, and its state; with no terminal to open from here, where its answer goes. */
+export function partyLine(party: Party, board: Board, names: ReadonlyMap<string, string>, now: number): string {
+  const link = linkWords(party, board, names);
+  if (link) return link;
   const under = party.under ? `in ${names.get(party.under) ?? party.under} · ` : "";
-  if (pair) return `${pair.state === "waiting" ? "linking to" : "linked to"} ${names.get(pair.from) ?? pair.from}`;
-  if (party.state === "working") return `${under}working${since}`;
-  // With no terminal to open from here, the card says where the answer goes instead of inviting a press.
-  if (party.state === "waiting") return `${under}waits for you${party.opens ? "" : party.under ? " there" : " in its terminal"}${since}`;
-  return `${under}idle${since}`;
+  const there = party.state !== "waiting" || party.opens ? "" : party.under ? " there" : " in its terminal";
+  return there ? `${under}waits for you${there}${since(party, now)}` : under + stateWords(party, now);
 }
 
-export type Look = { side: Side; hub: boolean; hue: number; unheard: boolean; hovered: boolean };
+/** What a session waits for, as far as it is known: an agent's own words, else the kind of wait and the call it is about. */
+export function waitWords(party: Party, ask?: Ask): string {
+  if (ask) return ask.text;
+  // Of several at once nobody says which one asks.
+  const under = party.work?.tools.filter((t) => t.on) ?? [];
+  const call = under.length === 1 ? under[0]!.text : undefined;
+  if (party.waits === "request") return ASKS;
+  if (party.waits === "permission") return !call ? ASKS : wants(call);
+  if (party.waits === "question") return call?.startsWith(ASKING) ? call.slice(ASKING.length) : "Has a question for you";
+  return party.waits === "dialog" ? "Has a dialog open for you" : "";
+}
+const ASKING = "AskUserQuestion: ";
+const ASKS = "Asks for your permission";
+// A command often comes with what it is for instead of itself, so the words fit both.
+const VERBS: Partial<Record<string, string>> = { Bash: "run a command:", Edit: "change", NotebookEdit: "change", Write: "write", Read: "read" };
+function wants(call: string): string {
+  if (call === "ExitPlanMode") return "Has a plan for you to approve";
+  const [, tool, what] = /^(\w+):? (.+)$/s.exec(call) ?? [];
+  const verb = tool && VERBS[tool];
+  return verb ? `Wants to ${verb} ${what}` : `Wants to use ${call}`;
+}
+
+export type Look = {
+  board: Board; names: ReadonlyMap<string, string>; now: number;
+  /** The beginning its project's names share, drawn fainter. */
+  start: string;
+  hue: number;
+  lead?: boolean;
+  /** Under the session above it, which it runs in. */
+  under?: boolean;
+  /** Where several projects share a card each row names its own. */
+  project?: string;
+  hovered?: boolean;
+  /** Not one the person looks for. */
+  miss?: boolean;
+  ask?: Ask;
+};
 
 function port(party: Party, name: string): HTMLElement[] {
   if (party.kind !== "claude" || !party.live) return [];
@@ -40,44 +81,91 @@ function port(party: Party, name: string): HTMLElement[] {
   if (why) {
     button.setAttribute("aria-disabled", "true");
     button.dataset.tip = why;
-    button.setAttribute("aria-label", `Link ${name}: not now. ${why}`);
+    button.setAttribute("aria-label", `Introduce ${name}: not now. ${why}`);
   } else {
-    button.dataset.tip = "Drag onto another session, or press and pick one";
-    button.setAttribute("aria-label", `Link ${name} with another session`);
+    button.dataset.tip = "Drag to introduce";
+    button.setAttribute("aria-label", `Introduce ${name} to another session`);
   }
   return [button];
 }
 
-function shell(el: HTMLElement, look: Look, state: string): void {
-  el.className = `card ${state}${look.hub ? " hub" : ""}${look.side === "left" ? " left" : ""}`;
-  el.style.setProperty("--hue", String(look.hue));
+/** The one line under the name: what it waits for, runs, or last said. */
+function doing(party: Party, look: Look): string {
+  const { work } = party;
+  const above = look.under || !party.under ? "" : `in ${look.names.get(party.under) ?? party.under}`;
+  const other = linkWords(party, look.board, look.names) ?? above;
+  if (party.state === "waiting") return waitWords(party, look.ask) || other;
+  if (party.state === "working") return (work?.tools.findLast((t) => t.on) ?? work?.tools.at(-1))?.text ?? other;
+  // The answer before the last request is no news of how that one ended.
+  return (work?.answer && work.answer.at >= (work.asked?.at ?? 0) ? work.answer.text : undefined) ?? other;
 }
 
-export function partyCard(party: Party, name: string, line: string, look: Look): Keyed {
-  const state = party.state === "working" ? "work" : party.state === "waiting" ? "wait" : "rest";
-  const why = whyNot(party);
+/** A call reads as its tool, then what it is given. */
+function callParts(text: string): (Node | string)[] {
+  const [, tool, rest] = /^(\w+):? (.+)$/s.exec(text) ?? [];
+  return tool && rest ? [element("b", "tool", tool), " ", element("code", "", rest)] : [text];
+}
+
+const AGENTS: Record<string, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok", agy: "Antigravity", muse: "Muse", opencode: "OpenCode", pi: "Pi" };
+const LINE_MAX = 200;
+/** What each row's line says, to leave one that did not change alone. */
+const said = new WeakMap<HTMLElement, string>();
+const STATES = { working: "work", waiting: "wait", quiet: "rest" } as const;
+const BADGES: Partial<Record<Party["state"], string>> = { working: "run", waiting: "ask" };
+
+export function partyRow(party: Party, look: Look): Keyed {
+  const full = inProject(look.names.get(party.key) ?? party.name, party.project);
+  const [same, own] = apart(full, look.start);
+  const when = stateWords(party, look.now);
+  // Only its start fits the row.
+  const line = doing(party, look).slice(0, LINE_MAX).replaceAll("\n", " ");
+  const on = look.board.machines?.find((m) => m.key === "m:here")?.name;
+  const project = look.project === full ? undefined : look.project;
   return {
     key: party.key,
-    sig: [name, line, state, look.side, look.hub, look.hue, look.unheard, party.live, party.takes, party.opens, why, party.agent].join("|"),
-    make: () => element("div", "card"),
-    mark: (el) => el.classList.toggle("lit", look.hovered),
+    sig: JSON.stringify([full, same, when, !line, project, look.hue, look.lead, look.under, party.state, party.live, party.takes, party.agent, party.opens, on]),
+    make: () => element("div"),
+    mark: (el) => {
+      el.classList.toggle("lit", Boolean(look.hovered));
+      el.hidden = Boolean(look.miss);
+      // The line changes with every call, so it alone is drawn again.
+      const d = line && el.querySelector<HTMLElement>(".doing");
+      if (d && said.get(d) !== line) { said.set(d, line); d.replaceChildren(...(party.state === "working" && party.work?.tools.length ? callParts(line) : [line])); }
+    },
     fill: (el) => {
-      shell(el, look, state);
-      const main = element("button", party.opens ? "t opens" : "t");
-      main.type = "button";
-      main.dataset.party = party.key;
-      main.dataset.roam = "";
-      // Pointing and pressing do different things, and nothing on screen says so but this.
-      main.title = party.opens ? `Press to open ${party.name}'s terminal. Pointing lights what it said.` : `${party.name} has no terminal here to open. Pointing lights what it said.`;
-      if (why) main.dataset.tip = why;
-      main.append(element("b", "", name), element("small", "", line));
-      // What a press does, said where the pointer is, not only in a tooltip.
-      if (party.opens) main.append(Object.assign(element("span", "go", "Open terminal"), { ariaHidden: "true" }));
+      el.className = `party ${STATES[party.state]}${look.lead ? " lead" : ""}${look.under ? " under" : ""}`;
+      el.dataset.hue = String(look.hue);
       const av = element("span", "av");
+      const badge = BADGES[party.state];
       av.append(markOf(party));
-      const tag = look.unheard ? [Object.assign(element("button", "tag", "messages not shown"), { type: "button" as const, title: RESTART })] : [];
-      for (const t of tag) { t.dataset.tip = RESTART; t.setAttribute("aria-label", `${name}: messages not shown. ${RESTART}`); }
-      el.replaceChildren(av, main, ...tag, ...port(party, name));
+      if (badge) { const b = element("i", "badge"); b.append(icon(badge)); av.append(b); }
+      const main = Object.assign(element("button", "t"), { type: "button" as const });
+      if (!party.opens) main.setAttribute("aria-haspopup", "dialog");
+      Object.assign(main.dataset, { party: party.key, roam: "", peek: peekOfParty(party.key) });
+      const name = element("b", "name");
+      name.append(...(same ? [element("span", "same", same)] : []), own);
+      const agent = AGENTS[party.agent ?? ""] ?? party.agent;
+      main.append(name, sr([agent && `, ${agent}`, project && `, project ${project}`, on && `, on ${on}`, ", "].filter(Boolean).join("")));
+      if (project) { const p = element("span", "of", project); p.setAttribute("aria-hidden", "true"); main.append(p); }
+      main.append(element("span", "when", when));
+      if (line) main.append(sr(". "), element("span", "doing"));
+      el.replaceChildren(av, main, ...port(party, full));
+    },
+  };
+}
+
+/** An app or a contact: nothing to open, so nothing to press. */
+function plainRow(key: string, name: string, line: string, mark: string, cls: string): Keyed {
+  return {
+    key, sig: [name, line, cls].join("|"),
+    make: () => element("div"),
+    fill: (el) => {
+      el.className = `party ${cls}`;
+      const av = element("span", "av");
+      av.append(icon(mark));
+      const main = element("span", "t");
+      main.append(element("b", "name", name), sr(", "), element("span", "doing", line));
+      el.replaceChildren(av, main);
     },
   };
 }
@@ -92,39 +180,11 @@ const wireWords = (app: App, names: ReadonlyMap<string, string>, now: number) =>
   return last ? `asked ${agoShort(now - last)}` : "may ask when a session lets it";
 };
 
-export function appCard(app: App, names: ReadonlyMap<string, string>, now: number, look: Look): Keyed {
-  const line = wireWords(app, names, now);
-  const live = app.wires.some((w) => w.connected);
-  const asks = app.wires.some((w) => w.state === "asking") ? " asks" : "";
-  return {
-    key: app.key, sig: [app.name, line, live, asks, look.side, look.hue].join("|"),
-    make: () => element("div", "card"),
-    fill: (el) => {
-      shell(el, look, `rest app${live ? "" : " off"}${asks}`);
-      const av = element("span", "av");
-      av.append(icon("app"));
-      const main = element("span", "t");
-      main.append(element("b", "", app.name), element("small", "", line));
-      el.replaceChildren(av, main);
-    },
-  };
-}
+export const appRow = (app: App, names: ReadonlyMap<string, string>, now: number): Keyed =>
+  plainRow(app.key, app.name, wireWords(app, names, now), "app", `rest app${app.wires.some((w) => w.connected) ? "" : " off"}`);
 
-/** A question that waits for an answer, on its card or on its name. */
+/** A question that waits for an answer, on its row or on its name. */
 export const asksWords = (asks: number, now: number) => `asks${lasted(now - asks, ", waiting ")}`;
 
-export function contactCard(contact: Contact, now: number, look: Look): Keyed {
-  const line = contact.asks ? asksWords(contact.asks, now) : `${contact.supplier ? `${contact.supplier} · ` : ""}talked ${agoShort(now - contact.at)}`;
-  return {
-    key: contact.key, sig: [contact.name, line, look.side, look.hue].join("|"),
-    make: () => element("div", "card"),
-    fill: (el) => {
-      shell(el, look, contact.asks ? "wait contact" : "rest contact");
-      const av = element("span", "av");
-      av.append(icon("contact"));
-      const main = element("span", "t");
-      main.append(element("b", "", contact.name), element("small", "", line));
-      el.replaceChildren(av, main);
-    },
-  };
-}
+export const contactRow = (contact: Contact, now: number): Keyed =>
+  plainRow(contact.key, contact.name, contact.asks ? asksWords(contact.asks, now) : `${contact.supplier ? `${contact.supplier} · ` : ""}talked ${agoShort(now - contact.at)}`, "contact", "rest contact");

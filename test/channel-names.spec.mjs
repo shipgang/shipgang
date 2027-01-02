@@ -115,19 +115,19 @@ test("a slower, older read of pairing requests never brings back one that ended"
   one.question("desk", "Pairing check").catch(() => {});
   await waitFor(t, () => f.requests().length === 1);
   // The next read of the requests answers only once let go, after a newer one.
-  const run = f.$.process.run;
+  const { fetch } = f.$.http;
   let letGo;
   const held = new Promise(resolve => { letGo = resolve; });
-  f.$.process.run = async (argv, options) => {
-    const result = await run(argv, options);
-    if (argv.at(-1) === "control" && JSON.parse(options.stdin).data.op === "state") {
-      f.$.process.run = run;
+  f.$.http.fetch = async (url, init) => {
+    const result = await fetch(url, init);
+    if (JSON.parse(init.body).data?.op === "state") {
+      f.$.http.fetch = fetch;
       await held;
     }
     return result;
   };
   two.question("desk", "Pairing check").catch(() => {});
-  await waitFor(t, () => f.$.process.run === run);
+  await waitFor(t, () => f.$.http.fetch === fetch);
   assert.equal((await f.answer(f.requests().find(r => r.app === "one").id, false)).ok, true);
   await waitFor(t, () => f.requests().map(r => r.app).join() === "two");
   letGo();

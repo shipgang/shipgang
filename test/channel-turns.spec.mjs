@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "../src/channel/receiver.ts";
 import { localEpoch } from "../src/channel/epoch.ts";
-import { answer, search, setup, begin, bash, outcome, shared, helper } from "./channel-fixture.mjs";
+import { answer, search, setup, begin, bash, outcome, shared } from "./channel-fixture.mjs";
 
 test("denied hits leave room for readable files, and an oversized file makes the answer partial", async t => {
   const f = await shared(t);
@@ -116,23 +116,24 @@ test("a closed question submitted with an open one sends the open one back as bu
 
 // The next call of this helper operation fails, or waits for `gate`.
 function interrupt({ $ }, op, gate) {
-  const { run } = $.process;
+  const { fetch } = $.http;
   let left = 1;
-  $.process.run = async (argv, options) => {
-    const result = run(argv, options);
-    if (argv.at(-1) !== "control" || JSON.parse(options.stdin).data.op !== op || !left--) return result;
+  $.http.fetch = async (url, init) => {
+    const result = fetch(url, init);
+    if (JSON.parse(init.body).data?.op !== op || !left--) return result;
     left = 0;
     await gate;
-    return gate ? result : { ...result, exitCode: 1 };
+    if (!gate) { await result; throw new Error("Connection lost"); }
+    return result;
   };
 }
 // Fails before the session's server hears it.
 function lose({ $ }, op) {
-  const { run } = $.process;
+  const { fetch } = $.http;
   let lost = false;
-  $.process.run = (argv, options) => {
-    if (!lost && argv.at(-1) === "control" && JSON.parse(options.stdin).data.op === op) { lost = true; return { exitCode: 1, stdout: "" }; }
-    return run(argv, options);
+  $.http.fetch = async (url, init) => {
+    if (!lost && JSON.parse(init.body).data?.op === op) { lost = true; throw new Error("Connection lost"); }
+    return fetch(url, init);
   };
 }
 const complete = ({ $, hooks }, turnId) => hooks["turn.complete"]($, { turnId }, async () => {});
@@ -261,7 +262,7 @@ test("local access that changes as a question arrives closes the session", async
   const { home, $, client } = await setup(t);
   // Apart from the folder apps read, so only this session's check fails.
   const dir = join(home, "registry");
-  const receiver = await serve(dir, helper, { key: randomUUID(), sessionId: randomUUID(), socketPath: await $.env.get(),
+  const receiver = await serve(dir, async () => "queued", { key: randomUUID(), sessionId: randomUUID(), socketPath: await $.env.get(),
     names: ["work"], receiver: randomUUID().replaceAll("-", ""), project: "project", access: "local", epoch: await localEpoch(dir) });
   const q = await (await client("demo")).question("work", "Still open?");
   // Seen only when the session checks a question: the watcher follows the file, not its folder.

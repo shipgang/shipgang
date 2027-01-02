@@ -28,7 +28,7 @@ async function stop(session, m) {
 }
 const LINE = /^\/shipgang join sg1\.\S+$/;
 
-test("Host here runs the relay and joins this machine; a second machine of its name gets its own; another session takes the relay over, and Stop ends it from any session", async t => {
+test("Host here runs the relay and joins this machine; a second machine of its name gets its own; the relay outlives the session that pressed it and comes back after a crash, and Stop ends it from any session", async t => {
   const m = await new Machine().hosts(t);
   const a = await new Session(m, { id: "a", cwd: "/work/a", remote }).start();
   const b = await new Session(m, { id: "b", cwd: "/work/b", remote }).start();
@@ -64,10 +64,14 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   const waits = /id ([\w-]+)/.exec((await c.use(TOOL, { to: toA.id, text: "For a only" })).result)[1];
   await m.advance(POLL);
   await a.end();
-  await until(async () => !await listens(m.hostPort), "the relay ends with the session that ran it");
+  await m.advance(POLL);
+  assert.equal(m.relays.length, 1, "the same relay runs on");
+  assert.deepEqual(await b.hosting(), status);
+  await m.crash();
+  assert.equal(await listens(m.hostPort), false);
   // The port alone: the page's own look starts the relay, and here nobody looks.
-  await until(async () => { await m.advance(POLL); return listens(m.hostPort); }, "another open session starts it");
-  assert.deepEqual(await b.hosting(), status, "the same relay");
+  await until(async () => { await m.advance(POLL); return listens(m.hostPort); }, "an open session starts it again");
+  assert.deepEqual(await b.hosting(), status, "with the same key");
   await other.advance(POLL * 2);
   assert.match(await c.slash(""), /^Joined as "machine-2"/);
   assert.match((await c.use(TOOL, { status: waits })).result, /"state":"ended".*closed before it was shown/, "what waited for the hosting terminal ended with it");
@@ -93,24 +97,22 @@ test("Host here runs the relay and joins this machine; a second machine of its n
   assert.match(await b.slash(""), /^Joined as "machine"/);
 });
 
-test("Host here pressed in two sessions at once makes one relay with one key; a relay that outlived its session is found by its key, and one whose session was killed ends by itself; claude -p never starts it", async t => {
+test("Host here pressed in two sessions at once makes one relay with one key; it outlives both when they are killed; after a crash claude -p does not start it again, and the next session does", async t => {
   const m = await new Machine().hosts(t);
   const a = await new Session(m, { id: "a", cwd: "/work/a", remote }).start();
   const b = await new Session(m, { id: "b", cwd: "/work/b", remote }).start();
   const [x, y] = await Promise.all([a.host(), b.host()]);
   assert.equal(x.ok, true, x.say);
   assert.deepEqual(y, x);
-  await until(() => m.relays.filter(r => r.exitCode === null && r.signalCode === null).length === 1, "all but one start end");
+  assert.equal(m.relays.length, 1);
 
-  // No session.end. A relay that does not see its session go, behind a wrapper of node for one, stays.
   a.kill();
   b.kill();
   const e = await new Session(m, { id: "e", cwd: "/work/e", remote }).start();
   const found = await e.hosting();
   assert.deepEqual(found, { state: "on", pin: x.pin });
-  for (const r of m.relays) r.kill("SIGKILL");
-  await until(async () => !await listens(m.hostPort), "the relay is gone");
   e.kill();
+  await m.crash();
   const p = await new Session(m, { id: "p", cwd: "/work/p", remote, headless: true }).start();
   await m.advance(POLL * 4);
   assert.equal(await listens(m.hostPort), false, "claude -p does not host");
@@ -131,7 +133,7 @@ test("Host here pressed in two sessions at once makes one relay with one key; a 
   assert.equal(readFileSync(join(up.real, "host"), "utf8"), "on\n");
   assert.equal(await listens(up.hostPort), true, "the relay runs on");
 
-  // A session killed outright tells nobody: the relay sees its parent go.
+  // What started it was killed outright and tells nobody: the relay sees its parent go.
   const lone = await new Machine().hosts(t);
   writeFileSync(join(lone.real, "host"), "on\n");
   const argv = [fileURLToPath(new URL("../plugin/dist/relay.mjs", import.meta.url)), "--hosted", "--listen", "127.0.0.1", "--port", String(lone.hostPort), "--state", join(lone.real, "relay.json")];
@@ -141,10 +143,10 @@ test("Host here pressed in two sessions at once makes one relay with one key; a 
   t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* ended, as it should */ } });
   await until(() => listens(lone.hostPort), "its relay runs");
   session.kill("SIGKILL");
-  await until(async () => !await listens(lone.hostPort), "the relay of a killed session ends by itself");
+  await until(async () => !await listens(lone.hostPort), "the relay ends by itself");
 });
 
-test("a relay a session starts opens no invite by itself, and one for several machines still lets in after another session took the relay over", async t => {
+test("hosting opens no invite by itself, and one for several machines still lets in after the relay started anew", async t => {
   const m = await new Machine().hosts(t);
   const a = await new Session(m, { id: "a", cwd: "/work/a", remote }).start();
   const b = await new Session(m, { id: "b", cwd: "/work/b", remote }).start();
@@ -152,9 +154,12 @@ test("a relay a session starts opens no invite by itself, and one for several ma
   assert.match((await a.act({ act: "machine-line" })).say ?? "a line", /^No invite is open/);
   const { line } = await a.act({ act: "machine-invite", kind: "several" });
   assert.match(line, LINE);
+  await m.advance(POLL);
   await a.end();
-  await until(async () => !await listens(m.hostPort), "the relay ends with the session that ran it");
-  await until(async () => { await m.advance(POLL); return listens(m.hostPort); }, "the other session starts it");
+  await m.crash();
+  // The page's look, which finds the background process gone.
+  assert.deepEqual(await b.hosting(), { state: "starting" });
+  assert.equal(await listens(m.hostPort), true);
   const c = await new Session(new Machine(), { id: "c", cwd: "/work/c", remote }).start();
   assert.match(await c.slash(line.replace("/shipgang ", "")), /^Joined the relay/);
   assert.equal((await b.hosting()).state, "on");
@@ -227,17 +232,4 @@ test("a program with another key on the relay's port is an error on the page, an
   assert.match(seen.say, /^Another program answers at 127\.0\.0\.1:\d+, with a key that is not this relay's\. Nothing was sent to it\./);
   assert.equal(JSON.parse(readFileSync(lan.state, "utf8")).machines.machine, undefined, "nothing joined it");
   assert.equal((await b.stopHosting()).ok, true, "Stop does not wait for that program to end");
-
-  // A machine that hosts, with neither a Tailscale nor a LAN address for a while: its terminals start the relay less and
-  // less often, and once the address is back it hosts within a minute.
-  const away = await new Machine().hosts(t);
-  away.offline = true;
-  writeFileSync(join(away.real, "host"), "on\n");
-  for (const id of ["o1", "o2", "o3"]) await new Session(away, { id, cwd: "/work/" + id, remote }).start();
-  await away.advance(3 * 60_000);
-  const starts = away.relays.length;
-  assert.ok(starts >= 3 && starts <= 3 * 8, "a few starts in three minutes, not one each 4 s: " + starts);
-  away.offline = false;
-  await until(async () => { await away.advance(POLL); return listens(away.hostPort); }, "hosts again once it has an address");
-  assert.ok(away.relays.length - starts <= 3 * 2, "within a minute");
 });

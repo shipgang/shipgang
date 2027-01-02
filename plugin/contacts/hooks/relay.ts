@@ -246,7 +246,6 @@ export async function endRelay($: EngineInterface, relay: Relay, reason: string)
   if (reason === "clear" || reason === "resume") return;
   relay.stop?.();
   relay.stop = undefined;
-  relay.child?.stop();
   const j = await joined($).catch(() => undefined);
   if (!j) return;
   // Claimed, but its turn never started, as one queued behind the person's own prompt: nothing was shown.

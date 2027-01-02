@@ -53,7 +53,7 @@ async function setup(t: TestContext, { allowed = true, checkMs = 0, shiftMs = 0 
     };
   }
   const op = (name: string, data: Body) => Promise.resolve(session.ops[name]!(data)) as Promise<Body>;
-  return { ask, op, wakes, close: () => session.close() };
+  return { ask, op, wakes, close: () => session.close(), advance: (ms: number) => { shiftMs += ms; } };
 }
 
 test("a question reaches the session as one wake, and its answer goes back masked", async t => {
@@ -74,6 +74,23 @@ test("a question reaches the session as one wake, and its answer goes back maske
   assert.equal(end.text, "Yes, key [redacted]");
   assert.equal(end.shown, "yes");
 });
+
+for (const reason of ["timeout", "unanswered"]) {
+  test("the session cannot send a reply when the host ends the question first: " + reason, async t => {
+    const { ask, op, advance } = await setup(t);
+    const q = await ask({ waitMs: 60_000 });
+    const { ticket } = await op("identify", { wake: await q.wake() });
+    await op("enter", { ticket });
+    // Both operations must reach the host before the bridge learns the question ended.
+    if (reason === "timeout") advance(60_000);
+    const closing = reason === "unanswered" ? op("unanswered", { ticket }) : undefined;
+    const reply = await op("answer", { ticket, text: "Yes" });
+    if (closing) assert.deepEqual(await closing, { ok: true });
+    assert.equal((await q.ended()).reason, reason);
+    assert.deepEqual(reply, { error: "unavailable" });
+    assert.deepEqual(await op("enter", { ticket }), { error: "unavailable" });
+  });
+}
 
 test("a second message while one is open ends busy and was never shown", async t => {
   const { ask } = await setup(t);

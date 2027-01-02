@@ -40,6 +40,18 @@ function displayNames(board, shown) {
   return names;
 }
 var inProject = (name, project) => name.replace(` \xB7 ${project}`, "");
+function sharedStart(names) {
+  const many = Math.max(2, Math.ceil(names.length / 2));
+  let best = "";
+  const count = /* @__PURE__ */ new Map();
+  for (const name of names) for (const m of name.matchAll(/[-_./ ]/g)) {
+    const start = name.slice(0, m.index + 1);
+    if (start.length < name.length) count.set(start, (count.get(start) ?? 0) + 1);
+  }
+  for (const [start, n] of count) if (n >= many && start.length > best.length) best = start;
+  return best;
+}
+var apart = (name, start) => start && name.startsWith(start) && name.length > start.length ? [start, name.slice(start.length)] : ["", name];
 function counts(parties) {
   const n = (state2) => parties.filter((p) => p.state === state2).length;
   return { working: n("working"), waiting: n("waiting"), quiet: n("quiet") };
@@ -108,7 +120,7 @@ function reconcile(parent, items, cache) {
     el.remove();
     cache.delete(key);
   }
-  let at2 = parent.firstElementChild;
+  let at = parent.firstElementChild;
   return items.map((item) => {
     let el = cache.get(item.key);
     if (!el) {
@@ -123,8 +135,8 @@ function reconcile(parent, items, cache) {
       if (focused >= 0 && !el.contains(document.activeElement)) el.querySelectorAll("button")[focused]?.focus();
     }
     item.mark?.(el);
-    if (el === at2) at2 = at2.nextElementSibling;
-    else parent.insertBefore(el, at2);
+    if (el === at) at = at.nextElementSibling;
+    else parent.insertBefore(el, at);
     return el;
   });
 }
@@ -137,11 +149,11 @@ function element(tag, className, text) {
 var sr = (text) => element("span", "sr", text);
 function partyButton(key, name, party) {
   if (!party) return element("span", "name gone", name);
-  const button2 = element("button", party.opens ? "name opens" : "name", name);
-  button2.type = "button";
-  button2.dataset.party = key;
-  button2.title = party.opens ? `Press to open ${party.name}'s terminal. Pointing lights what it said.` : `${party.name} has no terminal here to open. Pointing lights what it said.`;
-  return button2;
+  const button3 = element("button", party.opens ? "name opens" : "name", name);
+  button3.type = "button";
+  button3.dataset.party = key;
+  button3.title = party.opens ? `Press to open ${party.name}'s terminal. Pointing lights what it said.` : `${party.name} has no terminal here to open. Pointing lights what it said.`;
+  return button3;
 }
 function itemKeyed(item, view) {
   if (item.type === "silence") {
@@ -152,13 +164,13 @@ function itemKeyed(item, view) {
   }
   if (item.type === "seen") {
     const text = `you were here ${agoShort(view.now - item.at)}`;
-    return { key: item.id, sig: text, make: () => element("li", "here"), fill: (el) => {
+    return { key: item.id, sig: text, make: () => element("li", "seen"), fill: (el) => {
       el.textContent = text;
     } };
   }
   const { row } = item;
   const lit = view.lit && (row.from === view.lit || row.to.some((to) => to.key === view.lit));
-  const sig = [row.text, row.delivered, row.unsent, ago(view.now - row.at), view.names.get(row.from), row.to.map((to) => `${targetKey(to)} ${view.names.get(targetKey(to)) ?? to.name}`).join(), view.hue(row.from)].join("|");
+  const sig = [row.text, row.delivered, row.unsent, ago(view.now - row.at), view.names.get(row.from), row.to.map((to) => `${targetKey(to)} ${view.names.get(targetKey(to)) ?? to.name}`).join()].join("|");
   return {
     key: item.id,
     sig,
@@ -181,7 +193,6 @@ function fillRow(el, row, view) {
   const called = view.names.get(row.from) ?? row.from;
   const sender2 = row.from.startsWith(GONE) ? element("span", "name gone", called) : partyButton(row.from, called, from2);
   sender2.classList.add("from");
-  sender2.style.setProperty("--hue", String(view.hue(row.from)));
   who.append(from2 ? markOf(from2, true) : keyMark(row.from), sender2);
   const arrow = element("span", "arrow", "\u2192");
   arrow.setAttribute("aria-hidden", "true");
@@ -226,18 +237,20 @@ function rove(list) {
     if (event.target instanceof HTMLButtonElement) focusOnly(list, event.target, false);
   });
 }
-function roam(box) {
-  const all = () => [...box.querySelectorAll("[data-roam]")].filter((el) => el.offsetParent);
+function roam(box2) {
+  const all = () => [...box2.querySelectorAll("[data-roam]")].filter((el) => el.offsetParent);
+  let last;
   const settle = (current) => {
     const list = all();
-    const stop = current && list.includes(current) ? current : list.find((el) => el.tabIndex === 0) ?? list[0];
-    for (const el of list) el.tabIndex = el === stop ? 0 : -1;
-    for (const port2 of box.querySelectorAll(".card .port")) port2.tabIndex = stop && port2.closest(".card") === stop.closest(".card") ? 0 : -1;
+    const stop = current ?? list.find((el) => el.dataset.peek === last) ?? list[0];
+    last = stop?.dataset.peek;
+    for (const el of list) if (el.tabIndex !== (el === stop ? 0 : -1)) el.tabIndex = el === stop ? 0 : -1;
+    for (const own of box2.querySelectorAll(".party .port")) own.tabIndex = stop && own.closest(".party") === stop.closest(".party") ? 0 : -1;
   };
-  box.addEventListener("keydown", (event) => {
+  box2.addEventListener("keydown", (event) => {
     const dir = MOVES[event.key];
     const current = document.activeElement;
-    if (!dir || !current?.hasAttribute("data-roam") || !box.contains(current)) return;
+    if (!dir || !current?.hasAttribute("data-roam") || !box2.contains(current)) return;
     const here = current.getBoundingClientRect();
     let best;
     let score = Infinity;
@@ -259,27 +272,27 @@ function roam(box) {
     settle(best);
     best.focus();
   });
-  box.addEventListener("focusin", (event) => {
+  box2.addEventListener("focusin", (event) => {
     if (event.target.hasAttribute?.("data-roam")) settle(event.target);
   });
-  return void Object.assign(box, { settle: () => settle(void 0) });
+  return () => settle();
 }
 function focusOnly(list, target, focus = true) {
-  for (const button2 of list.querySelectorAll("button")) button2.tabIndex = button2 === target ? 0 : -1;
+  for (const button3 of list.querySelectorAll("button")) button3.tabIndex = button3 === target ? 0 : -1;
   if (focus) target?.focus();
 }
 function keepStop(list) {
   const buttons = [...list.querySelectorAll("button")];
-  const stop = buttons.find((button2) => button2.tabIndex === 0) ?? buttons[0] ?? null;
-  for (const button2 of buttons) button2.tabIndex = button2 === stop ? 0 : -1;
+  const stop = buttons.find((button3) => button3.tabIndex === 0) ?? buttons[0] ?? null;
+  for (const button3 of buttons) button3.tabIndex = button3 === stop ? 0 : -1;
 }
 function choice(text, on, change, sw = false, key = text) {
   const label = element("label", "opt");
-  const box = Object.assign(element("input"), { type: "checkbox", checked: on });
-  if (sw) box.setAttribute("role", "switch");
-  box.dataset.f = key;
-  box.addEventListener("change", () => change(box.checked));
-  label.append(box, text);
+  const box2 = Object.assign(element("input"), { type: "checkbox", checked: on });
+  if (sw) box2.setAttribute("role", "switch");
+  box2.dataset.f = key;
+  box2.addEventListener("change", () => change(box2.checked));
+  label.append(box2, text);
   return label;
 }
 
@@ -335,17 +348,17 @@ function outcome(sent, answers, now) {
   const late = now - sent.at > REQUEST_MS;
   const sides = sent.placed.map((p, i) => side(p, sent.names[i] ?? "", byId, late));
   const lateIds = late ? sides.flatMap((s) => s.ok === false && s.id ? [s.id] : []) : [];
-  const waiting = sides.filter((s) => s.ok === void 0);
-  if (waiting.length) {
-    const who = both(waiting.map((s) => s.name).filter(Boolean));
-    const text2 = waiting.length === sides.length || !who ? sent.doing : `${both(sides.filter((s) => s.ok).map((s) => s.name))} got it; waiting for ${who}\u2026`;
+  const waiting2 = sides.filter((s) => s.ok === void 0);
+  if (waiting2.length) {
+    const who = both(waiting2.map((s) => s.name).filter(Boolean));
+    const text2 = waiting2.length === sides.length || !who ? sent.doing : `${both(sides.filter((s) => s.ok).map((s) => s.name))} got it; waiting for ${who}\u2026`;
     return { text: text2, busy: true, late: [] };
   }
   const good = sides.filter((s) => s.ok);
   const bad = sides.filter((s) => !s.ok);
   const line = good.find((s) => s.line)?.line;
-  const said2 = good.map((s) => s.name && s.say ? `${s.name}: ${s.say}` : s.say ?? "").filter(Boolean).join("; ");
-  if (!bad.length) return { text: line && !said2 ? "" : sentence(sent.done || said2 || "Done"), busy: false, line, late: [] };
+  const said3 = good.map((s) => s.name && s.say ? `${s.name}: ${s.say}` : s.say ?? "").filter(Boolean).join("; ");
+  if (!bad.length) return { text: line && !said3 ? "" : sentence(sent.done || said3 || "Done"), busy: false, line, late: [] };
   const why = (s) => s.name ? `${s.name} did not: ${s.say ?? "no reason given"}` : s.say ?? "It did not work";
   const text = good.length ? `${both(good.map((s) => s.name))} got it; ${bad.map(why).join("; ")}` : bad.map(why).join("; ");
   return { text: sentence(text.replace(/^(.+?) did not:/, good.length ? "$1 did not:" : "$1 did not take it:")), busy: false, line, late: lateIds, failed: true };
@@ -380,437 +393,6 @@ function cutQuestion({ on, a, b, app, conversation }, name) {
   };
 }
 
-// plugin/shared/invite-words.ts
-var MINUTE2 = 6e4;
-var HOUR_MINUTES = 60;
-var PASTE = "On the other machine, paste this into Claude Code, or into Have an invite? on its board.";
-var SEVERAL = "For several machines";
-var ASK = "Ask me before a machine joins";
-var SHARED = "All machines here can message each other's shared sessions.";
-var ROUTE = { lan: "LAN", tailscale: "Tailscale" };
-var plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-function timeLeft(until, now) {
-  const minutes = Math.round((until - now) / MINUTE2);
-  if (minutes < 1) return "less than a minute left";
-  return minutes < HOUR_MINUTES ? `${plural(minutes, "minute")} left` : `${plural(Math.floor(minutes / HOUR_MINUTES), "hour")} left`;
-}
-function cardSays(card, now) {
-  if (card.state === "used") return `Used: ${card.joined[0]?.machine ?? "a machine"} joined with it.`;
-  if (card.state === "expired") return "This invite ran out. Machines already in stay in.";
-  if (card.state === "ended") return "Ended. Machines already in stay in.";
-  const left = timeLeft(card.until, now);
-  const joined = card.kind === "several" && card.joined.length ? ` Joined with it: ${card.joined.map((j) => j.machine).join(", ")}.` : "";
-  return (card.kind === "one" ? `Works once, ${left}.` : `Works for several machines, ${left}.`) + joined;
-}
-var unreachable = (addresses) => addresses.length && !addresses.some((a) => a.route) ? "Other machines cannot reach this one: it has no LAN or Tailscale address." : void 0;
-
-// src/board/page/invite.ts
-var ADD = "Add a machine with an invite";
-var INSTALL = "https://shipgang.dev/docs/install/";
-function lineFor(s, card) {
-  const open2 = card?.state === "open";
-  if (s.line && s.until === void 0 && open2 && card.until !== s.stale) s.until = card.until;
-  return !card || open2 && s.until === card.until ? s.line : void 0;
-}
-var offersLine = (s, card, here) => card?.state === "open" && here.acts.includes("machine-line") && (!s.line || s.until !== void 0);
-function beforeSend(s, act, shown) {
-  if (act === "machine-invite") return { ...s, line: void 0, until: void 0, stale: shown, making: true };
-  if (act === "machine-invite-end") return { ...s, line: void 0, until: void 0, ...shown !== void 0 && { ended: shown } };
-  return act === "machine-line" ? { ...s, stale: void 0 } : s;
-}
-function oldCard(s, card, busy) {
-  if (!card) return false;
-  if (s.making && card.until === s.stale && (busy || s.line !== void 0)) return true;
-  return card.state === "open" && s.ended === card.until;
-}
-function paintInvite(box, here, s, ui2, under) {
-  box.hidden = !s.open || !here;
-  if (box.hidden || !here) return;
-  const card = here.card;
-  const old = oldCard(s, card, ui2.busy);
-  const line = old ? void 0 : lineFor(s, card);
-  const sig = JSON.stringify([card && { ...card, until: 0 }, line, s.copied, here.acts, old]);
-  if (box.dataset.sig !== sig) {
-    box.dataset.sig = sig;
-    const kept = document.activeElement?.closest("#invite") ? document.activeElement.dataset.f : void 0;
-    box.replaceChildren(...parts(here, card, line, s, ui2, old));
-    if (kept) box.querySelector(`[data-f="${CSS.escape(kept)}"]`)?.focus();
-  }
-  const left = box.querySelector(".left");
-  if (left && card) left.textContent = cardSays(card, ui2.now);
-  const at2 = document.activeElement;
-  const off = ui2.busy || Boolean(here.waits);
-  if (off && at2 && box.contains(at2) && at2.dataset.f) box.dataset.back = at2.dataset.f;
-  for (const el of box.querySelectorAll("button:not(.close), input")) el.disabled = ui2.busy || off && !el.closest(".line");
-  if (!off && box.dataset.back) {
-    if (!at2 || at2 === document.body || at2.id === "result") box.querySelector(`[data-f="${CSS.escape(box.dataset.back)}"]`)?.focus();
-    delete box.dataset.back;
-  }
-  place(box, under);
-}
-function parts(here, card, line, s, ui2, old) {
-  const act = (input, doing, done) => ui2.send({ input: { on: "m:here", ...input }, names: [], doing, anchor: "invite", ...done && { done } });
-  const button2 = (text, cls, on) => {
-    const b = Object.assign(element("button", cls, text), { type: "button" });
-    b.dataset.f = text;
-    b.addEventListener("click", on);
-    return b;
-  };
-  const head = element("div", "head");
-  const close = button2("\xD7", "close", ui2.close);
-  close.setAttribute("aria-label", "Close");
-  head.append(element("h2", "", ADD), close);
-  const out = [head];
-  if (line) {
-    const code = element("code", "", line);
-    out.push(element("p", "", PASTE));
-    const row = element("div", "line");
-    row.append(code, button2(s.copied === "yes" ? "Copied" : s.copied === "selected" ? "Selected: copy it with your keys" : "Copy", "quiet-btn", () => ui2.copy(code)));
-    out.push(row);
-  } else if (!old && offersLine(s, card, here)) {
-    out.push(button2("Show the invite", "btn", () => act({ act: "machine-line" }, "Getting the invite\u2026")));
-  }
-  if (card && !old) out.push(element("p", "left"));
-  if (card && !old && card.state !== "open" && here.acts.includes("machine-invite")) {
-    out.push(button2("Make a new invite", "btn", () => act({ act: "machine-invite", kind: card.kind }, "Making the invite\u2026")));
-  }
-  const unreached = !old && card?.state === "open" && unreachable(card.addresses);
-  if (unreached) out.push(element("p", "warn", unreached));
-  if (card && here.acts.includes("machine-invite")) {
-    out.push(choice(SEVERAL, card.kind === "several", (on) => act({ act: "machine-invite", kind: on ? "several" : "one" }, on ? "Making an invite for several machines\u2026" : "Making an invite for one machine\u2026")));
-  }
-  if (card && here.acts.includes("machine-ask")) {
-    out.push(choice(ASK, card.ask, (on) => act({ act: "machine-ask", ask: on }, on ? "Asking before each machine joins\u2026" : "Letting the invite be enough\u2026", on ? "Each machine waits for your Accept" : "The invite is enough now"), true));
-    if (card.ask) {
-      out.push(element("p", "hint", `A machine that asks waits at the top of this board, both screens show the same code, and nothing is shared until you press Accept.${card.kind === "one" ? " The invite is held for the machine that asked first." : ""}`));
-    }
-  }
-  out.push(element("p", "shared", SHARED));
-  const install = element("p", "hint", "No ShipGang on the other machine yet? Install it there first: ");
-  install.append(Object.assign(element("a", "", "shipgang.dev/docs/install"), { href: INSTALL, target: "_blank", rel: "noreferrer" }));
-  out.push(install);
-  if (!old && here.acts.includes("machine-invite-end")) {
-    out.push(button2("End now", "faint-btn", () => act({ act: "machine-invite-end" }, "Ending the invite\u2026", "The invite is ended; machines already in stay in")));
-  }
-  return out;
-}
-var GAP = 8;
-function place(box, under) {
-  const sea2 = box.offsetParent;
-  if (!under || !sea2) return;
-  const o = sea2.getBoundingClientRect();
-  const r = under.getBoundingClientRect();
-  const width = Math.min(box.offsetWidth, sea2.clientWidth - 2 * GAP);
-  box.style.left = `${Math.max(GAP, Math.min(sea2.clientWidth - width - GAP, r.left - o.left))}px`;
-  box.style.top = `${r.bottom - o.top + GAP}px`;
-}
-
-// src/board/page/route.ts
-var TOUCH = 3;
-var CHIP_HEIGHT = 40;
-var NEAR_CHIP = 4;
-var NEAR_CARD = 6;
-var FAR_CHIP = 10;
-var FAR_CARD = 11;
-var BETWEEN = 8;
-var CLOSE_COST = 1.3;
-var SHARED_COST = 4;
-var TURN_COST = 60;
-var EDGE = 4;
-var CORNER = 16;
-var SAME = 2.5;
-var BESIDE = 5;
-var SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-var nearOf = (r) => r.bottom - r.top < CHIP_HEIGHT ? NEAR_CHIP : NEAR_CARD;
-var farOf = (r) => r.bottom - r.top < CHIP_HEIGHT ? FAR_CHIP : FAR_CARD;
-var touches = (r, p) => p.x > r.left - TOUCH && p.x < r.right + TOUCH && p.y > r.top - TOUCH && p.y < r.bottom + TOUCH;
-var holds = (r, o) => r.left <= o.left && r.right >= o.right && r.top <= o.top && r.bottom >= o.bottom;
-var between = (a, b, walls) => walls.filter((w) => !holds(w, a) && !holds(w, b) && !holds(a, w) && !holds(b, w));
-var edgesOf = ({ left, right, top, bottom }) => [
-  { across: true, at: top, from: left, to: right, wide: true },
-  { across: true, at: bottom, from: left, to: right, wide: true },
-  { across: false, at: left, from: top, to: bottom, wide: true },
-  { across: false, at: right, from: top, to: bottom, wide: true }
-];
-function keepRun(runs, p, q) {
-  if (Math.abs(p.y - q.y) < SAME) runs.push({ across: true, at: (p.y + q.y) / 2, from: Math.min(p.x, q.x), to: Math.max(p.x, q.x) });
-  else if (Math.abs(p.x - q.x) < SAME) runs.push({ across: false, at: (p.x + q.x) / 2, from: Math.min(p.y, q.y), to: Math.max(p.y, q.y) });
-}
-function heap() {
-  const list = [];
-  const swap = (i, j) => {
-    const was = list[i];
-    list[i] = list[j];
-    list[j] = was;
-  };
-  return {
-    push(item) {
-      let i = list.push(item) - 1;
-      for (let up = i - 1 >> 1; i > 0 && list[i].cost < list[up].cost; i = up, up = i - 1 >> 1) swap(i, up);
-    },
-    pop() {
-      const top = list[0];
-      const last = list.pop();
-      if (!list.length || !last) return top;
-      list[0] = last;
-      for (let i = 0; ; ) {
-        const [l, r] = [2 * i + 1, 2 * i + 2];
-        let least = i;
-        if (l < list.length && list[l].cost < list[least].cost) least = l;
-        if (r < list.length && list[r].cost < list[least].cost) least = r;
-        if (least === i) return top;
-        swap(i, least);
-        i = least;
-      }
-    }
-  };
-}
-var lanes = (values, max) => [...new Set(values.map(Math.round))].filter((v) => v >= EDGE && v <= max - EDGE).sort((a, b) => a - b);
-function costs(xs, ys, walls, taken) {
-  const [wide, high] = [xs.length, ys.length];
-  const at2 = (i, j) => i * high + j;
-  const right = new Float64Array(wide * high).fill(1);
-  const down = new Float64Array(wide * high).fill(1);
-  const around = (r, by, cost) => {
-    for (let i = 0; i < wide && xs[i] < r.right + by; i++) for (let j = 0; j < high && ys[j] < r.bottom + by; j++) {
-      if (ys[j] > r.top - by && xs[i + 1] > r.left - by) right[at2(i, j)] = cost;
-      if (xs[i] > r.left - by && ys[j + 1] > r.top - by) down[at2(i, j)] = cost;
-    }
-  };
-  for (const r of walls) around(r, farOf(r) - 1, CLOSE_COST);
-  for (const r of taken) {
-    const [lines, along, cost] = r.across ? [ys, xs, right] : [xs, ys, down];
-    lines.forEach((line, n) => {
-      if (Math.abs(r.at - line) >= (r.wide ? BESIDE : SAME)) return;
-      for (let m = 0; m + 1 < along.length && along[m] < r.to; m++) {
-        const k = r.across ? at2(m, n) : at2(n, m);
-        if (along[m + 1] > r.from && cost[k] < SHARED_COST) cost[k] *= SHARED_COST;
-      }
-    });
-  }
-  for (const r of walls) around(r, TOUCH, 0);
-  return (i, j, i2, j2) => (j === j2 ? right : down)[at2(Math.min(i, i2), Math.min(j, j2))];
-}
-function wayRound(a, b, { walls, zones, width, height }, runs) {
-  const all = [...between(a, b, walls), a, b];
-  const mid = (r) => ({ x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2) });
-  const [ma, mb] = [mid(a), mid(b)];
-  const beside = (low, high) => [
-    ...all.flatMap((r) => [r[low] - nearOf(r), r[low] - farOf(r), r[high] + nearOf(r), r[high] + farOf(r)]),
-    ...zones.flatMap((r) => [r[low] - BETWEEN, r[high] + BETWEEN])
-  ];
-  const taken = [...runs, ...zones.flatMap(edgesOf)];
-  const xs = lanes([...beside("left", "right"), ma.x, mb.x], width);
-  const ys = lanes([...beside("top", "bottom"), ma.y, mb.y], height);
-  const door = (r, m, [dx, dy]) => {
-    const edge2 = { x: dx ? dx > 0 ? r.right : r.left : m.x, y: dy ? dy > 0 ? r.bottom : r.top : m.y };
-    return { edge: edge2, i: xs.indexOf(Math.round(edge2.x + dx * nearOf(r))), j: ys.indexOf(Math.round(edge2.y + dy * nearOf(r))) };
-  };
-  const costOf = costs(xs, ys, all, taken);
-  const left = (i, j) => {
-    const [x, y, n] = [xs[i], ys[j], nearOf(b) + 1];
-    return Math.max(0, b.left - n - x, x - b.right - n) + Math.max(0, b.top - n - y, y - b.bottom - n);
-  };
-  const queue = heap();
-  const idOf = (i, j, d) => (i * ys.length + j) * SIDES.length + d;
-  const ends2 = /* @__PURE__ */ new Map();
-  SIDES.forEach((side2, d) => {
-    const out = door(a, ma, side2);
-    if (out.i >= 0 && out.j >= 0 && !all.some((r) => touches(r, { x: xs[out.i], y: ys[out.j] }))) queue.push({ i: out.i, j: out.j, d, spent: 0, cost: left(out.i, out.j) });
-    const into = door(b, mb, side2);
-    if (into.i >= 0 && into.j >= 0) ends2.set(idOf(into.i, into.j, d ^ 1), into.edge);
-  });
-  const done = /* @__PURE__ */ new Set();
-  for (let s = queue.pop(); s; s = queue.pop()) {
-    const id = idOf(s.i, s.j, s.d);
-    if (done.has(id)) continue;
-    done.add(id);
-    const end = ends2.get(id);
-    if (end) {
-      const points = [end];
-      let first = s;
-      for (let p = s; p; p = p.was) {
-        points.unshift({ x: xs[p.i], y: ys[p.j] });
-        first = p;
-      }
-      points.unshift(door(a, ma, SIDES[first.d]).edge);
-      const way = points.filter((p, i) => {
-        const [u, v] = [points[i - 1], points[i + 1]];
-        return !u || !v || !(u.x === p.x && p.x === v.x || u.y === p.y && p.y === v.y);
-      });
-      way.forEach((p, i) => {
-        const q = way[i + 1];
-        if (q) keepRun(runs, p, q);
-      });
-      return way;
-    }
-    SIDES.forEach(([dx, dy], d) => {
-      if (d === (s.d ^ 1)) return;
-      const [i, j] = [s.i + dx, s.j + dy];
-      if (!(i in xs) || !(j in ys) || done.has(idOf(i, j, d))) return;
-      const cost = costOf(s.i, s.j, i, j);
-      if (!cost) return;
-      const spent = s.spent + (Math.abs(xs[i] - xs[s.i]) + Math.abs(ys[j] - ys[s.j])) * cost + (d === s.d ? 0 : TURN_COST);
-      queue.push({ i, j, d, was: s, spent, cost: spent + left(i, j) });
-    });
-  }
-  return void 0;
-}
-var gap = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
-var toward = (p, q, by) => {
-  const d = gap(p, q) || 1;
-  return { x: p.x + (q.x - p.x) * by / d, y: p.y + (q.y - p.y) * by / d };
-};
-function roundPath(way) {
-  return way.map((p, i) => {
-    const [u, v] = [way[i - 1], way[i + 1]];
-    if (!u) return `M${p.x} ${p.y}`;
-    if (!v) return `L${p.x} ${p.y}`;
-    const r = Math.min(CORNER, gap(u, p) / 2, gap(p, v) / 2);
-    const [s, e] = [toward(p, u, r), toward(p, v, r)];
-    return `L${s.x} ${s.y}Q${p.x} ${p.y} ${e.x} ${e.y}`;
-  }).join("");
-}
-function middle(way) {
-  let best = [way[0], way[1]];
-  way.forEach((p, i) => {
-    const q = way[i + 1];
-    if (q && gap(p, q) > gap(...best)) best = [p, q];
-  });
-  return { x: (best[0].x + best[1].x) / 2, y: (best[0].y + best[1].y) / 2 };
-}
-
-// src/board/page/lines.ts
-var LOOP = 48;
-var DIP = 24;
-var ACROSS_MIN = 40;
-var DRAW_MS = 750;
-var FADE_MS = 5200;
-var HOLD = 0.6;
-var WALLS = "#zones .card, #low .card, #low .pill, #zones .fold .pill, #machines > .zone, #machines > .zone > :not(.pills, .port), #top, #asks > *, #note, #empty";
-var WORDS = "#zones h2, #idle h2";
-function groundOf(sea2) {
-  const o = sea2.getBoundingClientRect();
-  const words = [...sea2.querySelectorAll(WORDS)].map((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    return range;
-  });
-  const on = (all) => all.map((x) => x.getBoundingClientRect()).filter((r) => r.width && r.height).map((r) => ({ left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top }));
-  return { walls: on([...sea2.querySelectorAll(WALLS), ...words]), zones: on([...sea2.querySelectorAll("#zones > .zone, #idle, #machines > .zone")]), width: sea2.clientWidth, height: sea2.scrollHeight };
-}
-function boxesOf(origin, cards) {
-  const o = origin.getBoundingClientRect();
-  const out = /* @__PURE__ */ new Map();
-  for (const [key, el] of cards) {
-    if (!el.isConnected || !el.offsetParent) continue;
-    const r = el.getBoundingClientRect();
-    out.set(key, { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top, side: sideOf(el) });
-  }
-  return out;
-}
-var sideOf = (el) => el.classList.contains("mach") ? "zone" : el.classList.contains("left") ? "left" : el.classList.contains("hub") ? "mid" : "right";
-var cy = (b) => (b.top + b.bottom) / 2;
-function curve(a, b) {
-  if (a.side === "zone" && b.side === "zone") {
-    const ax = (a.left + a.right) / 2;
-    const bx = (b.left + b.right) / 2;
-    if (b.top >= a.bottom || a.top >= b.bottom) {
-      const [u, v] = b.top >= a.bottom ? [a, b] : [b, a];
-      const m2 = (v.top - u.bottom) / 2;
-      const [ux, vx] = u === a ? [ax, bx] : [bx, ax];
-      return [ux, u.bottom, ux, u.bottom + m2, vx, v.top - m2, vx, v.top];
-    }
-    const low = Math.max(a.bottom, b.bottom) + DIP;
-    return [ax, a.bottom, ax, low, bx, low, bx, b.bottom];
-  }
-  if (Math.abs(a.left - b.left) < ACROSS_MIN / 2 && Math.abs(a.right - b.right) < ACROSS_MIN / 2) {
-    const out = a.side === "left";
-    const x = out ? a.right : a.left;
-    const d = out ? LOOP : -LOOP;
-    return [x, cy(a), x + d, cy(a), x + d, cy(b), x, cy(b)];
-  }
-  const right = b.left > a.left;
-  const x1 = right ? a.right : a.left;
-  const x2 = right ? b.left : b.right;
-  if (Math.abs(x2 - x1) < ACROSS_MIN || (right ? x2 < x1 : x2 > x1)) {
-    const down = b.top > a.top;
-    const y1 = down ? a.bottom : a.top;
-    const y2 = down ? b.top : b.bottom;
-    const ax = (a.left + a.right) / 2;
-    const bx = (b.left + b.right) / 2;
-    const m2 = (y2 - y1) / 2;
-    return [ax, y1, ax, y1 + m2, bx, y2 - m2, bx, y2];
-  }
-  const m = (x2 - x1) / 2;
-  return [x1, cy(a), x1 + m, cy(a), x2 - m, cy(b), x2, cy(b)];
-}
-var at = (p, t, axis) => {
-  const [a, b, c, d] = p.filter((_, j) => j % 2 === axis);
-  const u = 1 - t;
-  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
-};
-var TENTHS = 10;
-var HALF = 0.5;
-var LOOKS = 48;
-var tenth = (n) => Math.round(n * TENTHS) / TENTHS;
-var pathOf = (p) => `M${tenth(p[0])} ${tenth(p[1])}C${p.slice(2).map(tenth).join(" ")}`;
-function plain(a, b, walls) {
-  const p = curve(a, b);
-  const inWay = between(a, b, walls);
-  const [x1, y1, , , , , x2, y2] = p;
-  const spots = Array.from({ length: LOOKS }, (_, i) => ({ x: at(p, i / LOOKS, 0), y: at(p, i / LOOKS, 1) }));
-  if (spots.some((spot) => inWay.some((w) => touches(w, spot)))) return void 0;
-  return { d: pathOf(p), mid: { x: at(p, HALF, 0), y: at(p, HALF, 1) }, ends: [{ x: x1, y: y1 }, { x: x2, y: y2 }] };
-}
-function round(a, b, ground, runs) {
-  const way = wayRound(a, b, ground, runs);
-  return way ? { d: roundPath(way), mid: middle(way) } : plain(a, b, []);
-}
-var inOrder = (ties) => ties.map((tie) => ({ ...tie, at: 0 })).sort((x, y) => `${x.a}|${x.b}` < `${y.a}|${y.b}` ? -1 : 1);
-function routesOf(ties, boxes, ground) {
-  const drawn = ties.flatMap((tie) => {
-    const [a, b] = [boxes.get(tie.a), boxes.get(tie.b)];
-    return a && b ? [{ tie, a, b, line: plain(a, b, ground.walls) }] : [];
-  });
-  const runs = [];
-  for (const { line } of drawn) if (line) keepRun(runs, ...line.ends);
-  return drawn.map(({ tie, a, b, line }) => {
-    const { d, mid } = line ?? round(a, b, ground, runs);
-    return { a: tie.a, b: tie.b, d, mid, tie };
-  });
-}
-var CLASS = { talk: "old", link: "tie", wire: "tie", asking: "asking" };
-function linesMarkup(routes, lit, hueOf2) {
-  const order = [...routes].sort((x, y) => Number(x.tie.kind !== "talk") - Number(y.tie.kind !== "talk"));
-  return order.map((r) => {
-    const on = lit !== void 0 && (r.a === lit || r.b === lit);
-    const cls = `${CLASS[r.tie.kind]}${r.tie.waiting ? " waiting" : ""}${on ? " lit" : ""}`;
-    const hue = r.tie.kind === "talk" ? ` data-hue="${hueOf2(r.a)}"` : "";
-    return `<path class="${cls}" data-a="${r.a}" data-b="${r.b}" d="${r.d}"${hue}/>`;
-  }).join("");
-}
-var SVG2 = "http://www.w3.org/2000/svg";
-function run(svg, d, back, landed) {
-  const path = document.createElementNS(SVG2, "path");
-  path.setAttribute("class", "new");
-  path.setAttribute("d", d);
-  svg.append(path);
-  const length = path.getTotalLength();
-  path.style.strokeDasharray = String(length);
-  path.animate([{ strokeDashoffset: back ? -length : length }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: "ease-in-out" });
-  path.animate([{ opacity: 1 }, { opacity: 1, offset: HOLD }, { opacity: 0 }], { duration: FADE_MS, fill: "forwards" }).onfinish = () => path.remove();
-  const dot = document.createElementNS(SVG2, "circle");
-  dot.setAttribute("class", "pkt");
-  dot.setAttribute("r", "5");
-  dot.style.offsetPath = `path("${d}")`;
-  svg.append(dot);
-  dot.animate([{ offsetDistance: back ? "100%" : "0%" }, { offsetDistance: back ? "0%" : "100%" }], { duration: DRAW_MS, easing: "ease-in-out", fill: "forwards" }).onfinish = () => {
-    dot.remove();
-    landed();
-  };
-}
-
 // src/board/page/link.ts
 var DRAG_PX = 5;
 var PULL_PX = 28;
@@ -819,25 +401,20 @@ var TIP_GAP = 6;
 var NEAR_X = 12;
 var NEAR_Y = 8;
 var BEND_MIN = 36;
-var HOLD_MS = 450;
 var ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
 var near = (event) => ({ x: event.clientX + NEAR_X, y: event.clientY + NEAR_Y });
-var boxOf = (el) => {
-  const r = el.getBoundingClientRect();
-  return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, side: sideOf(el) };
-};
-function edge(r, x, middle2) {
-  const out = x < r.left || x > r.right ? x > r.right : r.left + r.width / 2 < middle2;
+function edge(r, x, middle) {
+  const out = x < r.left || x > r.right ? x > r.right : r.left + r.width / 2 < middle;
   return { x: out ? r.right : r.left, y: r.top + r.height / 2, ux: out ? 1 : -1 };
 }
 var tipHolds = (from2) => from2.el.isConnected && from2.el.getClientRects().length > 0 && from2.el.dataset.tip === from2.tip;
-function linker(box, fenced, host2) {
+function linker(box2, fenced, host2) {
   const bar = element("div", "pickbar");
   bar.hidden = true;
   const layer = element("div", "picks");
   layer.hidden = true;
-  box.prepend(bar);
-  box.append(layer);
+  box2.prepend(bar);
+  box2.append(layer);
   const tip = element("div", "linktip");
   tip.hidden = true;
   tip.setAttribute("role", "tooltip");
@@ -851,7 +428,6 @@ function linker(box, fenced, host2) {
   document.body.append(tip, ghost);
   const picks = /* @__PURE__ */ new Map();
   let pick;
-  let held;
   let drag;
   let pull;
   let pulledFrom;
@@ -864,10 +440,9 @@ function linker(box, fenced, host2) {
     const line = bar.querySelector(".say");
     if (line) line.textContent = text;
   };
-  const machine = (key) => host2.board()?.machines?.find((m) => m.key === key);
-  const machineDrag = () => pick?.from === "m:here";
-  const called = (key) => box.querySelector(`[data-chip="${CSS.escape(key)}"]`)?.firstChild?.textContent ?? host2.name(key);
-  const gripOf2 = (key) => box.querySelector(key === "m:here" ? "[data-machine-grip]" : `[data-grip="${CSS.escape(key)}"]`);
+  const called = (key) => box2.querySelector(`[data-chip="${CSS.escape(key)}"]`)?.querySelector("b")?.textContent ?? host2.name(key);
+  const gripOf2 = (key) => box2.querySelector(`[data-grip="${CSS.escape(key)}"]`);
+  const rowOf2 = (key) => box2.querySelector(`.party [data-party="${CSS.escape(key)}"]`) ?? gripOf2(key);
   function show(text, near2) {
     tipped = near2 instanceof HTMLElement ? { el: near2, tip: near2.dataset.tip } : void 0;
     tip.textContent = text;
@@ -884,66 +459,55 @@ function linker(box, fenced, host2) {
   };
   function spots() {
     const out = [];
-    const sel = machineDrag() ? "#machines > .zone[data-key]" : "#zones .card[data-key], #idle .card[data-key], [data-more][aria-expanded=false], #machines [data-chip]";
-    for (const el of box.querySelectorAll(sel)) {
-      const key = el.dataset.key ?? el.dataset.project ?? el.dataset.chip;
+    for (const el of box2.querySelectorAll(".party[data-key], [data-chip]")) {
+      const key = el.dataset.key ?? el.dataset.chip;
       if (key && el.offsetParent) out.push({ key, el });
     }
     return out;
   }
   function reachTo(key) {
-    if (machineDrag()) {
-      const m = machine(key);
-      if (!m || key === "m:here") return { why: "That is this machine." };
-      if (machine("m:here")?.waits) return { why: "No session here can do that now. Try again in a moment." };
-      if (m.acts.includes("machine-invite")) return { act: "introduce", words: `Invite ${m.name}` };
-      if (m.acts.includes("machine-join")) return { act: "introduce", words: `Connect this machine to ${m.name}` };
-      return { why: m.state === "blocked" ? `You blocked ${m.name}: unblock it first.` : m.hosts && machine("m:here")?.state === "alone" ? `Press Invite on ${m.name}.` : m.inviter ? `${m.inviter} can invite it.` : m.invited?.state === "open" ? `Waiting for ${m.name} to press Accept.` : m.state === "found" ? `It is on another Tailscale account: press ${ADD} there and paste what it shows here.` : "It is already one of these machines." };
-    }
     const from2 = party(pick.from);
     const to = party(key);
     if (from2 && to) return reachOf(from2, to);
-    const more = box.querySelector(`[data-project="${CSS.escape(key)}"]`)?.dataset.more;
-    if (more) return { act: "unfold", words: more };
     if (!from2 || host2.board()?.apps?.some((a) => a.key === key)) return { why: "An app asks to pair by itself; it cannot be linked from here." };
     return { why: `it needs no link. Tell ${named(from2)} what to ask it.` };
   }
   function paint() {
     if (tipped && !tipHolds(tipped)) hide();
     const board = host2.board();
-    const from2 = pick && (machineDrag() ? machine(pick.from) : party(pick.from));
+    const from2 = pick && party(pick.from);
     if (!pick || !board || !from2) {
       if (pick) end(false);
       return;
     }
-    const origin = box.getBoundingClientRect();
+    const origin = box2.getBoundingClientRect();
     const seen = /* @__PURE__ */ new Set();
     for (const { key, el } of spots()) {
       if (seen.has(key)) continue;
       seen.add(key);
       const result = reachTo(key);
-      let button2 = picks.get(key);
-      if (!button2) {
-        button2 = element("button", "pick");
-        button2.type = "button";
-        button2.dataset.pick = key;
-        picks.set(key, button2);
-        layer.append(button2);
+      let button3 = picks.get(key);
+      if (!button3) {
+        button3 = element("button", "pick");
+        button3.type = "button";
+        button3.dataset.pick = key;
+        picks.set(key, button3);
+        layer.append(button3);
       }
       const r = el.getBoundingClientRect();
       const can = !("why" in result);
       const self2 = key === from2.key;
-      button2.className = `pick ${self2 ? "self" : can ? "can" : "no"}`;
-      Object.assign(button2.style, { left: `${r.left - origin.left}px`, top: `${r.top - origin.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      button3.className = `pick ${self2 ? "self" : can ? "can" : "no"}`;
+      Object.assign(button3.style, { left: `${r.left - origin.left}px`, top: `${r.top - origin.top}px`, width: `${r.width}px`, height: `${r.height}px` });
       const words = "why" in result ? `${called(key)}: ${result.why}` : result.words;
-      button2.dataset.tip = words;
-      button2.setAttribute("aria-label", can ? words : `${called(key)}: not this one. ${"why" in result ? result.why : ""}`);
-      if (can) button2.removeAttribute("aria-disabled");
-      else button2.setAttribute("aria-disabled", "true");
-      button2.tabIndex = self2 ? -1 : 0;
+      button3.dataset.tip = words;
+      button3.setAttribute("aria-label", can ? words : `${called(key)}: not this one. ${"why" in result ? result.why : ""}`);
+      if (can) button3.removeAttribute("aria-disabled");
+      else button3.setAttribute("aria-disabled", "true");
+      button3.tabIndex = self2 ? -1 : 0;
     }
-    for (const [key, button2] of picks) if (!seen.has(key)) {
-      button2.remove();
+    for (const [key, button3] of picks) if (!seen.has(key)) {
+      button3.remove();
       picks.delete(key);
     }
   }
@@ -951,29 +515,17 @@ function linker(box, fenced, host2) {
     pick = { from: from2, keys };
     const name = host2.name(from2);
     bar.replaceChildren(
-      element("span", "say", machineDrag() ? keys ? "Connect this machine: pick a machine, then press Enter." : "Connect this machine: let go on a machine." : keys ? `Link ${name}: press a session, or pick one with the arrows and press Enter.` : `Link ${name}: let go on a session.`),
+      element("span", "say", keys ? `Introduce ${name}: press a session, or pick one with the arrows and press Enter.` : `Introduce ${name}: let go on a session.`),
       Object.assign(element("button", "stop", "Stop"), { type: "button" })
     );
     bar.hidden = !keys;
     layer.hidden = false;
-    box.classList.add("picking");
+    box2.classList.add("picking");
     if (keys) for (const el of fenced) el.inert = true;
     paint();
     if (keys) (layer.querySelector(".pick.can") ?? layer.querySelector(".pick.no") ?? bar.querySelector(".stop"))?.focus();
   }
-  function hold(key) {
-    if (held?.key === key) return;
-    clearTimeout(held?.timer);
-    held = void 0;
-    if (!key) return;
-    const result = reachTo(key);
-    if (!("why" in result) && result.act === "unfold") held = { key, timer: setTimeout(() => {
-      held = void 0;
-      if (drag && pick) host2.unfold(key);
-    }, HOLD_MS) };
-  }
   function end(refocus) {
-    hold(void 0);
     const from2 = pick?.from;
     if (pick) queueMicrotask(() => document.dispatchEvent(new Event("board-redraw")));
     pick = void 0;
@@ -983,28 +535,16 @@ function linker(box, fenced, host2) {
     layer.hidden = true;
     layer.replaceChildren();
     picks.clear();
-    box.classList.remove("picking");
+    box2.classList.remove("picking");
     ghost.style.display = "none";
     hide();
-    if (refocus && from2) gripOf2(from2)?.focus();
+    if (refocus && from2) rowOf2(from2)?.focus();
   }
   function choose(key) {
     if (!pick) return;
     const result = reachTo(key);
     if ("why" in result) {
       say(`${called(key)}: ${result.why}`);
-      return;
-    }
-    if (result.act === "unfold") {
-      const had = new Set(picks.keys());
-      host2.unfold(key);
-      [...picks].find(([k, b]) => !had.has(k) && b.classList.contains("can"))?.[1].focus();
-      return;
-    }
-    if (machineDrag()) {
-      const m = machine(key);
-      end(false);
-      host2.connect(m);
       return;
     }
     const from2 = party(pick.from);
@@ -1014,14 +554,14 @@ function linker(box, fenced, host2) {
     host2.drop(from2, to, result);
   }
   const over2 = (x, y) => document.elementFromPoint(x, y)?.closest(".pick")?.dataset.pick;
-  box.addEventListener("pointerdown", (event) => {
+  box2.addEventListener("pointerdown", (event) => {
     const el = event.target.closest(".port:not(.off)");
     if (!el || event.button !== 0 || host2.busy()) return;
     event.preventDefault();
     el.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, from: el.dataset.grip ?? el.dataset.machineGrip };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, from: el.dataset.grip };
   });
-  box.addEventListener("pointermove", (event) => {
+  box2.addEventListener("pointermove", (event) => {
     if (!drag || event.pointerId !== drag.id) return;
     if (!drag.moved) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_PX) return;
@@ -1031,30 +571,16 @@ function linker(box, fenced, host2) {
     }
     const key = over2(event.clientX, event.clientY);
     const hit = key ? picks.get(key) : void 0;
-    const ownEl = gripOf2(drag.from)?.closest(".card, .zone");
+    const ownEl = gripOf2(drag.from)?.closest(".party");
     const hitEl = key ? spots().find((s) => s.key === key)?.el : void 0;
-    if (ownEl && hitEl) {
-      const o = box.getBoundingClientRect();
-      const on = (el) => {
-        const b = boxOf(el);
-        return { left: b.left - o.left, right: b.right - o.left, top: b.top - o.top, bottom: b.bottom - o.top, side: b.side };
-      };
-      beam.setAttribute("d", pathOf(curve(on(ownEl), on(hitEl))));
-      beam.setAttribute("transform", `translate(${o.left} ${o.top})`);
-    } else {
-      const o = box.getBoundingClientRect();
-      beam.removeAttribute("transform");
-      const a = ownEl ? edge(ownEl.getBoundingClientRect(), event.clientX, o.left + o.width / 2) : { x: drag.x, y: drag.y, ux: 0 };
-      const bend = Math.max(BEND_MIN, Math.abs(event.clientX - a.x) / 2);
-      beam.setAttribute("d", `M${a.x} ${a.y}C${a.x + a.ux * bend} ${a.y} ${event.clientX} ${event.clientY} ${event.clientX} ${event.clientY}`);
-    }
-    for (const [k, button2] of picks) button2.classList.toggle("over", k === key);
-    hold(key);
-    const group = key ? box.querySelector(`[data-more][data-project="${CSS.escape(key)}"]`) : void 0;
-    const tipWords = key ? picks.get(key)?.dataset.tip : void 0;
-    const words = tipWords && group ? `${tipWords}: hold here` : tipWords;
-    if (words && hit) show(words, hit);
-    else show(machineDrag() ? "Let go on a machine" : "Let go on a session to link it", near(event));
+    const o = box2.getBoundingClientRect();
+    const a = ownEl ? edge(ownEl.getBoundingClientRect(), hitEl ? hitEl.getBoundingClientRect().left : event.clientX, o.left + o.width / 2) : { x: drag.x, y: drag.y, ux: 0 };
+    const b = hitEl ? edge(hitEl.getBoundingClientRect(), a.x, o.left + o.width / 2) : { x: event.clientX, y: event.clientY, ux: 0 };
+    const bend = Math.max(BEND_MIN, Math.abs(b.x - a.x) / 2);
+    beam.setAttribute("d", `M${a.x} ${a.y}C${a.x + a.ux * bend} ${a.y} ${b.x + b.ux * bend} ${b.y} ${b.x} ${b.y}`);
+    for (const [k, button3] of picks) button3.classList.toggle("over", k === key);
+    if (hit?.dataset.tip) show(hit.dataset.tip, hit);
+    else show("Let go on a session to introduce it", near(event));
   });
   const release = (event) => {
     if (!drag || event.pointerId !== drag.id) return;
@@ -1064,17 +590,11 @@ function linker(box, fenced, host2) {
     swallow = true;
     const key = event.type === "pointerup" ? over2(event.clientX, event.clientY) : void 0;
     const result = key && pick ? reachTo(key) : void 0;
-    if (result && !("why" in result) && result.act === "unfold") {
-      hold(void 0);
-      ghost.style.display = "none";
-      hide();
-      start(pick.from, true);
-    }
     if (key && result && !("why" in result)) choose(key);
     else end(false);
   };
-  box.addEventListener("pointerup", release);
-  box.addEventListener("pointercancel", release);
+  box2.addEventListener("pointerup", release);
+  box2.addEventListener("pointercancel", release);
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (swallow) {
@@ -1095,7 +615,7 @@ function linker(box, fenced, host2) {
         show("Wait for the answer to the last one first.", gripEl);
         return;
       }
-      const from2 = gripEl.dataset.grip ?? gripEl.dataset.machineGrip;
+      const from2 = gripEl.dataset.grip;
       if (pick?.from === from2) end(true);
       else start(from2, true);
       return;
@@ -1131,7 +651,7 @@ function linker(box, fenced, host2) {
     }
   });
   const tipFor = (event) => {
-    const el = event.target.closest?.(event.type === "pointerover" ? ".port, .pick, .cut, .tag" : ".port, .pick, .cut, .tag, .card .t");
+    const el = event.target.closest?.(".port, .pick, .cut");
     if (!el?.dataset.tip || drag) return;
     if (event.type === "focusin" && !el.matches(":focus-visible")) return;
     if (el.classList.contains("pick")) say(pick?.keys && el.classList.contains("can") ? `${el.dataset.tip}: press Enter` : el.dataset.tip);
@@ -1139,15 +659,11 @@ function linker(box, fenced, host2) {
   };
   document.addEventListener("focusin", tipFor);
   document.addEventListener("pointerover", tipFor);
-  document.addEventListener("click", (event) => {
-    const t = event.target.closest?.(".card .t");
-    if (t?.dataset.tip && !drag) show(t.dataset.tip, t);
-  });
   document.addEventListener("focusout", () => {
     if (!drag && !pull) hide();
   });
   document.addEventListener("pointerout", (event) => {
-    if (!drag && !pull && event.target.closest?.(".port, .pick, .cut, .tag")) hide();
+    if (!drag && !pull && event.target.closest?.(".port, .pick, .cut")) hide();
   });
   function cutFrom(el, sure = false) {
     if (!host2.busy()) host2.cut(el, sure);
@@ -1175,7 +691,7 @@ function linker(box, fenced, host2) {
     }
     best?.focus();
   }
-  box.addEventListener("pointerdown", (event) => {
+  box2.addEventListener("pointerdown", (event) => {
     const el = event.target.closest(".cut");
     if (!el || event.button !== 0) return;
     event.preventDefault();
@@ -1183,7 +699,7 @@ function linker(box, fenced, host2) {
     pulledFrom = void 0;
     pull = { id: event.pointerId, x: event.clientX, y: event.clientY, el, pulled: false, moved: false };
   });
-  box.addEventListener("pointermove", (event) => {
+  box2.addEventListener("pointermove", (event) => {
     if (!pull || event.pointerId !== pull.id) return;
     const dx = event.clientX - pull.x;
     const dy = event.clientY - pull.y;
@@ -1204,10 +720,10 @@ function linker(box, fenced, host2) {
     if (moved && event.type === "pointerup") pulledFrom = el;
     if (pulled && event.type === "pointerup") cutFrom(el, true);
   };
-  box.addEventListener("pointerup", letGo);
-  box.addEventListener("pointercancel", letGo);
-  box.addEventListener("click", (event) => {
-    const el = event.target.closest(".cut, .unlink");
+  box2.addEventListener("pointerup", letGo);
+  box2.addEventListener("pointercancel", letGo);
+  box2.addEventListener("click", (event) => {
+    const el = event.target.closest(".cut");
     if (!el) return;
     if (el === pulledFrom) {
       pulledFrom = void 0;
@@ -1218,68 +734,183 @@ function linker(box, fenced, host2) {
   return { paint, picking: () => pick !== void 0, end: () => end(false) };
 }
 
+// src/board/page/empty.ts
+var NAMED_MAX = 3;
+var NEW_MS = 6e4;
+var RESUME = "claude --resume";
+var KEEPS = "It keeps the conversation.";
+var listed = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+function restarts() {
+  const met = /* @__PURE__ */ new Map();
+  let first = true;
+  return (parties, now) => {
+    const mute = parties.filter((p) => p.kind === "claude" && !p.live);
+    for (const p of mute) if (!met.has(p.key)) met.set(p.key, first ? -Infinity : now);
+    first = false;
+    return mute.filter((p) => now - met.get(p.key) >= NEW_MS);
+  };
+}
+var unsaid = (board, old) => !board.talk.length && board.parties.length > 0 && (!old.length || board.parties.some((p) => p.live));
+function paintEmpty(box2, board, parties, nameOf2) {
+  const old = parties.map((p) => nameOf2.get(p.key) ?? p.name);
+  const none = !board.parties.length && !board.talk.length;
+  box2.hidden = !none && !old.length;
+  const all = !board.talk.length && !board.parties.some((p) => p.live);
+  const sig = JSON.stringify([none, all, old]);
+  if (box2.hidden || box2.dataset.sig === sig) return;
+  box2.dataset.sig = sig;
+  const many = old.length > NAMED_MAX;
+  const details = Object.assign(element("details"), { open: Boolean(box2.querySelector("details")?.open) });
+  if (none) box2.replaceChildren(element("strong", "", "No Claude Code session is running yet."), element("p", "", "Start one and it shows here."));
+  else if (!all) {
+    const how = element("p", "", `Quit ${many ? "each one" : old.length === 1 ? "it" : "them"} in ${many || old.length === 1 ? "its terminal" : "their terminals"}, then run `);
+    how.append(element("code", "", RESUME), `. ${KEEPS}`);
+    details.append(element("summary", "", old.length === 1 ? `${old[0]} shows its work and messages once it restarts` : `${many ? `${old.length} sessions` : listed(old)} show their work and messages once they restart`), how);
+    if (many) details.append(element("p", "", `${listed(old)}.`));
+    box2.replaceChildren(details);
+  } else {
+    const which = many ? "each one in its terminal" : `${listed(old)} in ${old.length === 1 ? "its terminal" : "their terminals"}`;
+    box2.replaceChildren(element("strong", "", "No messages yet."), element("p", "", `To see what your sessions say to each other, quit ${which}, then run`), element("code", "", RESUME), element("p", "", KEEPS));
+    if (many) {
+      details.append(element("summary", "", `${old.length} sessions to restart`), element("p", "", `${listed(old)}.`));
+      box2.append(details);
+    }
+  }
+}
+
 // src/board/page/cards.ts
-var RESTART = "Its messages show here once it restarts: in its terminal, quit, then run claude --resume. It keeps the conversation.";
+var RESTART = "Its work and messages show here once it restarts: in its terminal, quit, then run claude --resume. It keeps the conversation.";
+var peekOfParty = (key) => `party:${key}`;
 function whyNot(party) {
   if (party.kind === "claude") return gripWhy(party);
   if (party.kind === "agent") return "It runs inside another session; link that session instead.";
   return party.pairs ? void 0 : "ShipGang cannot see this terminal's conversation, so it cannot be linked.";
 }
-function partyLine(party, board, names, now) {
-  const since = party.since === void 0 ? "" : lasted(now - party.since);
+var since = (party, now) => party.since === void 0 ? "" : lasted(now - party.since);
+var stateWords = (party, now) => (party.state === "working" ? "working" : party.state === "waiting" ? "waits for you" : "idle") + since(party, now);
+var linkWords = (party, board, names) => {
   const pair = (board.pairs ?? []).find((p) => p.to.key === party.key && (p.state === "joined" || p.state === "waiting"));
+  return pair && `${pair.state === "waiting" ? "linking to" : "linked to"} ${names.get(pair.from) ?? pair.from}`;
+};
+function partyLine(party, board, names, now) {
+  const link2 = linkWords(party, board, names);
+  if (link2) return link2;
   const under = party.under ? `in ${names.get(party.under) ?? party.under} \xB7 ` : "";
-  if (pair) return `${pair.state === "waiting" ? "linking to" : "linked to"} ${names.get(pair.from) ?? pair.from}`;
-  if (party.state === "working") return `${under}working${since}`;
-  if (party.state === "waiting") return `${under}waits for you${party.opens ? "" : party.under ? " there" : " in its terminal"}${since}`;
-  return `${under}idle${since}`;
+  const there = party.state !== "waiting" || party.opens ? "" : party.under ? " there" : " in its terminal";
+  return there ? `${under}waits for you${there}${since(party, now)}` : under + stateWords(party, now);
+}
+function waitWords(party, ask2) {
+  if (ask2) return ask2.text;
+  const under = party.work?.tools.filter((t) => t.on) ?? [];
+  const call = under.length === 1 ? under[0].text : void 0;
+  if (party.waits === "request") return ASKS;
+  if (party.waits === "permission") return !call ? ASKS : wants(call);
+  if (party.waits === "question") return call?.startsWith(ASKING) ? call.slice(ASKING.length) : "Has a question for you";
+  return party.waits === "dialog" ? "Has a dialog open for you" : "";
+}
+var ASKING = "AskUserQuestion: ";
+var ASKS = "Asks for your permission";
+var VERBS = { Bash: "run a command:", Edit: "change", NotebookEdit: "change", Write: "write", Read: "read" };
+function wants(call) {
+  if (call === "ExitPlanMode") return "Has a plan for you to approve";
+  const [, tool, what] = /^(\w+):? (.+)$/s.exec(call) ?? [];
+  const verb = tool && VERBS[tool];
+  return verb ? `Wants to ${verb} ${what}` : `Wants to use ${call}`;
 }
 function port(party, name) {
   if (party.kind !== "claude" || !party.live) return [];
   const why = gripWhy(party);
-  const button2 = element("button", why ? "port off" : "port");
-  button2.type = "button";
-  button2.dataset.grip = party.key;
+  const button3 = element("button", why ? "port off" : "port");
+  button3.type = "button";
+  button3.dataset.grip = party.key;
   if (why) {
-    button2.setAttribute("aria-disabled", "true");
-    button2.dataset.tip = why;
-    button2.setAttribute("aria-label", `Link ${name}: not now. ${why}`);
+    button3.setAttribute("aria-disabled", "true");
+    button3.dataset.tip = why;
+    button3.setAttribute("aria-label", `Introduce ${name}: not now. ${why}`);
   } else {
-    button2.dataset.tip = "Drag onto another session, or press and pick one";
-    button2.setAttribute("aria-label", `Link ${name} with another session`);
+    button3.dataset.tip = "Drag to introduce";
+    button3.setAttribute("aria-label", `Introduce ${name} to another session`);
   }
-  return [button2];
+  return [button3];
 }
-function shell(el, look, state2) {
-  el.className = `card ${state2}${look.hub ? " hub" : ""}${look.side === "left" ? " left" : ""}`;
-  el.style.setProperty("--hue", String(look.hue));
+function doing(party, look) {
+  const { work } = party;
+  const above = look.under || !party.under ? "" : `in ${look.names.get(party.under) ?? party.under}`;
+  const other = linkWords(party, look.board, look.names) ?? above;
+  if (party.state === "waiting") return waitWords(party, look.ask) || other;
+  if (party.state === "working") return (work?.tools.findLast((t) => t.on) ?? work?.tools.at(-1))?.text ?? other;
+  return (work?.answer && work.answer.at >= (work.asked?.at ?? 0) ? work.answer.text : void 0) ?? other;
 }
-function partyCard(party, name, line, look) {
-  const state2 = party.state === "working" ? "work" : party.state === "waiting" ? "wait" : "rest";
-  const why = whyNot(party);
+function callParts(text) {
+  const [, tool, rest] = /^(\w+):? (.+)$/s.exec(text) ?? [];
+  return tool && rest ? [element("b", "tool", tool), " ", element("code", "", rest)] : [text];
+}
+var AGENTS = { claude: "Claude Code", codex: "Codex", grok: "Grok", agy: "Antigravity", muse: "Muse", opencode: "OpenCode", pi: "Pi" };
+var LINE_MAX = 200;
+var said2 = /* @__PURE__ */ new WeakMap();
+var STATES = { working: "work", waiting: "wait", quiet: "rest" };
+var BADGES = { working: "run", waiting: "ask" };
+function partyRow(party, look) {
+  const full = inProject(look.names.get(party.key) ?? party.name, party.project);
+  const [same, own] = apart(full, look.start);
+  const when = stateWords(party, look.now);
+  const line = doing(party, look).slice(0, LINE_MAX).replaceAll("\n", " ");
+  const on = look.board.machines?.find((m) => m.key === "m:here")?.name;
+  const project = look.project === full ? void 0 : look.project;
   return {
     key: party.key,
-    sig: [name, line, state2, look.side, look.hub, look.hue, look.unheard, party.live, party.takes, party.opens, why, party.agent].join("|"),
-    make: () => element("div", "card"),
-    mark: (el) => el.classList.toggle("lit", look.hovered),
-    fill: (el) => {
-      shell(el, look, state2);
-      const main = element("button", party.opens ? "t opens" : "t");
-      main.type = "button";
-      main.dataset.party = party.key;
-      main.dataset.roam = "";
-      main.title = party.opens ? `Press to open ${party.name}'s terminal. Pointing lights what it said.` : `${party.name} has no terminal here to open. Pointing lights what it said.`;
-      if (why) main.dataset.tip = why;
-      main.append(element("b", "", name), element("small", "", line));
-      if (party.opens) main.append(Object.assign(element("span", "go", "Open terminal"), { ariaHidden: "true" }));
-      const av = element("span", "av");
-      av.append(markOf(party));
-      const tag = look.unheard ? [Object.assign(element("button", "tag", "messages not shown"), { type: "button", title: RESTART })] : [];
-      for (const t of tag) {
-        t.dataset.tip = RESTART;
-        t.setAttribute("aria-label", `${name}: messages not shown. ${RESTART}`);
+    sig: JSON.stringify([full, same, when, !line, project, look.hue, look.lead, look.under, party.state, party.live, party.takes, party.agent, party.opens, on]),
+    make: () => element("div"),
+    mark: (el) => {
+      el.classList.toggle("lit", Boolean(look.hovered));
+      el.hidden = Boolean(look.miss);
+      const d = line && el.querySelector(".doing");
+      if (d && said2.get(d) !== line) {
+        said2.set(d, line);
+        d.replaceChildren(...party.state === "working" && party.work?.tools.length ? callParts(line) : [line]);
       }
-      el.replaceChildren(av, main, ...tag, ...port(party, name));
+    },
+    fill: (el) => {
+      el.className = `party ${STATES[party.state]}${look.lead ? " lead" : ""}${look.under ? " under" : ""}`;
+      el.dataset.hue = String(look.hue);
+      const av = element("span", "av");
+      const badge = BADGES[party.state];
+      av.append(markOf(party));
+      if (badge) {
+        const b = element("i", "badge");
+        b.append(icon(badge));
+        av.append(b);
+      }
+      const main = Object.assign(element("button", "t"), { type: "button" });
+      if (!party.opens) main.setAttribute("aria-haspopup", "dialog");
+      Object.assign(main.dataset, { party: party.key, roam: "", peek: peekOfParty(party.key) });
+      const name = element("b", "name");
+      name.append(...same ? [element("span", "same", same)] : [], own);
+      const agent = AGENTS[party.agent ?? ""] ?? party.agent;
+      main.append(name, sr([agent && `, ${agent}`, project && `, project ${project}`, on && `, on ${on}`, ", "].filter(Boolean).join("")));
+      if (project) {
+        const p = element("span", "of", project);
+        p.setAttribute("aria-hidden", "true");
+        main.append(p);
+      }
+      main.append(element("span", "when", when));
+      if (line) main.append(sr(". "), element("span", "doing"));
+      el.replaceChildren(av, main, ...port(party, full));
+    }
+  };
+}
+function plainRow(key, name, line, mark, cls) {
+  return {
+    key,
+    sig: [name, line, cls].join("|"),
+    make: () => element("div"),
+    fill: (el) => {
+      el.className = `party ${cls}`;
+      const av = element("span", "av");
+      av.append(icon(mark));
+      const main = element("span", "t");
+      main.append(element("b", "name", name), sr(", "), element("span", "doing", line));
+      el.replaceChildren(av, main);
     }
   };
 }
@@ -1292,71 +923,164 @@ var wireWords = (app, names, now) => {
   const last = Math.max(0, ...app.wires.map((w) => w.asked ?? 0));
   return last ? `asked ${agoShort(now - last)}` : "may ask when a session lets it";
 };
-function appCard(app, names, now, look) {
-  const line = wireWords(app, names, now);
-  const live = app.wires.some((w) => w.connected);
-  const asks = app.wires.some((w) => w.state === "asking") ? " asks" : "";
-  return {
-    key: app.key,
-    sig: [app.name, line, live, asks, look.side, look.hue].join("|"),
-    make: () => element("div", "card"),
-    fill: (el) => {
-      shell(el, look, `rest app${live ? "" : " off"}${asks}`);
-      const av = element("span", "av");
-      av.append(icon("app"));
-      const main = element("span", "t");
-      main.append(element("b", "", app.name), element("small", "", line));
-      el.replaceChildren(av, main);
-    }
-  };
-}
+var appRow = (app, names, now) => plainRow(app.key, app.name, wireWords(app, names, now), "app", `rest app${app.wires.some((w) => w.connected) ? "" : " off"}`);
 var asksWords = (asks, now) => `asks${lasted(now - asks, ", waiting ")}`;
-function contactCard(contact, now, look) {
-  const line = contact.asks ? asksWords(contact.asks, now) : `${contact.supplier ? `${contact.supplier} \xB7 ` : ""}talked ${agoShort(now - contact.at)}`;
-  return {
-    key: contact.key,
-    sig: [contact.name, line, look.side, look.hue].join("|"),
-    make: () => element("div", "card"),
-    fill: (el) => {
-      shell(el, look, contact.asks ? "wait contact" : "rest contact");
-      const av = element("span", "av");
-      av.append(icon("contact"));
-      const main = element("span", "t");
-      main.append(element("b", "", contact.name), element("small", "", line));
-      el.replaceChildren(av, main);
-    }
+var contactRow = (contact, now) => plainRow(contact.key, contact.name, contact.asks ? asksWords(contact.asks, now) : `${contact.supplier ? `${contact.supplier} \xB7 ` : ""}talked ${agoShort(now - contact.at)}`, "contact", "rest contact");
+
+// plugin/shared/invite-words.ts
+var MINUTE2 = 6e4;
+var HOUR_MINUTES = 60;
+var PASTE = "On the other machine, paste this into Claude Code, or into Have an invite? on its board.";
+var SEVERAL = "For several machines";
+var ASK = "Ask me before a machine joins";
+var SHARED = "All machines here can message each other's shared sessions.";
+var ROUTE = { lan: "LAN", tailscale: "Tailscale" };
+var plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+function timeLeft(until, now) {
+  const minutes = Math.round((until - now) / MINUTE2);
+  if (minutes < 1) return "less than a minute left";
+  return minutes < HOUR_MINUTES ? `${plural(minutes, "minute")} left` : `${plural(Math.floor(minutes / HOUR_MINUTES), "hour")} left`;
+}
+function cardSays(card, now) {
+  if (card.state === "used") return `Used: ${card.joined[0]?.machine ?? "a machine"} joined with it.`;
+  if (card.state === "expired") return "This invite ran out. Machines already in stay in.";
+  if (card.state === "ended") return "Ended. Machines already in stay in.";
+  const left = timeLeft(card.until, now);
+  const joined = card.kind === "several" && card.joined.length ? ` Joined with it: ${card.joined.map((j) => j.machine).join(", ")}.` : "";
+  return (card.kind === "one" ? `Works once, ${left}.` : `Works for several machines, ${left}.`) + joined;
+}
+var unreachable = (addresses) => addresses.length && !addresses.some((a) => a.route) ? "Other machines cannot reach this one: it has no LAN or Tailscale address." : void 0;
+
+// src/board/page/invite.ts
+var ADD = "Add a machine";
+var INSTALL = "https://shipgang.dev/docs/install/";
+function lineFor(s, card) {
+  const open2 = card?.state === "open";
+  if (s.line && s.until === void 0 && open2 && card.until !== s.stale) s.until = card.until;
+  return !card || open2 && s.until === card.until ? s.line : void 0;
+}
+var offersLine = (s, card, here) => card?.state === "open" && here.acts.includes("machine-line") && (!s.line || s.until !== void 0);
+function beforeSend(s, act, shown) {
+  if (act === "machine-invite") return { ...s, line: void 0, until: void 0, stale: shown, making: true };
+  if (act === "machine-invite-end") return { ...s, line: void 0, until: void 0, ...shown !== void 0 && { ended: shown } };
+  return act === "machine-line" ? { ...s, stale: void 0 } : s;
+}
+function oldCard(s, card, busy) {
+  if (!card) return false;
+  if (s.making && card.until === s.stale && (busy || s.line !== void 0)) return true;
+  return card.state === "open" && s.ended === card.until;
+}
+function paintInvite(box2, here, s, ui2, under) {
+  box2.hidden = !s.open || !here;
+  if (box2.hidden || !here) return;
+  const card = here.card;
+  const old = oldCard(s, card, ui2.busy);
+  const line = old ? void 0 : lineFor(s, card);
+  const sig = JSON.stringify([card && { ...card, until: 0 }, line, s.copied, here.acts, old]);
+  if (box2.dataset.sig !== sig) {
+    box2.dataset.sig = sig;
+    const kept = document.activeElement?.closest("#invite") ? document.activeElement.dataset.f : void 0;
+    box2.replaceChildren(...parts(here, card, line, s, ui2, old));
+    if (kept) box2.querySelector(`[data-f="${CSS.escape(kept)}"]`)?.focus();
+  }
+  const left = box2.querySelector(".left");
+  if (left && card) left.textContent = cardSays(card, ui2.now);
+  const at = document.activeElement;
+  const off = ui2.busy || Boolean(here.waits);
+  if (off && at && box2.contains(at) && at.dataset.f) box2.dataset.back = at.dataset.f;
+  for (const el of box2.querySelectorAll("button:not(.close), input")) el.disabled = ui2.busy || off && !el.closest(".line");
+  if (!off && box2.dataset.back) {
+    if (!at || at === document.body || at.id === "result") box2.querySelector(`[data-f="${CSS.escape(box2.dataset.back)}"]`)?.focus();
+    delete box2.dataset.back;
+  }
+  place(box2, under);
+}
+function parts(here, card, line, s, ui2, old) {
+  const act = (input, doing2, done) => ui2.send({ input: { on: "m:here", ...input }, names: [], doing: doing2, anchor: "invite", ...done && { done } });
+  const button3 = (text, cls, on) => {
+    const b = Object.assign(element("button", cls, text), { type: "button" });
+    b.dataset.f = text;
+    b.addEventListener("click", on);
+    return b;
   };
+  const head2 = element("div", "head");
+  const close = button3("\xD7", "close", ui2.close);
+  close.setAttribute("aria-label", "Close");
+  head2.append(element("h2", "", ADD), close);
+  const out = [head2];
+  if (line) {
+    const code = element("code", "", line);
+    out.push(element("p", "", PASTE));
+    const row = element("div", "line");
+    row.append(code, button3(s.copied === "yes" ? "Copied" : s.copied === "selected" ? "Selected: copy it with your keys" : "Copy", "quiet-btn", () => ui2.copy(code)));
+    out.push(row);
+  } else if (!old && offersLine(s, card, here)) {
+    out.push(button3("Show the invite", "btn", () => act({ act: "machine-line" }, "Getting the invite\u2026")));
+  }
+  if (card && !old) out.push(element("p", "left"));
+  if (card && !old && card.state !== "open" && here.acts.includes("machine-invite")) {
+    out.push(button3("Make a new invite", "btn", () => act({ act: "machine-invite", kind: card.kind }, "Making the invite\u2026")));
+  }
+  const unreached = !old && card?.state === "open" && unreachable(card.addresses);
+  if (unreached) out.push(element("p", "warn", unreached));
+  if (card && here.acts.includes("machine-invite")) {
+    out.push(choice(SEVERAL, card.kind === "several", (on) => act({ act: "machine-invite", kind: on ? "several" : "one" }, on ? "Making an invite for several machines\u2026" : "Making an invite for one machine\u2026")));
+  }
+  if (card && here.acts.includes("machine-ask")) {
+    out.push(choice(ASK, card.ask, (on) => act({ act: "machine-ask", ask: on }, on ? "Asking before each machine joins\u2026" : "Letting the invite be enough\u2026", on ? "Each machine waits for your Accept" : "The invite is enough now"), true));
+    if (card.ask) {
+      out.push(element("p", "hint", `A machine that asks waits at the top of this board, both screens show the same code, and nothing is shared until you press Accept.${card.kind === "one" ? " The invite is held for the machine that asked first." : ""}`));
+    }
+  }
+  out.push(element("p", "shared", SHARED));
+  const install = element("p", "hint", "No ShipGang on the other machine yet? Install it there first: ");
+  install.append(Object.assign(element("a", "", "shipgang.dev/docs/install"), { href: INSTALL, target: "_blank", rel: "noreferrer" }));
+  out.push(install);
+  if (!old && here.acts.includes("machine-invite-end")) {
+    out.push(button3("End now", "faint-btn", () => act({ act: "machine-invite-end" }, "Ending the invite\u2026", "The invite is ended; machines already in stay in")));
+  }
+  return out;
+}
+var GAP = 8;
+function place(box2, under) {
+  const sea2 = box2.offsetParent;
+  if (!under || !sea2) return;
+  const o = sea2.getBoundingClientRect();
+  const r = under.getBoundingClientRect();
+  const width = Math.min(box2.offsetWidth, sea2.clientWidth - 2 * GAP);
+  box2.style.left = `${Math.max(GAP, Math.min(sea2.clientWidth - width - GAP, r.left - o.left))}px`;
+  box2.style.top = `${r.bottom - o.top + GAP}px`;
 }
 
 // src/board/page/zones.ts
 var ACTIVE_MINUTES = 30;
 var ACTIVE_MS = ACTIVE_MINUTES * MINUTE;
-var ZONE_IDLE_MAX = 6;
-var ZONE_IDLE_NARROW = 3;
-var HUES = "255 305 140 0 280 330 115 225".split(" ").map(Number);
-var DJB2 = 33;
+var PLAIN = 5;
+var HUES = [1, 2, 3, 4, PLAIN];
 var JUST_AFTER = 0.5;
-var HUB_LEAD = 2;
-var OUTSIDE = "z:*";
+var LEAD_MIN = 2;
+var LEAD_TWICE = 2;
+var OWN_MIN = 2;
+var OWN_PACKED = 3;
+var OTHERS = "z:*";
 var chipKey = (machine, session) => `${machine}/${session}`;
 var spotOf = (c) => c.in ? chipKey(c.in.machine, c.in.session) : c.key;
 var zoneKey = (project) => `z:${project}`;
-var memory = () => ({ rank: /* @__PURE__ */ new Map(), sides: /* @__PURE__ */ new Map(), hubs: /* @__PURE__ */ new Map(), late: /* @__PURE__ */ new Map(), frames: /* @__PURE__ */ new Map() });
+var memory = () => ({ rank: /* @__PURE__ */ new Map(), leads: /* @__PURE__ */ new Map(), hues: /* @__PURE__ */ new Map(), late: /* @__PURE__ */ new Map() });
 var KEPT = "shipgang.board.memory";
-var SIDES2 = /* @__PURE__ */ new Set(["left", "mid", "right"]);
 function keptMemory(store2) {
   const mem2 = memory();
   try {
     const kept = JSON.parse(store2?.getItem(KEPT) ?? "{}");
     for (const [k, v] of kept.rank ?? []) if (typeof v === "number") mem2.rank.set(k, v);
-    for (const [k, v] of kept.sides ?? []) if (SIDES2.has(v)) mem2.sides.set(k, v);
-    for (const [k, v] of kept.hubs ?? []) if (typeof v === "string") mem2.hubs.set(k, v);
+    for (const [k, v] of kept.leads ?? []) if (typeof v === "string") mem2.leads.set(k, v);
+    for (const [k, v] of kept.hues ?? []) if (HUES.includes(v)) mem2.hues.set(k, v);
   } catch {
   }
   return mem2;
 }
 function keepMemory(mem2, store2, keys, was) {
-  const text = JSON.stringify({ rank: [...mem2.rank].filter(([k]) => keys.has(k)), sides: [...mem2.sides].filter(([k]) => keys.has(k)), hubs: [...mem2.hubs].filter(([, v]) => keys.has(v)) });
+  const text = JSON.stringify({ rank: [...mem2.rank].filter(([k]) => keys.has(k)), leads: [...mem2.leads].filter(([, v]) => keys.has(v)), hues: [...mem2.hues].filter(([k]) => keys.has(k)) });
   if (text === was) return was;
   try {
     store2?.setItem(KEPT, text);
@@ -1364,25 +1088,21 @@ function keepMemory(mem2, store2, keys, was) {
   }
   return text;
 }
-function hueOf(name) {
-  let h = 5381;
-  for (const c of name) h = h * DJB2 + c.charCodeAt(0) >>> 0;
-  return HUES[h % HUES.length];
-}
 var ends = (row) => row.from.startsWith(GONE) ? [] : row.to.flatMap((to) => to.key ? [[row.from, to.key]] : []);
 function tiesOf(board, now) {
   const out = /* @__PURE__ */ new Map();
   const spots = new Map((board.contacts ?? []).map((c) => [c.key, spotOf(c)]));
-  const at2 = (key) => spots.get(key) ?? key;
-  const put = (tie) => {
+  const at = (key) => spots.get(key) ?? key;
+  const put = (tie, n = 0) => {
     const id = [tie.a, tie.b].sort().join("|");
     const had = out.get(id);
-    if (!had || had.kind === "talk" && tie.kind !== "talk" || had.kind === tie.kind && had.at < tie.at) out.set(id, tie);
+    const wins = !had || had.kind === "talk" && tie.kind !== "talk" || had.kind === tie.kind && had.at < tie.at;
+    out.set(id, { ...wins ? tie : had, n: (had?.n ?? 0) + n });
   };
   for (const row of board.talk) if (now - row.at < ACTIVE_MS) {
     for (const [a, b] of ends(row)) if (a !== b) {
       const [x, y] = spots.has(a) || !spots.has(b) && b < a ? [b, a] : [a, b];
-      put({ a: at2(x), b: at2(y), kind: "talk", at: row.at });
+      put({ a: at(x), b: at(y), kind: "talk", at: row.at }, 1);
     }
   }
   for (const pair of board.pairs ?? []) {
@@ -1397,119 +1117,89 @@ function tiesOf(board, now) {
   for (const contact of board.contacts ?? []) for (const session of contact.sessions) put({ a: session, b: spotOf(contact), kind: "talk", at: contact.at });
   return [...out.values()];
 }
-var weightOf = (p, now) => !p || p.state === "quiet" ? 0 : p.state === "waiting" && p.since !== void 0 && now - p.since >= DAY ? 1 : 2;
-var others = (board) => [...(board.apps ?? []).map((a) => a.key), ...(board.contacts ?? []).filter((c) => !c.in).map((c) => c.key)];
-function boardLayout(board, mem2, open2, now, idleMax = ZONE_IDLE_MAX) {
+var weightOf = (p, now) => p.state === "quiet" ? 0 : p.state === "waiting" && p.since !== void 0 && now - p.since >= DAY ? 1 : 2;
+function colour(parties, leads, mem2) {
+  const all = /* @__PURE__ */ new Map();
+  const own = /* @__PURE__ */ new Map();
+  const add = (p, h) => {
+    if (leads.has(p.key)) return;
+    all.set(h, (all.get(h) ?? 0) + 1);
+    own.set(`${p.project} ${h}`, (own.get(`${p.project} ${h}`) ?? 0) + 1);
+  };
+  for (const p of parties) {
+    const h = mem2.hues.get(p.key);
+    if (h) add(p, h);
+  }
+  for (const p of parties) {
+    if (mem2.hues.has(p.key)) continue;
+    const use = (h) => own.get(`${p.project} ${h}`) ?? 0;
+    const best = [...HUES].sort((a, b) => use(a) - use(b) || Number(a === PLAIN) - Number(b === PLAIN) || (all.get(a) ?? 0) - (all.get(b) ?? 0))[0];
+    mem2.hues.set(p.key, best);
+    add(p, best);
+  }
+}
+function boardLayout(board, mem2, now, packed = false) {
   const ties = tiesOf(board, now);
   const parties = new Map(board.parties.map((p) => [p.key, p]));
   const partners = /* @__PURE__ */ new Map();
   for (const tie of ties) for (const [x, y] of [[tie.a, tie.b], [tie.b, tie.a]]) partners.set(x, (partners.get(x) ?? /* @__PURE__ */ new Set()).add(y));
-  const tied = (key) => (partners.get(key)?.size ?? 0) > 0;
-  const projectOf = new Map(board.parties.map((p) => [p.key, p.project]));
-  const talksHome = (p) => [...partners.get(p.key) ?? []].some((k) => projectOf.get(k) === p.project);
-  const active = new Set(board.parties.filter((p) => p.state !== "quiet" || talksHome(p)).map((p) => p.project));
-  const fresh = [...board.parties].filter((p) => !mem2.rank.has(p.key)).sort((a, b) => weightOf(b, now) - weightOf(a, now) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const fresh = board.parties.filter((p) => !mem2.rank.has(p.key)).sort((a, b) => weightOf(b, now) - weightOf(a, now) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   let top = Math.max(-1, ...mem2.rank.values());
   const meet = (key) => {
     if (!mem2.rank.has(key)) mem2.rank.set(key, ++top);
   };
   for (const p of fresh) meet(p.key);
-  const cards = others(board);
-  for (const key of cards) meet(key);
+  const outside = [...(board.apps ?? []).map((a) => a.key), ...(board.contacts ?? []).filter((c) => !c.in).map((c) => c.key)];
+  for (const key of outside) meet(key);
   const rank = (key) => mem2.rank.get(key) ?? Infinity;
-  for (const p of [...board.parties].sort((a, b) => rank(a.key) - rank(b.key))) {
-    const near2 = [...partners.get(p.key) ?? []];
-    if (near2.length && !active.has(p.project) && !near2.some((k) => cards.includes(k) || active.has(projectOf.get(k) ?? ""))) active.add(p.project);
-  }
-  const zoneOf = /* @__PURE__ */ new Map();
-  for (const p of board.parties) if (active.has(p.project)) zoneOf.set(p.key, zoneKey(p.project));
-  const follow = (key) => {
-    if (zoneOf.has(key)) return;
-    const under = parties.get(key)?.under;
-    const near2 = [...under ? [under] : [], ...[...partners.get(key) ?? []].sort((a, b) => rank(a) - rank(b))].find((k) => zoneOf.has(k) && parties.has(k));
-    zoneOf.set(key, near2 ? zoneOf.get(near2) : OUTSIDE);
+  const ranked = [...board.parties].sort((a, b) => rank(a.key) - rank(b.key));
+  const projects = /* @__PURE__ */ new Map();
+  for (const p of ranked) projects.set(zoneKey(p.project), [...projects.get(zoneKey(p.project)) ?? [], p]);
+  for (const key of projects.keys()) meet(key);
+  for (const key of mem2.late.keys()) if (!projects.has(key)) mem2.late.delete(key);
+  for (const [key, list] of projects) if (!mem2.late.has(key)) mem2.late.set(key, !list.some((p) => weightOf(p, now) === 2 || partners.has(p.key)));
+  const late = (key) => Number(mem2.late.get(key));
+  const wrote = /* @__PURE__ */ new Map();
+  for (const row of board.talk) if (now - row.at < ACTIVE_MS) wrote.set(row.from, (wrote.get(row.from) ?? 0) + 1);
+  const leadOf = (key, list) => {
+    const mates = (k) => [...partners.get(k) ?? []].filter((o) => parties.get(o)?.project === list[0].project).length;
+    const best = list.filter((p) => p.kind === "claude").sort((a, b) => mates(b.key) - mates(a.key) || (wrote.get(b.key) ?? 0) - (wrote.get(a.key) ?? 0))[0]?.key;
+    const was = mem2.leads.get(key);
+    const stays = was !== void 0 && list.some((p) => p.key === was);
+    const wins = best !== void 0 && mates(best) >= Math.max(LEAD_MIN, stays ? mates(was) * LEAD_TWICE : 0);
+    const lead = wins ? best : stays ? was : void 0;
+    if (lead) mem2.leads.set(key, lead);
+    return lead;
   };
-  for (const p of board.parties) if (!zoneOf.has(p.key) && (tied(p.key) || p.under && zoneOf.has(p.under))) follow(p.key);
-  for (const key of cards) follow(key);
-  const hosts = /* @__PURE__ */ new Map();
-  for (const [key, zone2] of zoneOf) hosts.set(zone2, [...hosts.get(zone2) ?? [], key]);
-  const members = /* @__PURE__ */ new Map();
-  for (const [zone2, keys] of hosts) {
-    const guests = [...new Set(keys.flatMap((k) => {
-      const p = parties.get(k);
-      return p ? [zoneKey(p.project)] : [];
-    }))].filter((z) => z !== zone2);
-    const was = mem2.frames.get(zone2);
-    const frame = zone2 !== OUTSIDE && was && guests.includes(was) && !hosts.has(was) && !members.has(was) ? was : zone2;
-    members.set(frame, keys);
-    if (zone2 !== OUTSIDE && frame === zone2) for (const g of guests) mem2.frames.set(g, frame);
-  }
-  for (const zone2 of members.keys()) meet(zone2);
-  for (const zone2 of mem2.late.keys()) if (!members.has(zone2)) mem2.late.delete(zone2);
-  for (const [zone2, keys] of members) if (!mem2.late.has(zone2)) mem2.late.set(zone2, keys.some((k) => parties.has(k)) && !keys.some((k) => weightOf(parties.get(k), now) === 2 || tied(k)));
-  const late = (zone2) => Number(mem2.late.get(zone2));
-  const zones = [...members].sort((a, b) => late(a[0]) - late(b[0]) || rank(a[0]) - rank(b[0])).map(([key, keys]) => zoneLayout(key, keys, parties, partners, (k) => zoneOf.has(k), mem2, open2, now, idleMax));
-  const pills = /* @__PURE__ */ new Map();
-  for (const p of board.parties) if (!zoneOf.has(p.key)) pills.set(p.project, [...pills.get(p.project) ?? [], p]);
-  const pillList = [...pills].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1)).map(([project, list]) => ({ key: `project:${project}`, label: project, hue: hueOf(project), parties: list.sort((a, b) => rank(a.key) - rank(b.key)) }));
-  return { zones, pills: pillList, ties };
+  const after = (p, list) => {
+    const near2 = p.kind === "claude" ? [] : [...partners.get(p.key) ?? []];
+    return [p.under, near2.length === 1 ? near2[0] : void 0].find((k) => k && k !== p.key && list.some((o) => o.key === k));
+  };
+  const order = (list) => {
+    const place2 = new Map(list.map((p) => {
+      const k = after(p, list);
+      return [p.key, k ? rank(k) + JUST_AFTER : rank(p.key)];
+    }));
+    return [...list].sort((a, b) => place2.get(a.key) - place2.get(b.key) || rank(a.key) - rank(b.key)).map((p) => p.key);
+  };
+  const zones = [...projects].sort(([a], [b]) => late(a) - late(b) || rank(a) - rank(b)).map(([key, list]) => {
+    const lead = leadOf(key, list);
+    return { key, label: list[0].project, ...lead && { lead }, rows: order(list).filter((k) => k !== lead) };
+  });
+  if (!packed) zones.sort((a, b) => Number(!a.lead) - Number(!b.lead));
+  const leads = new Set(zones.flatMap((zone) => zone.lead ?? []));
+  colour([...ranked.filter((p) => !leads.has(p.key)), ...ranked.filter((p) => leads.has(p.key))], leads, mem2);
+  const small = zones.filter((z) => !z.lead && z.rows.length < (packed ? OWN_PACKED : OWN_MIN));
+  if (small.length < 2) return { zones, outside, ties };
+  const at = zones.slice(0, zones.indexOf(small[0])).filter((z) => !small.includes(z)).length;
+  const own = zones.filter((z) => !small.includes(z));
+  const before = late(small[0].key) ? at : own.filter((z) => !late(z.key)).length;
+  const label = own.length ? "Other projects" : "Sessions";
+  return { zones: [...own.slice(0, before), { key: OTHERS, label, rows: small.flatMap((z) => z.rows), mixed: true }, ...own.slice(before)], outside, ties };
 }
-var NAMED_MAX = 3;
-function titleOf(own, projects) {
-  const names = [own, ...[...new Set(projects)].filter((p) => p !== own).sort()];
-  return (names.length <= NAMED_MAX + 1 ? names : [...names.slice(0, NAMED_MAX), `${names.length - NAMED_MAX} more`]).join(", ");
-}
-function zoneLayout(key, keys, parties, partners, carded, mem2, open2, now, idleMax) {
-  const rank = (k) => mem2.rank.get(k) ?? Infinity;
-  const label = key === OUTSIDE ? "Apps and contacts" : key.slice(2);
-  const people = keys.filter((k) => parties.has(k));
-  const title = key === OUTSIDE ? label : titleOf(label, people.map((k) => parties.get(k).project));
-  const degree = (k) => partners.get(k)?.size ?? 0;
-  const busy = (k) => parties.has(k) ? weightOf(parties.get(k), now) : 2;
-  const spokes = (k) => [...partners.get(k) ?? []].filter(carded).length;
-  const best = [...people].sort((a, b) => spokes(b) - spokes(a) || busy(b) - busy(a) || rank(a) - rank(b))[0];
-  const was = mem2.hubs.get(key);
-  const hub = !best || spokes(best) === 0 ? void 0 : was && people.includes(was) && spokes(was) * HUB_LEAD >= spokes(best) ? was : best;
-  if (hub) mem2.hubs.set(key, hub);
-  const anchor = (k) => {
-    const under = parties.get(k)?.under;
-    if (under && keys.includes(under)) return under;
-    const near2 = [...partners.get(k) ?? []];
-    return parties.get(k)?.kind !== "claude" && near2.length === 1 && keys.includes(near2[0]) ? near2[0] : void 0;
-  };
-  const order = (k) => {
-    const a = anchor(k);
-    return a ? rank(a) + JUST_AFTER : rank(k);
-  };
-  const rest = keys.filter((k) => k !== hub).sort((a, b) => order(a) - order(b) || rank(a) - rank(b));
-  const quiet = (k) => parties.get(k)?.state === "quiet" && degree(k) === 0;
-  const idle = rest.filter(quiet);
-  const folded = open2.has(key) || idle.length <= idleMax + 1 ? [] : idle.slice(idleMax);
-  const shown = rest.filter((k) => !folded.includes(k));
-  if (!hub) {
-    const flat = [...shown].sort((a, b) => busy(b) - busy(a) || order(a) - order(b));
-    return { key, label, title, hue: hueOf(label), left: [], right: flat, folded, parties: people.length };
-  }
-  for (const k of shown) {
-    const near2 = parties.has(k) ? void 0 : anchor(k);
-    const side2 = near2 && near2 !== hub ? mem2.sides.get(near2) : void 0;
-    if (side2 && side2 !== "mid") mem2.sides.set(k, side2);
-  }
-  const count = { left: 0, right: 0 };
-  for (const k of shown) {
-    const s = mem2.sides.get(k);
-    if (s === "left" || s === "right") count[s]++;
-  }
-  for (const k of shown) {
-    if (mem2.sides.get(k) === "left" || mem2.sides.get(k) === "right") continue;
-    const near2 = anchor(k);
-    const side2 = near2 && near2 !== hub && mem2.sides.has(near2) && mem2.sides.get(near2) !== "mid" ? mem2.sides.get(near2) : !parties.has(k) || count.right <= count.left ? "right" : "left";
-    mem2.sides.set(k, side2);
-    count[side2]++;
-  }
-  if (hub) mem2.sides.set(hub, "mid");
-  const on = (side2) => shown.filter((k) => mem2.sides.get(k) === side2);
-  return { key, label, title, hue: hueOf(label), ...hub && { hub }, left: on("left"), right: on("right"), folded, parties: people.length };
+function tieHue(tie, mem2, leads) {
+  const [x, y] = leads.has(tie.a) ? [tie.b, tie.a] : [tie.a, tie.b];
+  return mem2.hues.get(x) ?? mem2.hues.get(y) ?? PLAIN;
 }
 
 // src/board/page/nearby.ts
@@ -1534,7 +1224,7 @@ function standing(m, now) {
   if ((i.state === "refused" || i.state === "expired") && now > i.until + HOUR_MS) return void 0;
   return i;
 }
-function nearbyText(m, now, alone = true) {
+function nearbyText(m, now, alone = true, here = "this machine") {
   if (m.state === "blocked") return { words: "blocked", note: `You refused it, so it cannot invite this machine or ask to join it until you unblock it.` };
   const i = standing(m, now);
   if (i?.state === "open") return { words: "invited", note: `Waiting for ${m.name} to press Accept, ${timeLeft(i.until, now)}. ${compared(i)}${i.check === "failed" ? " Press Invite again for new digits." : ""}` };
@@ -1542,22 +1232,22 @@ function nearbyText(m, now, alone = true) {
   if (i?.state === "expired") return { words: "invitation ran out", note: `${m.name} did not answer in time.` };
   if (i?.state === "joined") return { words: "joined", note: "" };
   if (m.inviter) return { words: "nearby", note: `${m.inviter} can invite it.` };
-  if (m.hosts && alone) return { words: "nearby", note: `Press Invite on ${m.name}.` };
+  if (m.hosts && alone) return { words: "nearby", note: `On ${m.name}, press Invite beside ${here}.` };
   return { words: "nearby", note: "" };
 }
 function findSwitch(here, send) {
   if (!here.find) return [];
   const on = here.find.on;
-  const box = element("div", "find");
-  box.append(choice("See machines nearby and be seen by them", on, (next) => send({
+  const box2 = element("div", "find");
+  box2.append(choice("See machines nearby and be seen by them", on, (next) => send({
     input: { act: "machine-find", on: "m:here", find: next },
     names: [],
     anchor: "m:here",
     doing: next ? "Looking for machines nearby\u2026" : "Stopping\u2026",
     done: next ? "Machines nearby and this one see each other" : "Machines nearby and this one no longer see each other"
   }), true));
-  if (here.find.note) box.append(element("p", "hint", here.find.note));
-  return [box];
+  if (here.find.note) box2.append(element("p", "hint", here.find.note));
+  return [box2];
 }
 var NAMED_MAX2 = 3;
 function gives(m, here) {
@@ -1574,30 +1264,31 @@ function invitations(machines, ui2) {
   const here = machines?.find((m) => m.key === "m:here");
   const off = ui2.busy || Boolean(here?.waits);
   const asks = (machines ?? []).filter((m) => m.state === "invites" || m.state === "asking");
-  return asks.sort((a, b) => (a.since ?? 0) - (b.since ?? 0)).map((m) => {
+  return asks.map((m) => {
     const invites = m.state === "invites";
     const when = m.since ? agoShort(ui2.now - m.since) : "";
     const left = m.until ? timeLeft(m.until, ui2.now) : when;
     const route = m.route ? ROUTE[m.route] : "";
-    const act = (a, doing, done) => ui2.send({ input: { act: a, on: m.key }, names: [], doing, anchor: m.key, ...done && { done }, ...invites && a === "machine-accept" && { until: joinedHere } });
+    const act = (a, doing2, done) => ui2.send({ input: { act: a, on: m.key }, names: [], doing: doing2, anchor: m.key, ...done && { done }, ...invites && a === "machine-accept" && { until: joinedHere } });
     const given = m.acts.includes("machine-accept") ? gives(m, here) : "";
     const came = m.near ? "You invited it. " : m.invite ? "It has your invite. " : "";
-    const button2 = (text, cls, on) => {
+    const button3 = (text, cls, on) => {
       const b = Object.assign(element("button", cls, text), { type: "button" });
       b.addEventListener("click", on);
       return b;
     };
     return {
       key: m.key,
+      since: m.since ?? Number.MAX_SAFE_INTEGER,
       sig: [m.name, route, m.code, m.check, m.acts.join(), left, from(m), came, given, ui2.twins.has(m.name)].join("|"),
-      make: () => element("section", "ask invitation"),
+      make: () => element("section", "ask"),
       mark: (el) => {
         for (const b of el.querySelectorAll("button")) b.disabled = off;
       },
       fill: (el) => {
         el.setAttribute("aria-label", invites ? `${m.name} invites this machine` : `${m.name} asks to join`);
-        const head = element("span", "ask-head");
-        head.append(element("b", "", m.name), [invites ? " invites this machine to join" : " asks to join these machines", invites && !ui2.twins.has(m.name) ? "" : from(m), route, left].filter(Boolean).join(" \xB7 "));
+        const head2 = element("span", "ask-head");
+        head2.append(element("b", "", m.name), [invites ? " invites this machine to join" : " asks to join these machines", invites && !ui2.twins.has(m.name) ? "" : from(m), route, left].filter(Boolean).join(" \xB7 "));
         const text = element("span", "ask-text");
         if (invites && m.code) text.append(`Accept only if you pressed Invite on ${m.name}. Both screens show `, element("b", "code", spaced(m.code)), ".");
         else if (m.check) text.append(`${invites ? `Accept only if you pressed Invite on ${m.name}. ` : came}${compared(m)}`);
@@ -1605,11 +1296,11 @@ function invitations(machines, ui2) {
         else text.append(`${came}Accept only if you know this machine.`);
         if (given) text.append(" ", element("span", "gives", given));
         const row = element("span", "ask-acts");
-        if (m.acts.includes("machine-accept")) row.append(button2("Accept", "btn", () => act("machine-accept", invites ? `Joining ${m.name}\u2026` : `Letting ${m.name} in\u2026`)));
+        if (m.acts.includes("machine-accept")) row.append(button3("Accept", "btn", () => act("machine-accept", invites ? `Joining ${m.name}\u2026` : `Letting ${m.name} in\u2026`)));
         if (m.acts.includes("machine-refuse")) {
-          row.append(button2("Refuse", "quiet-btn", () => act("machine-refuse", "Refusing\u2026", invites ? `${m.name}'s invitation was refused` : `${m.name} was refused`)));
+          row.append(button3("Refuse", "quiet-btn", () => act("machine-refuse", "Refusing\u2026", invites ? `${m.name}'s invitation was refused` : `${m.name} was refused`)));
         }
-        el.replaceChildren(head, text, row);
+        el.replaceChildren(head2, text, row);
       }
     };
   });
@@ -1620,11 +1311,9 @@ var SHARE_NEW = "Share new sessions automatically";
 var shareNewHint = (where2) => "Each session you open later can get messages from your other machines." + (where2 ? ` The ones ${where2} keep their own setting.` : "");
 
 // src/board/page/shares.ts
-var plural2 = (n) => `${n} session${n === 1 ? "" : "s"}`;
-var sharesWords = (on, all, seen) => seen ? `Shares ${on} of ${plural2(all)}` : `Will share ${on} of ${plural2(all)}`;
+var sharesWords = (on, all, seen) => `${seen ? "Shares" : "Will share"} ${on} of ${all} Claude session${all === 1 ? "" : "s"}`;
 var sharedWords = (name, on, seen) => !on ? `${name} shows on this machine only` : seen ? `The other machines see ${name}` : `${name} is shared once this machine is connected`;
 var LOST = "Not found on this board. It may have closed.";
-var peekOfShare = (id) => `share:${id}`;
 function shareLines(rows, board, names, now) {
   const parties = new Map(board.parties.map((p) => [p.key, p]));
   const found = rows.map((r) => ({ r, party: r.party ? parties.get(r.party) : void 0 }));
@@ -1638,11 +1327,11 @@ var seenBy = (here, ui2) => here.state === "online" && ui2.others > 0;
 function shares(here, ui2) {
   const s = here.shares;
   if (!s) return [];
-  const box = element("details", "shares");
+  const box2 = element("details", "shares");
   const left = s.more ?? { on: 0, off: 0 };
-  const count = s.rows.filter((r) => r.on).length + left.on;
+  const open2 = s.rows.filter((r) => r.party);
   const seen = seenBy(here, ui2);
-  box.append(element("summary", "", sharesWords(count, s.rows.length + left.on + left.off, seen)));
+  box2.append(element("summary", "", sharesWords(open2.filter((r) => r.on).length + left.on, open2.length + left.on + left.off, seen)));
   const share = (session, name, on) => {
     ui2.wanted.set(session, on);
     ui2.send({
@@ -1660,20 +1349,21 @@ function shares(here, ui2) {
   later.querySelector("input").setAttribute("aria-describedby", hint.id);
   const rows = s.rows.map((r) => {
     const row = choice("", ui2.wanted.get(r.id) ?? r.on, (on) => share(r.id, r.name, on), true, r.id);
-    row.dataset.peek = peekOfShare(r.id);
+    row.classList.add("share");
     const words = element("span", "t");
     words.append(element("b"), element("small"), ...r.as && seen ? [element("small", "", `others see ${r.as}`)] : []);
     row.append(words);
     return row;
   });
-  box.append(later, ...rows, ...s.more ? [element("p", "", `${left.on + left.off} more, too many to list: ${left.on} shared.`)] : []);
-  return [box];
+  const same = element("p", "same-for-all", "Every machine that joined sees the same sessions.");
+  box2.append(later, ...rows.length ? [same] : [], ...rows, ...s.more ? [element("p", "", `${left.on + left.off} more, too many to list: ${left.on} shared.`)] : []);
+  return [box2];
 }
 var unbroken = (line) => line.replaceAll(" \xB7 ", "\xA0\xB7 ").replace(/ (?=\d+[mhd]$)/, "\xA0");
 function markShares(el, here, ui2) {
   for (const input of el.querySelectorAll(".shares input")) input.disabled = ui2.waits || !here.acts.includes("machine-share");
   const lines = shareLines(here.shares?.rows ?? [], ui2.board, ui2.names, ui2.now);
-  el.querySelectorAll(".shares [data-peek]").forEach((row, i) => {
+  el.querySelectorAll(".share").forEach((row, i) => {
     const { name, line, party } = lines[i];
     const [b, small] = [row.querySelector("b"), row.querySelector("small")];
     if (b.textContent !== name) b.textContent = name;
@@ -1692,13 +1382,13 @@ var machineMark = () => {
   svg.classList.add("ic");
   return svg;
 };
-var LINE_MAX = 1100;
+var LINE_MAX2 = 1100;
 var OPEN_MAX = 5;
 var JOIN_HOLD_MS = 9e4;
 var SESSIONS_SHOWN = 6;
 var NAME_MAX = 32;
 var STATE = {
-  alone: "alone",
+  alone: "",
   joining: "waiting for the other machine to let it in",
   online: "connected",
   offline: "offline",
@@ -1711,12 +1401,11 @@ var STATE = {
 };
 var ORDER = ["machine-join", "machine-accept", "machine-refuse", "machine-invite", "machine-invite-end", "machine-paste", "machine-remove", "machine-unblock", "machine-leave"];
 var INVITE = /^\/shipgang join \S+$/;
-var machinesShown = (machines) => Boolean(machines && (machines.length > 1 || machines.some((m) => m.state === "found" || m.state === "nearby" || m.state === "blocked")));
 function paste(send, quiet) {
   const form = element("form", "paste");
   const label = element("label", "", "Have an invite?");
   const input = element("input");
-  input.maxLength = LINE_MAX;
+  input.maxLength = LINE_MAX2;
   input.required = true;
   input.placeholder = "/shipgang join \u2026";
   input.spellcheck = false;
@@ -1751,16 +1440,16 @@ function inviteAct(machine) {
 }
 function acts(machine, ui2) {
   const out = [];
-  const act = (a, doing, done) => ui2.send({
+  const act = (a, doing2, done) => ui2.send({
     input: { act: a, on: machine.key },
     names: [],
-    doing,
+    doing: doing2,
     anchor: machine.key,
     ...done && { done },
     ...a === "machine-join" && { until: joinedHere }
   });
   const asked = (what, words, yes, go) => {
-    if (ui2.confirming !== what) return [button(yes, yes === "Leave" ? "faint-btn" : "quiet-btn", () => ui2.confirm(what))];
+    if (ui2.confirming !== what) return [button(yes, "faint-btn", () => ui2.confirm(what))];
     return [element("span", "confirm", words), button(yes, "btn", () => {
       ui2.confirm();
       go();
@@ -1769,9 +1458,9 @@ function acts(machine, ui2) {
   const here = machine.key === "m:here";
   for (const a of ORDER.filter((o) => machine.acts.includes(o))) {
     if (a === "machine-paste") out.push(paste(ui2.send, ui2.nearby));
-    else if (a === "machine-join") out.push(button("Connect", "btn", () => {
+    else if (a === "machine-join") out.push(button("Join", "btn", () => {
       ui2.hold(machine);
-      act(a, `Connecting to ${machine.name}\u2026`);
+      act(a, `Joining ${machine.name}\u2026`);
     }));
     else if (a === "machine-accept") out.push(button("Accept", "btn", () => act(a, `Letting ${machine.name} in\u2026`)));
     else if (a === "machine-refuse") out.push(button("Refuse", "quiet-btn", () => act(a, `Refusing ${machine.name}\u2026`, `${machine.name} was refused`)));
@@ -1836,13 +1525,12 @@ function hereName(here, ui2) {
   return input;
 }
 function refill(el, parts2) {
-  const open2 = el.querySelector("details.shares")?.open;
+  const open2 = [...el.querySelectorAll("details[open]")].map((o) => o.className);
   const typed = el.querySelector("input.rename")?.value;
-  const at2 = document.activeElement;
-  const kept = at2 && el.contains(at2) ? at2.dataset.f : void 0;
+  const at = document.activeElement;
+  const kept = at && el.contains(at) ? at.dataset.f : void 0;
   el.replaceChildren(...parts2);
-  const details = el.querySelector("details.shares");
-  if (details && open2) details.open = true;
+  for (const details of el.querySelectorAll("details")) if (open2.includes(details.className)) details.open = true;
   const rename = el.querySelector("input.rename");
   if (rename && typed !== void 0) rename.value = typed;
   if (kept) el.querySelector(`[data-f="${CSS.escape(kept)}"]`)?.focus();
@@ -1853,91 +1541,111 @@ function openInvite(ui2) {
   line.append(button("End now", "link", ui2.invite.end));
   return [line];
 }
-var hereSig = (here, ui2) => [ui2.invite?.says, here.note, JSON.stringify(here.shares), JSON.stringify([...ui2.wanted]), ui2.renaming, ui2.others].join("|");
-function zone(machine, ui2, joining) {
+function wordsOf(machine, ui2, joining, near2) {
   const here = machine.key === "m:here";
   const found = machine.state === "found";
-  const near2 = machine.state === "nearby" || machine.state === "blocked" ? nearbyText(machine, ui2.now, ui2.alone) : void 0;
   const twin = ui2.twins.has(machine.name) && machine.from ? `from ${address(machine.from.address)}` : "";
   const route = machine.route ? ROUTE[machine.route] : "";
-  const words = joining ? "connecting: waiting for the other machine to let it in" : here && machine.state === "removed" ? "removed" : machine.code && here ? `waiting to be let in: check the other screen shows ${spaced(machine.code)}` : near2 ? near2.words : found && !machine.acts.includes("machine-join") ? `on another Tailscale account: press ${ADD} there and paste what it shows here` : found && route ? `has ShipGang, on your ${route}` : STATE[machine.state];
-  const when = machine.since ? agoShort(ui2.now - machine.since) : "";
-  const state2 = [here && self(machine), words, !found && route, twin, when].filter(Boolean).join(" \xB7 ");
-  const key = [
-    machine.name,
-    state2,
-    machine.acts.join(),
-    machine.sessions.join(),
-    machine.sessions.map((s) => {
-      const c = ui2.met.get(chipKey(machine.key, s));
-      return c ? `+${c.asks ? asksWords(c.asks, ui2.now) : ""}` : "";
-    }).join(),
-    machine.more,
-    ui2.open.has(machine.key),
-    ui2.confirming,
-    joining,
-    machine.code,
-    near2?.note,
-    ui2.nearby,
-    here && JSON.stringify(machine.find),
-    here && hereSig(machine, ui2)
-  ].join("|");
+  const words = joining ? "joining: waiting for the other machine to let it in" : here && machine.state === "removed" ? "removed" : machine.code && here ? `waiting to be let in: check the other screen shows ${spaced(machine.code)}` : near2 ? near2 : found && !machine.acts.includes("machine-join") ? `on another Tailscale account: press ${ADD} there and paste what it shows here` : found && route ? `has ShipGang, on your ${route}` : STATE[machine.state];
+  return [here && self(machine), words, !found && route, twin, machine.since ? agoShort(ui2.now - machine.since) : ""].filter(Boolean).join(" \xB7 ");
+}
+var UNTOLD = { key: "m:here", name: "This machine", state: "alone", sessions: [], acts: [] };
+var TOOLS = "m:here/tools";
+function hereKeyed(told, ui2) {
+  const machine = told ?? UNTOLD;
+  const state2 = wordsOf(machine, ui2, false);
+  const sig = [machine.name, state2, machine.acts.join(), ui2.confirming, ui2.nearby, JSON.stringify(machine.find), ui2.invite?.says, machine.note, JSON.stringify(machine.shares), JSON.stringify([...ui2.wanted]), ui2.renaming, ui2.others, ui2.narrow].join("|");
+  const mark = (el) => {
+    for (const b of el.querySelectorAll("button")) b.disabled = ui2.waits || ui2.busy;
+    markShares(el, machine, ui2);
+  };
+  const offers = () => {
+    const all = acts(machine, ui2);
+    const add = all.filter((b) => b.id === "add-machine");
+    return { add, more: [...shares(machine, ui2), ...findSwitch(machine, ui2.send), ...all.filter((b) => !add.includes(b))] };
+  };
+  const wrap = (parts2) => {
+    const more = element("div", "here-more");
+    more.append(...parts2);
+    return parts2.length ? [more] : [];
+  };
+  const top = {
+    key: machine.key,
+    sig,
+    mark,
+    make: () => element("section", "here"),
+    fill: (el) => {
+      el.setAttribute("aria-label", [machine.name, self(machine)].filter(Boolean).join(", "));
+      const head2 = element("div", "here-head");
+      const { add, more } = ui2.narrow ? { add: [], more: [] } : offers();
+      head2.append(nameLine(machine, state2, ui2), ...add);
+      const note = noteOf(machine);
+      refill(el, [head2, ...note ? [element("p", "note", note)] : [], ...openInvite(ui2), ...wrap(more)]);
+    }
+  };
+  if (!ui2.narrow || !(machine.acts.length || machine.shares || machine.find)) return [top];
+  return [top, {
+    key: TOOLS,
+    sig,
+    mark,
+    make: () => element("section", "here"),
+    fill: (el) => {
+      const { add, more } = offers();
+      const box2 = element("details", "tools");
+      box2.append(element("summary", "", machine.acts.includes("machine-invite") ? "Add a machine and more" : "Shares and more"), ...wrap([...add, ...more]));
+      box2.open = ui2.confirming === "leave";
+      refill(el, [box2]);
+    }
+  }];
+}
+function box(machine, ui2, joining) {
+  const near2 = machine.state === "nearby" || machine.state === "blocked" ? nearbyText(machine, ui2.now, ui2.alone, ui2.here) : void 0;
+  const state2 = wordsOf(machine, ui2, joining, near2?.words);
+  const found = machine.state === "found";
+  const asksOf = (s) => {
+    const asks = ui2.met.get(chipKey(machine.key, s))?.asks;
+    return asks ? asksWords(asks, ui2.now) : "";
+  };
   const most = new Set([...machine.sessions].sort((a, b) => Number(ui2.met.has(chipKey(machine.key, b))) - Number(ui2.met.has(chipKey(machine.key, a)))).slice(0, SESSIONS_SHOWN));
   return {
     key: machine.key,
-    sig: key,
-    make: () => element("section", "zone mach"),
+    sig: JSON.stringify([machine.name, state2, machine.acts, machine.sessions.map((s) => [s, most.has(s), asksOf(s)]), machine.more, ui2.open.has(machine.key), ui2.confirming, joining, near2?.note, ui2.nearby]),
+    make: () => {
+      const el = element("section", "mach");
+      el.dataset.card = "";
+      return el;
+    },
     mark: (el) => {
-      for (const b of el.querySelectorAll("button")) b.disabled = ui2.waits ? !b.matches(".pill") : ui2.busy && !b.matches(".port, .pill");
-      if (here) markShares(el, machine, ui2);
+      for (const b of el.querySelectorAll("button:not(.chip)")) b.disabled = ui2.waits || ui2.busy;
     },
     fill: (el) => {
-      el.className = `zone mach${(found || near2) && machine.state !== "blocked" ? " found" : ""}${machine.state === "blocked" ? " blocked" : ""}${near2?.words === "refused" ? " refused" : ""}${machine.state === "offline" || machine.state === "removed" ? " quiet" : ""}${joining ? " joining" : ""}`;
-      el.setAttribute("aria-label", [machine.name, here && self(machine)].filter(Boolean).join(", "));
-      const h = nameLine(machine, state2, here ? ui2 : void 0);
+      const look = machine.state === "blocked" ? " blocked" : found || near2 ? " found" : machine.state === "offline" || machine.state === "removed" ? " away" : "";
+      el.className = `mach${look}${near2?.words === "refused" ? " refused" : ""}${joining ? " joining" : ""}`;
+      el.setAttribute("aria-label", machine.name);
       const f = found ? from(machine) : "";
-      const where2 = [near2?.note, f && `${f[0].toUpperCase()}${f.slice(1)}.`, here && noteOf(machine)].filter(Boolean).join(" ");
+      const where2 = [near2?.note, f && `${f[0].toUpperCase()}${f.slice(1)}.`].filter(Boolean).join(" ");
       const more = machine.more ?? 0;
       const many = machine.sessions.length > SESSIONS_SHOWN + 1;
       const all = !many || ui2.open.has(machine.key);
       const names = machine.sessions.filter((s) => all || most.has(s)).map((s) => {
-        const at2 = chipKey(machine.key, s);
-        const chip = Object.assign(element("button", "pill", s), { type: "button" });
-        Object.assign(chip.dataset, { chip: at2, peek: at2, f: at2, roam: "" });
-        const asks = ui2.met.get(at2)?.asks;
-        if (asks) {
-          chip.classList.add("asks");
-          chip.append(element("span", "", asksWords(asks, ui2.now)));
-        }
+        const at = chipKey(machine.key, s);
+        const chip = Object.assign(element("button", asksOf(s) ? "chip asks" : "chip"), { type: "button" });
+        Object.assign(chip.dataset, { chip: at, peek: at, f: at, roam: "" });
+        chip.append(icon("term"), element("b", "name", s), sr(`, on ${machine.name}`), ...asksOf(s) ? [sr(", "), element("span", "", asksOf(s))] : []);
         return chip;
       });
+      if (all && more) names.push(element("span", "chip", `and ${more} more`));
       if (many) {
-        if (all && more) names.push(element("span", "pill", `and ${more} more`));
-        const fold = Object.assign(element("button", "pill", all ? "Fewer" : `${machine.sessions.length - SESSIONS_SHOWN + more} more`), { type: "button" });
+        const fold = Object.assign(element("button", "chip", all ? "Fewer" : `${machine.sessions.length - SESSIONS_SHOWN + more} more`), { type: "button" });
         fold.dataset.project = machine.key;
         fold.setAttribute("aria-expanded", String(all));
         names.push(fold);
       }
-      const pills = element("div", "pills");
-      pills.append(...names);
+      const list = element("div", "rows");
+      list.append(...names);
       const row = element("div", "machine-acts");
       row.append(...joining ? [] : acts(machine, ui2));
-      refill(el, [
-        h,
-        ...where2 ? [element("p", "", where2)] : [],
-        ...names.length ? [pills] : [],
-        ...here ? [...shares(machine, ui2), ...openInvite(ui2)] : [],
-        ...row.childElementCount ? [row] : [],
-        ...here ? findSwitch(machine, ui2.send) : []
-      ]);
-      if (here) {
-        const port2 = element("button", "port");
-        port2.type = "button";
-        port2.dataset.machineGrip = "m:here";
-        port2.dataset.tip = "Drag onto a machine nearby to invite it";
-        port2.setAttribute("aria-label", "Invite or connect to another machine: drag onto it, or press and pick one");
-        el.append(port2);
-      }
+      refill(el, [nameLine(machine, state2), ...where2 ? [element("p", "", where2)] : [], ...names.length ? [list] : [], ...row.childElementCount ? [row] : []]);
     }
   };
 }
@@ -1957,58 +1665,26 @@ function joinHold() {
     }
   };
 }
-var RANK = (m) => m.key === "m:here" ? 0 : m.key.startsWith("m:") ? m.state === "online" ? 1 : 2 : 3;
-function machineZones(all, joining, ui2) {
-  const machines = [...all].sort((a, b) => RANK(a) - RANK(b));
+var RANK = (m) => m.key.startsWith("m:") ? m.state === "online" ? 1 : 2 : 3;
+function machineBoxes(all, joining, ui2) {
+  const machines = all.filter((m) => m.key !== "m:here").sort((a, b) => RANK(a) - RANK(b));
   const quiet = machines.filter((m) => m.state === "offline" || m.state === "removed");
-  const fold = machines.length > OPEN_MAX && quiet.length > 1;
-  const open2 = fold ? machines.filter((m) => !quiet.includes(m)) : machines;
-  const zones = open2.map((m) => zone(m, ui2, joining.has(m.key)));
+  const fold = machines.length >= OPEN_MAX && quiet.length > 1;
+  const boxes = (fold ? machines.filter((m) => !quiet.includes(m)) : machines).map((m) => box(m, ui2, joining.has(m.key)));
   if (fold) {
-    zones.push({
+    boxes.push({
       key: "m:*",
       sig: quiet.map((m) => m.name + m.state).join(","),
-      make: () => element("section", "zone mach quiet"),
+      make: () => element("section", "mach away"),
       fill: (el) => {
         const h = element("h2", "", "Other machines");
         h.prepend(machineMark());
         h.append(element("span", "", `${quiet.length} not connected now`));
-        const pills = element("div", "pills");
-        pills.append(...quiet.map((m) => element("span", "pill", `${m.name} \xB7 ${STATE[m.state]}`)));
-        el.replaceChildren(h, pills);
+        el.replaceChildren(h, element("p", "", quiet.map((m) => `${m.name} \xB7 ${STATE[m.state]}`).join(", ")));
       }
     });
   }
-  return zones;
-}
-function machineTies(machines) {
-  if (!machines.some((m) => m.key === "m:here")) return [];
-  return machines.flatMap((m) => {
-    if (m.key === "m:here") return [];
-    if (m.key.startsWith("m:")) return [{ a: "m:here", b: m.key, kind: "link", at: 0, ...m.state !== "online" && { waiting: true } }];
-    if (!m.key.startsWith("f:")) return [];
-    return [{ a: "m:here", b: m.key, kind: "asking", at: 0 }];
-  });
-}
-function aloneKeyed(here, ui2) {
-  if (!here || !here.acts.length && !here.code && !noteOf(here)) return [];
-  return [{
-    key: "m:here",
-    sig: [here.name, here.state, here.host, here.acts.join(), here.code, ui2.confirming, ui2.nearby, JSON.stringify(here.find), hereSig(here, ui2)].join("|"),
-    make: () => element("div", "alone"),
-    mark: (d) => {
-      for (const b of d.querySelectorAll("button")) b.disabled = ui2.busy || ui2.waits;
-      markShares(d, here, ui2);
-    },
-    fill: (d) => {
-      const row = element("div", "machine-acts");
-      row.append(...acts(here, ui2));
-      const note = noteOf(here);
-      const said2 = note ? [element("p", "note", note)] : here.code ? [element("p", "", `Waiting to be let in: check the other screen shows ${spaced(here.code)}.`)] : [];
-      const state2 = [self(here), here.state !== "alone" && (here.state === "removed" ? "removed" : STATE[here.state])].filter(Boolean).join(" \xB7 ");
-      refill(d, [nameLine(here, state2, ui2), ...said2, ...shares(here, ui2), ...openInvite(ui2), row, ...findSwitch(here, ui2.send)]);
-    }
-  }];
+  return boxes;
 }
 
 // src/board/page/place.ts
@@ -2027,37 +1703,46 @@ function freeSpot(want, size, room, keep) {
   }
   return best;
 }
-var rectsOf = (sea2, pop, sel) => [...sea2.querySelectorAll(sel)].filter((el) => !pop.contains(el)).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0);
-var PRESSED = "#top, .ask, .mach, .alone, .invite";
-var SESSIONS = ".card, .zone h2, .pill, .link-row";
+var ownLine = (r, press) => r.left <= press.left && r.right >= press.right && r.top <= press.top && r.bottom >= press.bottom && r.bottom - r.top < press.bottom - press.top + 2 * GAP2;
+function besideOf(r, size, room, keep) {
+  const x = Math.max(room.left, Math.min(room.right - size.w, r.left));
+  const level = (r.top + r.bottom - size.h) / 2;
+  return [{ x, y: Math.max(room.top, r.bottom + GAP2) }, { x: r.right + GAP2, y: level }, { x, y: r.top - GAP2 - size.h }, { x: r.left - GAP2 - size.w, y: level }].find((p) => inside(p, size, room) && !keep.some((k) => over(p, size, k)));
+}
+var rectsOf = (sea2, pop, sel) => [...sea2.querySelectorAll(sel)].filter((el) => !pop.contains(el) && el.checkVisibility()).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0);
+var PRESSED = ".mach, .here, .invite";
+var SESSIONS = ".party, .card h3";
+var CONTROLS = ".invite, button:not(.t, .chip, .port, .cut), input, summary, label";
 function placer(pop) {
-  let stood;
+  let stood2;
   return {
     forget() {
-      stood = void 0;
+      stood2 = void 0;
     },
-    at(anchor) {
+    /** press: where the button that was pressed stood, which says more than the card it is about. */
+    at(anchor, press) {
       const sea2 = pop.offsetParent;
       if (!sea2) return;
       const o = sea2.getBoundingClientRect();
       const size = { w: Math.min(pop.offsetWidth, sea2.clientWidth - 2 * GAP2), h: pop.offsetHeight };
-      const room = { left: o.left + GAP2, right: o.left + sea2.clientWidth - GAP2, top: GAP2, bottom: innerHeight - GAP2 };
-      const pressed = rectsOf(sea2, pop, PRESSED);
+      const room = { left: o.left + GAP2, right: (press ? document.documentElement.clientWidth : o.left + sea2.clientWidth) - GAP2, top: GAP2, bottom: innerHeight - GAP2 };
+      room.top += Math.max(0, document.getElementById("bar")?.getBoundingClientRect().bottom ?? 0);
+      const pressed = press ? rectsOf(sea2, pop, CONTROLS).filter((r2) => !ownLine(r2, press)) : rectsOf(sea2, pop, PRESSED);
       const { sig } = pop.dataset;
-      if (stood) {
-        const p = { x: o.left + stood.x, y: o.top + stood.y };
-        if (!pressed.some((r2) => over(p, size, r2)) && (stood.sig === sig || inside(p, size, room))) {
-          stood.sig = sig;
+      if (stood2) {
+        const p = { x: o.left + stood2.x, y: o.top + stood2.y };
+        if (!pressed.some((r2) => over(p, size, r2)) && (stood2.sig === sig || inside(p, size, room))) {
+          stood2.sig = sig;
           return;
         }
       }
-      const r = (anchor ?? document.getElementById("top"))?.getBoundingClientRect();
+      const r = press ?? (anchor ?? document.getElementById("top"))?.getBoundingClientRect();
       if (!r) return;
       const want = { x: Math.max(room.left, Math.min(room.right - size.w, r.left)), y: r.bottom + GAP2 };
-      const spot = freeSpot(want, size, room, [...pressed, ...rectsOf(sea2, pop, SESSIONS)]) ?? freeSpot(want, size, room, pressed) ?? freeSpot(want, size, room, rectsOf(sea2, pop, "#top, .ask, .invite, button, input, summary, label")) ?? want;
-      stood = { sig, x: spot.x - o.left, y: spot.y - o.top };
-      pop.style.left = `${stood.x}px`;
-      pop.style.top = `${stood.y}px`;
+      const spot = (press ? besideOf(press, size, room, pressed) : freeSpot(want, size, room, [...pressed, ...rectsOf(sea2, pop, SESSIONS)])) ?? freeSpot(want, size, room, pressed) ?? freeSpot(want, size, room, rectsOf(sea2, pop, CONTROLS)) ?? want;
+      stood2 = { sig, x: spot.x - o.left, y: spot.y - o.top };
+      pop.style.left = `${stood2.x}px`;
+      pop.style.top = `${stood2.y}px`;
     }
   };
 }
@@ -2066,12 +1751,13 @@ function placer(pop) {
 var SENTENCE_MAX = 500;
 var LATE_PAD_MS = 500;
 var HIDE_MS = 6e3;
+var PRESS_MS = 1e3;
 var HIDDEN = /[\p{Cc}\p{Cf}]/gu;
 var reason = (error) => (error instanceof Error ? error.message : String(error)).replace(/^invalid_params:?\s*/, "");
-function sender(pop, host2, redraw, where2, onLine) {
+function sender(pop, host2, redraw, where2, onLine, gone) {
   let sent;
   let seen;
-  let said2;
+  let said3;
   let hiding;
   let asking;
   let words;
@@ -2083,7 +1769,28 @@ function sender(pop, host2, redraw, where2, onLine) {
   let touched = -Infinity;
   let last = { busy: false };
   const spot = placer(pop);
-  const place2 = (anchor) => spot.at(anchor ? where2(anchor) : void 0);
+  let pressed;
+  let press;
+  addEventListener("click", (event) => {
+    const at = event.target;
+    const el = at.closest?.("label") ?? at.closest?.("button, input, summary");
+    if (!el || pop.contains(el)) return;
+    const words2 = document.createRange();
+    words2.selectNodeContents(el);
+    const { left, top, right, bottom } = (el.matches("label") ? words2 : el).getBoundingClientRect();
+    pressed = { at: Date.now(), scroll: scrollY, rect: { left, top, right, bottom } };
+  }, true);
+  const justPressed = () => pressed && Date.now() - pressed.at < PRESS_MS ? pressed : void 0;
+  const near2 = (from2 = justPressed()) => {
+    if (from2) {
+      press = from2;
+      spot.forget();
+    }
+  };
+  const place2 = (anchor) => {
+    const by = press && press.scroll - scrollY;
+    spot.at(anchor ? where2(anchor) : void 0, by === void 0 ? void 0 : { ...press.rect, top: press.rect.top + by, bottom: press.rect.bottom + by });
+  };
   pop.tabIndex = -1;
   pop.addEventListener("pointermove", () => {
     touched = Date.now();
@@ -2094,12 +1801,13 @@ function sender(pop, host2, redraw, where2, onLine) {
       redraw();
     }
   });
-  async function send(act, back) {
+  async function send(act, back, from2 = justPressed()) {
+    near2(from2);
     words = void 0;
     question = void 0;
     asking = act;
     sent = void 0;
-    said2 = void 0;
+    said3 = void 0;
     late = false;
     redraw();
     try {
@@ -2116,7 +1824,7 @@ function sender(pop, host2, redraw, where2, onLine) {
       };
       setTimeout(redraw, REQUEST_MS + LATE_PAD_MS);
     } catch (error) {
-      said2 = { text: `Not sent: ${reason(error)}`, failed: true, ...act.anchor && { anchor: act.anchor } };
+      said3 = { text: await gone() ?? `Not sent: ${reason(error)}`, failed: true, ...act.anchor && { anchor: act.anchor } };
     }
     asking = void 0;
     redraw();
@@ -2127,13 +1835,13 @@ function sender(pop, host2, redraw, where2, onLine) {
   async function stop(ids) {
     const answers = await Promise.all(ids.map((id) => host2.ask("withdraw", id).then((r) => r.withdrawn === true, () => false)));
     if (answers.every(Boolean)) {
-      said2 = { text: "Stopped before it was taken.", ...sent?.anchor && { anchor: sent.anchor } };
+      said3 = { text: "Stopped before it was taken.", ...sent?.anchor && { anchor: sent.anchor } };
       sent = void 0;
     } else late = true;
     redraw();
   }
   function form(w) {
-    const box = element("form", "words");
+    const box2 = element("form", "words");
     const label = element("label", "", w.title);
     const input = element("input");
     input.maxLength = SENTENCE_MAX;
@@ -2146,13 +1854,13 @@ function sender(pop, host2, redraw, where2, onLine) {
       redraw();
       w.back?.focus();
     });
-    box.addEventListener("keydown", (event) => {
+    box2.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
         no.click();
       }
     });
-    box.addEventListener("submit", (event) => {
+    box2.addEventListener("submit", (event) => {
       event.preventDefault();
       void send(w.act(input.value.replace(HIDDEN, "").trim()), w.back);
     });
@@ -2161,37 +1869,37 @@ function sender(pop, host2, redraw, where2, onLine) {
     const told = element("p", "told", w.told);
     told.id = "told";
     input.setAttribute("aria-describedby", told.id);
-    box.append(label, told, row);
+    box2.append(label, told, row);
     queueMicrotask(() => {
       input.focus({ preventScroll: true });
       pop.scrollIntoView({ block: "nearest" });
     });
-    return box;
+    return box2;
   }
   function asks(q) {
-    const box = element("div", "words");
-    const button2 = (text, cls, on) => {
+    const box2 = element("div", "words");
+    const button3 = (text, cls, on) => {
       const b = Object.assign(element("button", cls, text), { type: "button" });
       b.addEventListener("click", on);
       return b;
     };
-    const keep = button2("Keep", "quiet-btn", (event) => {
+    const keep = button3("Keep", "quiet-btn", (event) => {
       const to = q.back ?? q.at();
       question = void 0;
       redraw();
       if (!event.detail) to?.focus();
     });
     const row = element("span", "acts");
-    row.append(button2(q.yes, "btn", () => void send(q.act, q.back)), keep);
-    box.append(element("p", "", q.text), row);
-    box.addEventListener("keydown", (event) => {
+    row.append(button3(q.yes, "btn", () => void send(q.act, q.back)), keep);
+    box2.append(element("p", "", q.text), row);
+    box2.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
         keep.click();
       }
     });
     queueMicrotask(() => keep.focus({ preventScroll: true }));
-    return box;
+    return box2;
   }
   function stay() {
     if (hiding) clearTimeout(hiding.timer);
@@ -2200,15 +1908,15 @@ function sender(pop, host2, redraw, where2, onLine) {
   function clear() {
     stay();
     sent = void 0;
-    said2 = void 0;
+    said3 = void 0;
     redraw();
   }
   function hideLater(sig) {
     if (hiding?.sig === sig) return;
     stay();
     const due = () => {
-      const at2 = document.activeElement;
-      if (Date.now() - touched >= HIDE_MS && !(at2 !== pop && pop.contains(at2))) return clear();
+      const at = document.activeElement;
+      if (Date.now() - touched >= HIDE_MS && !(at !== pop && pop.contains(at))) return clear();
       hiding = { sig, timer: setTimeout(due, HIDE_MS) };
     };
     hiding = { sig, timer: setTimeout(due, HIDE_MS) };
@@ -2251,9 +1959,9 @@ function sender(pop, host2, redraw, where2, onLine) {
     const was = last.busy;
     last = { busy: Boolean(asking) || Boolean(result?.busy) };
     if (was !== last.busy && !queue.length) queueMicrotask(redraw);
-    const text = asking ? asking.doing : result ? `${late && result.busy ? "Too late to stop: it was already taken. " : ""}${result.text}` : said2?.text;
-    const failed = result ? Boolean(result.failed) : Boolean(said2?.failed);
-    const anchor = asking?.anchor ?? sent?.anchor ?? said2?.anchor;
+    const text = asking ? asking.doing : result ? `${late && result.busy ? "Too late to stop: it was already taken. " : ""}${result.text}` : said3?.text;
+    const failed = result ? Boolean(result.failed) : Boolean(said3?.failed);
+    const anchor = asking?.anchor ?? sent?.anchor ?? said3?.anchor;
     pop.hidden = !text;
     pop.setAttribute("aria-busy", String(last.busy));
     const ids = sent?.placed.flatMap((p) => "id" in p ? [p.id] : []) ?? [];
@@ -2276,8 +1984,10 @@ function sender(pop, host2, redraw, where2, onLine) {
       }
       pop.replaceChildren(...parts2);
     }
-    if (pop.hidden) spot.forget();
-    else place2(anchor);
+    if (pop.hidden) {
+      press = void 0;
+      spot.forget();
+    } else place2(anchor);
     if (text && !last.busy && !asking && !failed) hideLater(sig);
     else stay();
     if (last.busy || !queue.length || leaving) return;
@@ -2289,35 +1999,49 @@ function sender(pop, host2, redraw, where2, onLine) {
     leaving = true;
     queueMicrotask(() => {
       leaving = false;
-      void send(queue.shift());
+      const next = queue.shift();
+      void send(next.act, void 0, next.from);
     });
   }
   return {
     send: (act, back) => {
-      if (act.queue && (last.busy || asking || queue.length)) queue.push(act);
+      if (act.queue && (last.busy || asking || queue.length)) queue.push({ act, from: justPressed() });
       else void send(act, back);
     },
     /** Asks for the person's own sentence, at the card it goes to; an empty one sends the plain introduction. */
     words: (asked) => {
+      press = void 0;
+      spot.forget();
       words = asked;
       question = void 0;
       redraw();
     },
     /** Asks before an act, where it was pressed: only its own button sends it. */
     ask: (asked) => {
+      press = void 0;
+      spot.forget();
       question = asked;
       sent = void 0;
-      said2 = void 0;
+      said3 = void 0;
       redraw();
     },
+    /** A box of its own waits for the person. */
+    asking: () => words !== void 0 || question !== void 0,
     busy: () => last.busy || Boolean(asking) || queue.length > 0 || words !== void 0,
+    /** Where the press of a moment ago stood, for what is said of it later. */
+    pressed: justPressed,
     /** A failure the page itself met, such as a terminal that would not open: it stays until the next act. */
-    say: (text, anchor) => {
+    say: (text, anchor, from2 = justPressed()) => {
+      near2(from2);
       words = void 0;
       question = void 0;
       sent = void 0;
-      said2 = { text, failed: true, ...anchor && { anchor } };
+      said3 = { text, failed: true, ...anchor && { anchor } };
       redraw();
+    },
+    /** Takes back what it said, once that is so no more. */
+    unsay: (text) => {
+      if (said3?.text === text) said3 = void 0;
     },
     /** The machine an act is about, while it is under way. */
     pending: () => asking?.anchor ?? sent?.anchor,
@@ -2326,80 +2050,396 @@ function sender(pop, host2, redraw, where2, onLine) {
 }
 
 // src/board/page/asks.ts
-var VERB = { permission: "asks to go ahead", question: "asks", pairing: "has an app asking to pair" };
-function answerWhere(ask, names, parties) {
-  const party = parties.get(ask.key);
-  const at2 = party?.under ?? ask.key;
-  const project = parties.get(at2)?.project ?? party?.project;
-  return `Answer it in ${names.get(at2) ?? at2}'s terminal${project ? ` (project ${project})` : ""}`;
+function answerWhere(key, names, parties) {
+  const party = parties.get(key);
+  const at = party?.under ?? key;
+  const home = parties.get(at) ?? party;
+  const folder = home?.folder ?? home?.project;
+  return `Answer it in ${names.get(at) ?? at}'s terminal${folder ? `, in ${folder}` : ""}`;
 }
-function appAnswer(ask, who, allow) {
-  const { app } = ask;
+function appAnswer(ask2, who, allow) {
+  const { app } = ask2;
   return {
-    input: { act: "app-answer", on: ask.key, ask: ask.id, allow },
+    input: { act: "app-answer", on: ask2.key, ask: ask2.id, allow },
     names: [who],
-    anchor: ask.key,
+    anchor: ask2.key,
     doing: allow ? `Allowing ${app}\u2026` : `Telling ${app} no\u2026`,
     done: allow ? `${app} may ask ${who} now` : `${app} was told no`
   };
 }
-var askKey = (ask, opens) => ask.kind === "pairing" ? `${ask.key}/${ask.id}` : `${ask.key}|${ask.kind}|${ask.since}|${opens ? "opens" : "where"}`;
-function askKeyed(ask, names, parties, ui2) {
-  const who = names.get(ask.key) ?? ask.key;
-  const party = parties.get(ask.key);
-  const under = party?.under;
-  const head = ` ${VERB[ask.kind]}${under ? ` in ${names.get(under) ?? under}` : ""} \xB7 ${ago(ui2.now - ask.since)}`;
-  const app = ask.kind === "pairing" ? ask : void 0;
-  const opens = !app && Boolean(party?.opens);
-  const where2 = app || opens ? "" : answerWhere(ask, names, parties);
-  const button2 = (text, cls, on) => {
-    const b = Object.assign(element("button", cls, text), { type: "button" });
-    b.addEventListener("click", on);
-    return b;
-  };
+var askKey = (ask2) => ask2.kind === "pairing" ? `${ask2.key}/${ask2.id}` : ask2.key;
+var button2 = (text, cls, on) => {
+  const b = Object.assign(element("button", cls, text), { type: "button" });
+  b.addEventListener("click", on);
+  return b;
+};
+function pairing(ask2, who, ui2) {
+  const head2 = ` has an app asking to pair \xB7 ${ago(ui2.now - ask2.since)}`;
   return {
-    key: askKey(ask, opens),
-    sig: [head, ask.text, app?.code, where2].join("|"),
-    // Only an ask whose whole card does one thing is one button; one with two answers, or none here, is a card.
-    make: () => opens ? Object.assign(element("button", "ask"), { type: "button" }) : element("section", "ask still"),
+    key: askKey(ask2),
+    since: ask2.since,
+    sig: [who, head2, ask2.text, ask2.code].join("|"),
+    make: () => element("section", "ask"),
     mark: (el) => {
       for (const b of el.querySelectorAll(".ask-acts button")) b.disabled = ui2.busy;
     },
     fill: (el) => {
       const line = element("span", "ask-head");
-      line.append(element("b", "", who), head);
-      const text = element("span", "ask-text", ask.text);
-      if (app) {
-        const reply = (allow) => ui2.send(appAnswer(app, who, allow));
-        text.append(". It can ask and start work here, also in later sessions.");
-        if (app.code) text.append(` Allow only if ${app.app} shows `, element("b", "code", spaced(app.code)), "; if you did not start it, press No.");
-        const row = element("span", "ask-acts");
-        row.append(button2("Allow", "btn", () => reply(true)), button2("No", "quiet-btn", () => reply(false)));
-        el.replaceChildren(line, text, row);
-      } else if (opens) {
-        el.onclick = () => ui2.open(ask.key);
-        const go = element("span", "ask-go", "Answer \u2192");
-        go.setAttribute("aria-hidden", "true");
-        el.replaceChildren(line, text, go, element("span", "sr", ". Opens its terminal to answer"));
-      } else {
-        el.replaceChildren(line, text, element("span", "ask-where", where2));
+      line.append(element("b", "", who), head2);
+      const text = element("span", "ask-text", `${ask2.text}. It can ask and start work here, also in later sessions.`);
+      if (ask2.code) text.append(` Allow only if ${ask2.app} shows `, element("b", "code", spaced(ask2.code)), "; if you did not start it, press No.");
+      const row = element("span", "ask-acts");
+      row.append(button2("Allow", "btn", () => ui2.send(appAnswer(ask2, who, true))), button2("No", "quiet-btn", () => ui2.send(appAnswer(ask2, who, false))));
+      el.replaceChildren(line, text, row);
+    }
+  };
+}
+function waiting(party, ask2, names, parties, ui2) {
+  const who = names.get(party.key) ?? party.name;
+  const since2 = ask2?.since ?? party.since;
+  const inside2 = party.under ? ` in ${names.get(party.under) ?? party.under}` : "";
+  const age = since2 === void 0 ? "" : ` ${ago(ui2.now - since2)}`;
+  const words = waitWords(party, ask2);
+  const where2 = party.opens ? "" : answerWhere(party.key, names, parties);
+  return {
+    key: party.key,
+    session: true,
+    since: since2 ?? Number.MAX_SAFE_INTEGER,
+    sig: [who, inside2, age, words, where2].join("|"),
+    make: () => element("section", "ask brief"),
+    fill: (el) => {
+      const line = element("span", "ask-head");
+      line.append(element("b", "", who), inside2, element("span", "waits", " waits"), age);
+      const text = words ? [sr(": "), element("span", "ask-text", words)] : [];
+      if (where2) {
+        el.replaceChildren(line, ...text, element("span", "ask-where", where2));
+        return;
       }
+      const row = element("span", "ask-acts");
+      const answer = button2("Answer", "btn", () => ui2.open(party.key));
+      answer.setAttribute("aria-label", `Answer ${who} in its terminal`);
+      row.append(answer);
+      el.replaceChildren(line, ...text, row);
+    }
+  };
+}
+function waitings(board, names, parties, ui2) {
+  const asks = new Map(board.asks.flatMap((a) => a.kind === "pairing" ? [] : [[a.key, a]]));
+  const who = new Map(board.parties.filter((p) => p.state === "waiting" || asks.has(p.key)).map((p) => [p.key, p]));
+  return [...board.asks.flatMap((a) => a.kind === "pairing" ? [pairing(a, names.get(a.key) ?? a.key, ui2)] : []), ...[...who.values()].map((p) => waiting(p, asks.get(p.key), names, parties, ui2))];
+}
+
+// src/board/page/head.ts
+var FIND_FROM = 15;
+var THEME = "shipgang.board.theme";
+function jump(words, to) {
+  const b = Object.assign(element("button", "jump"), { type: "button" });
+  b.append(...words);
+  b.addEventListener("click", () => {
+    to.tabIndex = -1;
+    to.focus({ preventScroll: true });
+    to.scrollIntoView();
+  });
+  return b;
+}
+function header(ui2, store2, found, enter) {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const root = document.documentElement;
+  const isDark = () => root.classList.contains("dark") || !root.classList.contains("light") && dark.matches;
+  const tell = () => ui2.theme.setAttribute("aria-checked", String(isDark()));
+  const wear = (theme) => {
+    root.classList.toggle("dark", theme === "dark");
+    root.classList.toggle("light", theme === "light");
+    tell();
+  };
+  const kept = () => {
+    try {
+      return store2?.getItem(THEME);
+    } catch {
+      return void 0;
+    }
+  };
+  if (root.classList.contains("orca")) ui2.theme.hidden = true;
+  else wear(kept());
+  dark.addEventListener("change", tell);
+  ui2.theme.addEventListener("click", () => {
+    const theme = isDark() ? "light" : "dark";
+    wear(theme);
+    try {
+      store2?.setItem(THEME, theme);
+    } catch {
+    }
+  });
+  ui2.find.addEventListener("input", found);
+  ui2.find.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      ui2.find.value = "";
+      ui2.find.blur();
+      found();
+    }
+    if (event.key === "Enter" || event.key === "ArrowDown") {
+      event.preventDefault();
+      enter();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || ui2.find.hidden || event.target.closest?.("input, textarea")) return;
+    event.preventDefault();
+    ui2.find.select();
+  });
+  const narrow2 = matchMedia("(max-width: 759px)");
+  const under = matchMedia("(max-width: 1179px)");
+  return {
+    /** What the person looks for. */
+    sought: () => ui2.find.value.trim(),
+    /** Whether the name is one the person looks for; with nothing typed everyone is. */
+    hit(name) {
+      return name.toLowerCase().includes(ui2.find.value.trim().toLowerCase());
+    },
+    /** waiting: how many, which the box under this lists and only the page's title counts again. */
+    paint(board, waiting2) {
+      const n = counts(board.parties);
+      ui2.find.hidden = board.parties.length < FIND_FROM && !ui2.find.value;
+      const joined = (board.machines ?? []).filter((m) => m.key.startsWith("m:")).length;
+      const parts2 = [[n.working, "working"], [n.waiting, "waiting"], [n.quiet, "idle"], [joined > 1 ? joined : 0, "machines"]].filter(([many]) => many);
+      const talk2 = under.matches && board.talk.length > 0;
+      const sig = [waiting2, narrow2.matches, talk2, ...parts2.flat()].join("|");
+      if (ui2.head.dataset.sig === sig) return;
+      ui2.head.dataset.sig = sig;
+      document.title = `${waiting2 ? `(${waiting2}) ` : ""}ShipGang`;
+      ui2.head.replaceChildren(...parts2.map(([many, word]) => {
+        const words = [element("strong", "", String(many)), ` ${word}`];
+        if (word === "machines" && narrow2.matches) return jump(words, ui2.away);
+        const span = element("span");
+        if (word === "working") span.append(icon("run"));
+        span.append(...words);
+        return span;
+      }), ...talk2 ? [jump(["Talk"], ui2.side)] : []);
     }
   };
 }
 
+// src/board/page/route.ts
+var SHARE = 20;
+var CLEAR = 12;
+var LANE = 12;
+var LANE_MIN = 6;
+var SLIM_CLEAR = 6;
+var SLIM_LANE = 5;
+var SLIM_MIN = 4;
+var PORT = 9;
+var PORT_EDGE = 8;
+var APART = 8;
+var CORNER = 8;
+var LEVEL = 6;
+var OVER = 10;
+var HALF = 0.5;
+function columnsOf(cards) {
+  const out = [];
+  for (const card of [...cards].sort((a, b) => a.left - b.left || a.top - b.top)) {
+    const col = out.at(-1);
+    if (col && card.left < col.right - SHARE) {
+      col.cards.push(card);
+      col.right = Math.max(col.right, card.right);
+    } else out.push({ left: card.left, right: card.right, cards: [card] });
+  }
+  for (const col of out) col.cards.sort((a, b) => a.top - b.top);
+  return out;
+}
+var cy = (r) => (r.top + r.bottom) / 2;
+function past({ cards }, from2, to) {
+  const gaps = [cards[0].top - OVER, ...cards.slice(1).map((c, i) => (cards[i].bottom + c.top) / 2), cards.at(-1).bottom + OVER];
+  const cost = (y) => Math.abs(y - from2) + Math.abs(y - to);
+  return gaps.reduce((best, y) => cost(y) < cost(best) ? y : best);
+}
+function spread(ways, slim) {
+  const ports = /* @__PURE__ */ new Map();
+  const add = (way, end, row, other, side2) => {
+    const id = `${row.left} ${row.top} ${side2}`;
+    ports.set(id, [...ports.get(id) ?? [], { way, end, row, to: cy(other) }]);
+  };
+  for (const w of ways) {
+    add(w, "ya", w.a, w.b, slim ? "left" : "right");
+    add(w, "yb", w.b, w.a, slim || w.first !== w.last ? "left" : "right");
+  }
+  for (const list of ports.values()) {
+    list.sort((p, q) => p.to - q.to);
+    const gap2 = Math.min(PORT, (list[0].row.bottom - list[0].row.top - 2 * PORT_EDGE) / list.length);
+    list.forEach((p, i) => {
+      p.way[p.end] = Math.round(cy(p.row) + (i - (list.length - 1) / 2) * gap2);
+    });
+  }
+}
+function lanes(runs, start, room, [lane, least], out) {
+  const taken = [];
+  const at = /* @__PURE__ */ new Map();
+  for (const run2 of [...runs].sort((p, q) => Math.abs(p.from - p.to) - Math.abs(q.from - q.to))) {
+    const [low, high] = [Math.min(run2.from, run2.to) - APART, Math.max(run2.from, run2.to) + APART];
+    let n = taken.findIndex((t) => t.every(([l, h]) => h <= low || l >= high));
+    if (n < 0) n = taken.push([]) - 1;
+    taken[n].push([low, high]);
+    at.set(run2, n);
+  }
+  const count = Math.max(1, Math.min(taken.length, Math.floor(room / least)));
+  const step = Math.min(lane, room / count);
+  for (const [run2, n] of at) run2.x = Math.round(start + out * Math.min(n, count - 1) * step);
+}
+function waysOf(pairs, { cards, width, slim }) {
+  const columns = columnsOf(cards);
+  const columnOf = (b) => Math.max(0, columns.findIndex((c) => b.card.left >= c.left && b.card.left < c.right));
+  const ways = pairs.map(([p, q]) => {
+    const turned = !slim && columnOf(p) > columnOf(q);
+    const [a, b] = turned ? [q, p] : [p, q];
+    return { a, b, ya: 0, yb: 0, first: columnOf(a), last: columnOf(b), runs: [], gaps: [], turned };
+  });
+  spread(ways, slim);
+  const gutters = /* @__PURE__ */ new Map();
+  const run2 = (way, gutter, from2, to) => {
+    const r = { way, from: from2, to, x: 0 };
+    way.runs.push(r);
+    gutters.set(gutter, [...gutters.get(gutter) ?? [], r]);
+  };
+  for (const w of ways) {
+    if (slim || w.first === w.last) {
+      run2(w, slim ? -1 : w.first, w.ya, w.yb);
+      continue;
+    }
+    let y = w.ya;
+    for (let c = w.first; c < w.last; c++) {
+      if (c + 1 === w.last && Math.abs(y - w.yb) < LEVEL) w.yb = y;
+      const next = c + 1 === w.last ? w.yb : past(columns[c + 1], y, w.yb);
+      run2(w, c, y, next);
+      if (c + 1 < w.last) w.gaps.push(next);
+      y = next;
+    }
+  }
+  for (const [gutter, runs] of gutters) {
+    if (slim) {
+      lanes(runs, columns[0].left - SLIM_CLEAR, columns[0].left - 2 * SLIM_CLEAR, [SLIM_LANE, SLIM_MIN], -1);
+      continue;
+    }
+    const from2 = columns[gutter].right;
+    const to = columns[gutter + 1]?.left ?? width;
+    lanes(runs, from2 + CLEAR, Math.max(LANE, to - from2 - 2 * CLEAR), [LANE, LANE_MIN], 1);
+  }
+  return ways.map((w) => {
+    const [xa, xb] = [slim ? w.a.card.left : w.a.card.right, slim || w.first !== w.last ? w.b.card.left : w.b.card.right];
+    const points = [{ x: xa, y: w.ya }, ...w.runs.flatMap((r) => [{ x: r.x, y: r.from }, { x: r.x, y: r.to }]), { x: xb, y: w.yb }];
+    const way = points.filter((p, i) => {
+      const [u, v] = [points[i - 1], points[i + 1]];
+      return !u || !v || !(u.x === p.x && p.x === v.x || u.y === p.y && p.y === v.y);
+    });
+    return w.turned ? way.reverse() : way;
+  });
+}
+var gap = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
+var TENTHS = 10;
+var tenth = (n) => Math.round(n * TENTHS) / TENTHS;
+var toward = (p, q, by) => {
+  const d = gap(p, q) || 1;
+  return { x: tenth(p.x + (q.x - p.x) * by / d), y: tenth(p.y + (q.y - p.y) * by / d) };
+};
+function roundPath(way) {
+  return way.map((p, i) => {
+    const [u, v] = [way[i - 1], way[i + 1]];
+    if (!u) return `M${p.x} ${p.y}`;
+    if (!v) return `L${p.x} ${p.y}`;
+    const r = Math.min(CORNER, gap(u, p) * HALF, gap(p, v) * HALF);
+    const [s, e] = [toward(p, u, r), toward(p, v, r)];
+    return `L${s.x} ${s.y}Q${p.x} ${p.y} ${e.x} ${e.y}`;
+  }).join("");
+}
+var CUT_HIGH = 24;
+var CUT_WIDE = 42;
+var CUT_SLIM = 34;
+function cutSpot(way, { cards, width, slim }) {
+  const wide = slim ? CUT_SLIM : CUT_WIDE;
+  const spots = way.slice(1).map((q, i) => ({ long: gap(way[i], q), x: (way[i].x + q.x) / 2, y: (way[i].y + q.y) / 2 })).sort((a, b) => b.long - a.long).map(({ x: x2, y: y2 }) => {
+    const beside = cards.filter((c) => c.top < y2 + CUT_HIGH * HALF && c.bottom > y2 - CUT_HIGH * HALF);
+    const left = Math.max(0, ...beside.filter((c) => c.right <= x2).map((c) => c.right));
+    const right = Math.min(width, ...beside.filter((c) => c.left >= x2).map((c) => c.left));
+    const clear = right - left >= wide;
+    const at = clear ? Math.max(left + wide * HALF, Math.min(right - wide * HALF, x2)) : Math.max(wide, left + right) * HALF;
+    return { x: x2, y: y2, shift: Math.round(at - x2), free: clear && !beside.some((c) => c.left < x2 && c.right > x2) };
+  });
+  const { x, y, shift } = spots.find((s) => s.free) ?? spots[0];
+  return { x, y, shift };
+}
+
+// src/board/page/lines.ts
+var DOT_MS = 900;
+var WIDE_MAX = 5;
+var WIDE_SLIM = 2;
+var FRESH_MINUTES = 5;
+var RECENT_MINUTES = 15;
+var MINUTE3 = 6e4;
+function measure(sea2, rows) {
+  const o = sea2.getBoundingClientRect();
+  const on = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left - o.left, right: r.right - o.left, top: r.top - o.top, bottom: r.bottom - o.top };
+  };
+  const cards = new Map([...sea2.querySelectorAll("[data-card]")].map((el) => [el, on(el)]).filter(([, r]) => r.right > r.left && r.bottom > r.top));
+  const boxes = /* @__PURE__ */ new Map();
+  for (const [key, el] of rows) {
+    const holder = el.isConnected ? el.closest("[data-card]") : null;
+    const card = holder && cards.get(holder);
+    const r = card && on(el);
+    if (r && r.bottom > r.top) boxes.set(key, { ...r, card });
+  }
+  return { boxes, cards: [...cards.values()] };
+}
+var inOrder = (ties) => [...ties].sort((x, y) => `${x.a}|${x.b}` < `${y.a}|${y.b}` ? -1 : 1);
+function routesOf(ties, boxes, ground) {
+  const drawn = ties.flatMap((tie) => {
+    const [a, b] = [boxes.get(tie.a), boxes.get(tie.b)];
+    return a && b ? [{ tie, a, b }] : [];
+  });
+  return waysOf(drawn.map(({ a, b }) => [a, b]), ground).map((way, i) => ({ a: drawn[i].tie.a, b: drawn[i].tie.b, d: roundPath(way), cut: cutSpot(way, ground), tie: drawn[i].tie }));
+}
+function lineLooks(routes, ties, view) {
+  const order = [...routes].sort((x, y) => Number(x.tie.kind !== "talk") - Number(y.tie.kind !== "talk"));
+  return order.map((r) => {
+    const tie = ties.get(`${r.a}|${r.b}`) ?? r.tie;
+    const age = (view.now - tie.at) / MINUTE3;
+    const old = tie.kind !== "talk" || age < FRESH_MINUTES ? "" : age < RECENT_MINUTES ? " recent" : " old";
+    const wide = view.slim ? WIDE_SLIM : Math.min(WIDE_MAX, Math.round(2 + Math.log2(Math.max(1, tie.n))));
+    const lit = view.lit !== void 0 && (r.a === view.lit || r.b === view.lit);
+    return { class: `${tie.kind}${old}${tie.waiting ? " waiting" : ""}${lit ? " lit" : ""}`, "data-a": r.a, "data-b": r.b, "data-hue": String(view.hue(tie)), "stroke-width": String(wide + (lit ? 1 : 0)), d: r.d };
+  });
+}
+var SVG2 = "http://www.w3.org/2000/svg";
+function lineOf(look) {
+  const path = document.createElementNS(SVG2, "path");
+  for (const [name, value] of Object.entries(look)) path.setAttribute(name, value);
+  return path;
+}
+function run(svg, d, back, hue) {
+  const dot = document.createElementNS(SVG2, "circle");
+  dot.setAttribute("class", "dot");
+  dot.setAttribute("r", "6");
+  dot.dataset.hue = String(hue);
+  dot.style.offsetPath = `path("${d}")`;
+  svg.append(dot);
+  const way = [{ offsetDistance: "0%" }, { offsetDistance: "100%" }];
+  dot.animate(back ? way.reverse() : way, { duration: DOT_MS, easing: "ease-in-out", fill: "forwards" }).onfinish = () => dot.remove();
+}
+
 // src/board/page/peek.ts
-var POINT_MS = 200;
+var POINT_MS = 300;
 var SAID_MAX = 3;
 var GAP3 = 6;
-var EDGE2 = 8;
+var HANDLE = 12;
+var EDGE = 8;
+var LOW = 200;
 function peeker(show) {
-  let over2, focused, shown;
+  let over2, focused, kept, shown;
   let hushed = false;
   let timer;
   const settle = () => {
     clearTimeout(timer);
-    const next = hushed ? void 0 : over2 ?? focused;
+    const next = kept ?? (hushed ? void 0 : over2 ?? focused);
     if (next !== shown) show(shown = next);
   };
   return {
@@ -2416,45 +2456,77 @@ function peeker(show) {
       if (key) hushed = false;
       settle();
     },
-    /** A press asks for it now. */
     press(key) {
-      over2 = key;
+      kept = key;
       hushed = false;
       settle();
     },
+    /** A press elsewhere, or what it is about went out of view. */
+    letGo() {
+      if (kept) {
+        kept = void 0;
+        settle();
+      }
+    },
     /** True when there was a card to close, so the key does nothing else. */
-    escape() {
+    close() {
       if (!shown) return false;
+      kept = void 0;
       hushed = true;
       settle();
       return true;
     },
     hushed: () => hushed,
+    kept: () => kept,
     shown: () => shown
   };
 }
-var clock = (at2, now) => new Date(at2).toLocaleString([], { ...now - at2 >= DAY && { day: "numeric", month: "short" }, hour: "numeric", minute: "2-digit" });
+var clock = (at, now) => new Date(at).toLocaleString([], { ...now - at >= DAY && { day: "numeric", month: "short" }, hour: "numeric", minute: "2-digit" });
 function lastSaid(key, board, names, now) {
   return board.talk.filter((row) => row.from === key || row.to.some((to) => to.key === key)).sort((a, b) => b.at - a.at).slice(0, SAID_MAX).map((row) => ({ row, head: `${row.from === key ? `to ${receivers(row, names)}` : `from ${names.get(row.from) ?? row.from}`} \xB7 ${agoShort(now - row.at)}` }));
 }
+function workParts(party, now, told) {
+  const { asked, answer } = party.work ?? {};
+  const tools = (party.work?.tools ?? []).filter((t) => !told || !t.on);
+  const before = answer && (party.state !== "quiet" || asked && answer.at < asked.at);
+  return [
+    ...asked ? [{ head: `Last asked \xB7 ${agoShort(now - asked.at)}`, text: asked.text }] : [],
+    ...tools.length ? [{ head: !tools.some((t) => t.on) ? "Last did" : party.state === "waiting" ? "Waits on" : "Doing now", steps: tools.toReversed() }] : [],
+    ...answer ? [{ head: `${before ? "Answered before" : "Answered"} \xB7 ${agoShort(now - answer.at)}`, text: answer.text }] : []
+  ];
+}
+function tiesOfParty(party, board, names, now) {
+  return tiesOf(board, now).filter((t) => t.cut && (t.a === party.key || t.b === party.key)).map((t) => {
+    const other = names.get(t.a === party.key ? t.b : t.a) ?? "another session";
+    return { words: t.cut.app ? `${other} may ask it` : t.waiting ? `Linking with ${other}` : `Linked with ${other}`, cut: { a: t.a, b: t.b, ...t.cut } };
+  });
+}
 function sessionWords(party, board, names, now) {
-  const since = party.since === void 0 ? "" : `, since ${clock(party.since, now)}`;
+  const since2 = party.since === void 0 ? "" : `, since ${clock(party.since, now)}`;
   const last = lastSaid(party.key, board, names, now);
+  const waits = party.state === "waiting" ? waitWords(party, board.asks.find((a) => a.key === party.key && a.kind !== "pairing")) : "";
+  const work = workParts(party, now, Boolean(waits));
+  const ties = tiesOfParty(party, board, names, now);
+  const claude = party.kind === "claude";
+  const heard = claude && party.live;
+  const none = heard ? work.length ? last.length ? "" : "No messages yet" : last.length ? "No request seen yet" : "No request or message seen yet" : claude ? RESTART : last.length ? "" : party.live ? "No messages yet" : "Its messages do not show here";
+  const why = heard || !claude ? whyNot(party) : void 0;
   return {
     title: names.get(party.key) ?? party.name,
     about: party.key,
-    lines: [party.folder ?? party.project, partyLine(party, board, names, now) + since].filter(Boolean),
+    lines: [party.folder ?? party.project, partyLine(party, board, names, now) + since2].filter(Boolean),
+    ...work.length && { work },
     said: last,
-    // One whose ShipGang reports nothing may well have talked.
-    ...!last.length && { none: party.live ? "No messages yet" : "Its messages do not show here" }
+    ...none && { none },
+    ...why && { note: why },
+    ...waits && { waits },
+    ...party.opens && { opens: true },
+    ...ties.length && { ties }
   };
 }
 function peekWords(key, board, names, now) {
-  const row = board.machines?.find((m) => m.key === "m:here")?.shares?.rows.find((r) => peekOfShare(r.id) === key);
-  if (row) {
-    const party = board.parties.find((p) => p.key === row.party);
-    return party ? sessionWords(party, board, names, now) : { title: row.name, lines: [LOST], said: [] };
-  }
+  const own = board.parties.find((p) => peekOfParty(p.key) === key);
+  if (own) return sessionWords(own, board, names, now);
   for (const m of board.machines ?? []) for (const session of m.sessions) {
     if (chipKey(m.key, session) !== key) continue;
     const contact = board.contacts?.find((c) => spotOf(c) === key);
@@ -2463,65 +2535,128 @@ function peekWords(key, board, names, now) {
   }
   return void 0;
 }
-function peekAt(at2, size, view, beside) {
-  const fit = (v, max) => Math.max(EDGE2, Math.min(max - EDGE2, v));
-  if (beside) {
-    const y = fit(at2.top, view.h - size.h);
-    if (at2.right + GAP3 + size.w <= view.w - EDGE2) return { x: at2.right + GAP3, y };
-    if (at2.left - GAP3 - size.w >= EDGE2) return { x: at2.left - GAP3 - size.w, y };
+function peekAt(at, size, view, beside) {
+  const top = view.top + EDGE;
+  const fit = (v, min, max) => Math.max(min, Math.min(max - EDGE, v));
+  if (beside && size.h <= view.h - EDGE - top) {
+    const y = fit(at.top, top, view.h - size.h);
+    if (at.right + GAP3 + size.w <= view.w - EDGE) return { x: at.right + GAP3, y, h: size.h };
+    if (at.left - GAP3 - size.w >= EDGE) return { x: at.left - GAP3 - size.w, y, h: size.h };
   }
-  const x = fit(at2.left, view.w - size.w);
-  const above = at2.top - GAP3 - size.h;
-  return { x, y: above >= EDGE2 ? above : fit(at2.bottom + GAP3, view.h - size.h) };
+  const x = fit(at.left, EDGE, view.w - size.w);
+  const over2 = at.top - GAP3 - top;
+  const past2 = at.next ?? at.bottom;
+  const low = view.h - past2 - GAP3 - EDGE;
+  if (low >= Math.min(size.h, LOW)) return { x, y: past2 + GAP3, h: Math.min(size.h, low) };
+  if (over2 >= size.h) return { x, y: at.top - GAP3 - size.h, h: size.h };
+  const under = view.h - at.bottom - GAP3 - EDGE;
+  const h = Math.min(size.h, Math.max(over2, under));
+  return { x, y: under >= over2 ? at.bottom + GAP3 : at.top - GAP3 - h, h };
 }
-function peekCard(words, off) {
+function partElement(part) {
+  const box2 = element("div", "msg");
+  box2.append(element("small", "", part.head));
+  if (part.text) box2.append(element("p", "text", part.text));
+  if (part.steps) {
+    const list = element("ul", "steps");
+    list.append(...part.steps.map((s) => element("li", s.on ? "on" : "", s.text)));
+    box2.append(list);
+  }
+  return box2;
+}
+var goesThere = (say, press, pointer) => Boolean(say?.opens) && (press.detail === 0 || pointer !== "touch");
+function peekCard(host2) {
   const card = element("div", "peek");
   card.id = "peek";
   card.hidden = true;
-  card.setAttribute("role", "tooltip");
+  card.setAttribute("role", "dialog");
   document.body.append(card);
   const keyAt = (el) => el instanceof Element ? el.closest("[data-peek]")?.dataset.peek : void 0;
   const anchorOf = (key) => document.querySelector(`#sea [data-peek="${CSS.escape(key)}"]`);
+  const press = (text, cls, f, on) => {
+    const b = Object.assign(element("button", cls, text), { type: "button" });
+    b.dataset.f = f;
+    b.addEventListener("click", on);
+    return b;
+  };
+  const close = () => {
+    const key = who.shown();
+    if (key && card.contains(document.activeElement)) anchorOf(key)?.focus();
+    return who.close();
+  };
+  const fill = (key, say) => {
+    const focused = card.contains(document.activeElement) ? document.activeElement.dataset.f : void 0;
+    const shut = press("\xD7", "close", "close", close);
+    shut.setAttribute("aria-label", "Close");
+    const ties = (say.ties ?? []).map(({ words, cut }) => {
+      const line = element("p", "tied", words);
+      const b = press("Cut", "link", `cut:${cut.a}|${cut.b}`, () => {
+        who.close();
+        host2.cut(cut, say.about);
+      });
+      b.setAttribute("aria-label", `Cut: ${words}`);
+      line.append(" ", b);
+      return line;
+    });
+    const sub = say.lines.map((line) => element("small", "", line));
+    card.replaceChildren(
+      shut,
+      element("b", "", say.title),
+      ...sub,
+      ...say.waits ? [element("p", "waits", say.waits)] : [],
+      ...say.opens ? [press("Open its terminal", "btn", "open", () => {
+        who.close();
+        host2.open(say.about);
+      })] : [],
+      ...ties,
+      ...(say.work ?? []).map(partElement),
+      ...say.said.map((s) => {
+        const one = element("div", "msg");
+        one.append(element("small", "", s.head), said(s.row));
+        return one;
+      }),
+      ...[say.none, say.note].flatMap((words) => words ? [element("small", "none", words)] : [])
+    );
+    card.dataset.peek = key;
+    card.setAttribute("aria-label", say.title);
+    if (say.about) card.dataset.about = say.about;
+    else delete card.dataset.about;
+    if (focused) card.querySelector(`[data-f="${CSS.escape(focused)}"]`)?.focus();
+  };
   let described;
-  const hide = () => {
-    card.hidden = true;
+  const describe = (el) => {
+    if (el === described) return;
     described?.removeAttribute("aria-describedby");
-    described = void 0;
+    described = el;
+    el?.setAttribute("aria-describedby", card.id);
   };
   const paint = () => {
     const key = who.shown();
-    const anchor = key && !off() ? anchorOf(key) : void 0;
-    const r = anchor?.getBoundingClientRect();
-    const say = key && r?.width && r.bottom > 0 && r.top < innerHeight ? words(key) : void 0;
+    const anchor = key && !host2.off() ? anchorOf(key) : void 0;
+    const row = anchor?.closest(".party") ?? anchor;
+    const r = row?.getBoundingClientRect();
+    const top = Math.max(0, document.getElementById("bar")?.getBoundingClientRect().bottom ?? 0);
+    const say = key && r?.width && r.bottom > top && r.top < innerHeight ? host2.words(key) : void 0;
     if (!key || !anchor || !r || !say) {
-      hide();
+      card.hidden = true;
+      describe();
+      who.letGo();
       return;
     }
     const sig = JSON.stringify([key, say]);
     if (card.dataset.sig !== sig) {
       card.dataset.sig = sig;
-      card.dataset.peek = key;
-      if (say.about) card.dataset.about = say.about;
-      else delete card.dataset.about;
-      card.replaceChildren(
-        element("b", "", say.title),
-        ...say.lines.map((line) => element("small", "", line)),
-        ...say.said.map((s) => {
-          const one = element("div", "msg");
-          one.append(element("small", "", s.head), said(s.row));
-          return one;
-        }),
-        ...say.none ? [element("small", "none", say.none)] : []
-      );
+      fill(key, say);
     }
+    card.classList.toggle("kept", who.kept() !== void 0);
     card.hidden = false;
-    const spot = peekAt(r, { w: card.offsetWidth, h: card.offsetHeight }, { w: document.documentElement.clientWidth, h: innerHeight }, anchor.matches(".opt"));
-    Object.assign(card.style, { left: `${spot.x}px`, top: `${spot.y}px` });
-    const field = anchor.querySelector("input") ?? anchor;
-    if (field === described) return;
-    described?.removeAttribute("aria-describedby");
-    described = field;
-    field.setAttribute("aria-describedby", card.id);
+    card.style.maxHeight = "";
+    const own = anchor.matches(".party .t");
+    const next = row?.nextElementSibling?.getBoundingClientRect();
+    const at = { left: own ? r.left - HANDLE : r.left, right: own ? r.right + HANDLE : r.right, top: r.top, bottom: r.bottom, ...next?.height && next.top >= r.bottom - 1 && { next: next.bottom } };
+    const spot = peekAt(at, { w: card.offsetWidth, h: card.offsetHeight }, { w: document.documentElement.clientWidth, h: innerHeight, top }, anchor.matches(".chip, .party .t") && !anchor.closest(".solo"));
+    Object.assign(card.style, { left: `${spot.x}px`, top: `${spot.y}px`, maxHeight: `${spot.h}px` });
+    describe(anchor.querySelector("input") ?? anchor);
   };
   const who = peeker(paint);
   let last = { x: -1, y: -1 };
@@ -2534,17 +2669,38 @@ function peekCard(words, off) {
   });
   document.documentElement.addEventListener("pointerleave", () => who.point(void 0));
   const onFocus = () => {
-    const at2 = document.activeElement;
-    who.focus(at2?.matches(":focus-visible") ? keyAt(at2) : void 0);
+    const at = document.activeElement;
+    who.focus(at?.matches(":focus-visible") ? keyAt(at) : void 0);
   };
   document.addEventListener("focusin", onFocus);
   document.addEventListener("focusout", () => queueMicrotask(onFocus));
+  let pointer = "";
+  document.addEventListener("pointerdown", (event) => {
+    pointer = event.pointerType;
+    if (!card.contains(event.target) && keyAt(event.target) !== who.kept()) who.letGo();
+  });
   document.addEventListener("click", (event) => {
     const key = event.target.closest?.("button[data-peek]") && keyAt(event.target);
-    if (key) who.press(key);
+    if (!key) return;
+    const say = host2.words(key);
+    if (goesThere(say, event, pointer)) {
+      who.close();
+      host2.open(say.about);
+      return;
+    }
+    who.press(key);
+    paint();
+    if (!event.detail) (card.querySelector(".btn") ?? card.querySelector(".close"))?.focus();
+  });
+  card.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const all = [...card.querySelectorAll("button")].filter((b) => b.offsetParent);
+    if (document.activeElement !== (event.shiftKey ? all[0] : all.at(-1))) return;
+    event.preventDefault();
+    close();
   });
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !card.hidden && who.escape()) {
+    if (event.key === "Escape" && !card.hidden && close()) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -2556,213 +2712,188 @@ function peekCard(words, off) {
 }
 
 // src/board/page/sea.ts
-var MARKS_MAX = 3;
-function marks(parties) {
-  const count = /* @__PURE__ */ new Map();
-  for (const p of parties) {
-    const id = p.agent ?? p.kind;
-    const c = count.get(id);
-    count.set(id, { n: (c?.n ?? 0) + 1, party: c?.party ?? p });
-  }
-  const box = element("span", "marks");
-  box.append(...[...count.values()].sort((a, b) => b.n - a.n).slice(0, MARKS_MAX).map((c) => markOf(c.party, true)));
-  return box;
-}
+var FEW = 14;
+var FEW_AGAIN = 11;
+var BESIDE_MIN = 560;
+var COLUMN_MIN = 270;
+var COLUMN_GAP = 64;
+var COLUMNS_MAX = 4;
+var MANY = 20;
+var ROW = 50;
+var HEAD = 50;
 function seaView(ui2) {
   const cards = /* @__PURE__ */ new Map();
   const zoneCache = /* @__PURE__ */ new Map();
-  const idleCache = /* @__PURE__ */ new Map();
+  const columnCache = /* @__PURE__ */ new Map();
   const cutCache = /* @__PURE__ */ new Map();
-  const linkCache = /* @__PURE__ */ new Map();
+  let put = { columns: 0, in: /* @__PURE__ */ new Map() };
+  let packed = false;
   let routes = [];
   let drawnFor = "";
-  const single = (pill, input) => {
-    const party = pill.parties[0];
-    const name = input.names.get(party.key) ?? party.name;
-    return partyCard(party, name, name === pill.label || name.includes(` \xB7 ${pill.label}`) ? "" : pill.label, { side: "right", hub: false, hue: pill.hue, unheard: false, hovered: input.hover === party.key });
-  };
-  function cardFor(key, side2, hue, project, input) {
-    const { board, names, now } = input;
-    const look = { side: side2, hub: side2 === "mid", hue, unheard: false, hovered: input.hover === key };
-    const party = board.parties.find((p) => p.key === key);
-    if (party) return partyCard(party, inProject(names.get(key) ?? party.name, project), partyLine(party, board, names, now), { ...look, unheard: input.unheard(party) });
-    const app = board.apps?.find((a) => a.key === key);
-    if (app) return appCard(app, names, now, look);
-    const contact = board.contacts?.find((c) => c.key === key);
-    return contact && contactCard(contact, now, look);
+  function packs(board) {
+    const n = board.parties.length;
+    packed = n > (packed ? FEW_AGAIN : FEW);
+    return packed;
   }
-  const column = (el, keys, side2, hue, project, input) => reconcile(el, keys.flatMap((k) => {
-    const c = cardFor(k, side2, hue, project, input);
-    return c ? [c] : [];
-  }), cards);
-  function zoneKeyed(zone2, input) {
-    const { working, waiting } = counts(input.board.parties.filter((p) => [zone2.hub, ...zone2.left, ...zone2.right].includes(p.key)));
-    const head = zone2.parties < 2 ? "" : `${zone2.parties} here${working ? ` \xB7 ${working} working` : ""}${waiting ? " \xB7 " : ""}`;
-    const waits = head && waiting ? `${waiting} waiting` : "";
-    return {
-      key: zone2.key,
-      sig: [zone2.title, head, waits, zone2.hue].join("|"),
-      make: () => {
-        const el = element("section", "zone");
-        const gang = element("div", "gang");
-        gang.append(element("div", "col left"), element("div", "col mid"), element("div", "col right"));
-        el.append(element("h2"), gang, element("div", "fold"));
-        return el;
-      },
-      fill: (el) => {
-        el.style.setProperty("--hue", String(zone2.hue));
-        el.classList.toggle("flat", !zone2.hub);
-        el.classList.toggle("small", zone2.left.length + zone2.right.length + (zone2.hub ? 1 : 0) <= 3);
-        el.setAttribute("aria-label", zone2.title);
-        const h = el.querySelector("h2");
-        const count = element("span", "", head);
-        if (waits) count.append(element("span", "waits", waits));
-        h.replaceChildren(zone2.title, ...head ? [count] : []);
+  function startsOf(input) {
+    const names = /* @__PURE__ */ new Map();
+    for (const p of input.board.parties) names.set(p.project, [...names.get(p.project) ?? [], inProject(input.names.get(p.key) ?? p.name, p.project)]);
+    return new Map([...names].map(([project, list]) => [project, sharedStart(list)]));
+  }
+  function rows(zone, keys, input, parties, starts) {
+    return keys.map((key) => {
+      const party = parties.get(key);
+      const ask2 = input.asks.get(key);
+      const look = {
+        board: input.board,
+        names: input.names,
+        now: input.now,
+        start: starts.get(party.project),
+        hue: input.hue(key),
+        hovered: input.hover === key,
+        miss: !input.hit(input.names.get(key) ?? party.name),
+        lead: key === zone.lead,
+        under: party.under !== void 0 && party.under !== zone.lead && keys.includes(party.under),
+        ...zone.mixed && { project: party.project },
+        ...ask2 && { ask: ask2 }
+      };
+      return partyRow(party, look);
+    });
+  }
+  const zoneKeyed = (zone) => ({
+    key: zone.key,
+    sig: zone.label,
+    make: () => {
+      const el = element("section", "zone");
+      const [solo, card] = [element("div", "solo"), element("div", "card")];
+      card.append(element("h3"), element("div", "rows"));
+      el.append(solo, card);
+      return el;
+    },
+    fill: (el) => {
+      el.setAttribute("aria-label", zone.label);
+      el.querySelector("h3").textContent = zone.label;
+    }
+  });
+  function columnsOf2(zones, n) {
+    if (put.columns !== n) put = { columns: n, in: /* @__PURE__ */ new Map() };
+    const out = Array.from({ length: n }, () => []);
+    const high = Array.from({ length: n }, () => 0);
+    const size = (z) => HEAD + ROW * (z.rows.length + (z.lead ? 1 : 0));
+    for (const key of put.in.keys()) if (!zones.some((z) => z.key === key)) put.in.delete(key);
+    for (const z of zones) {
+      const c = put.in.get(z.key);
+      if (c !== void 0) high[c] += size(z);
+    }
+    for (const z of zones) {
+      let c = put.in.get(z.key);
+      if (c === void 0) {
+        c = high.indexOf(Math.min(...high));
+        put.in.set(z.key, c);
+        high[c] += size(z);
       }
-    };
+      out[c].push(z);
+    }
+    return out;
   }
   function paintZones(input) {
-    const els = reconcile(ui2.zones, input.zones.map((z) => zoneKeyed(z, input)), zoneCache);
-    input.zones.forEach((zone2, i) => {
-      const el = els[i];
-      const [left, mid, right] = el.querySelectorAll(".col");
-      el.querySelector(".gang").className = `gang${zone2.left.length ? " l" : ""}${zone2.right.length ? " r" : ""}${zone2.hub ? "" : " flat"}`;
-      column(left, zone2.left, "left", zone2.hue, zone2.label, input);
-      column(mid, zone2.hub ? [zone2.hub] : [], "mid", zone2.hue, zone2.label, input);
-      column(right, zone2.right, "right", zone2.hue, zone2.label, input);
-      const fold = el.querySelector(".fold");
-      const opened = input.open.has(zone2.key);
-      const more = zone2.folded.length || opened;
-      fold.hidden = !more;
-      if (more) {
-        const sig = `${zone2.folded.length}|${opened}`;
-        if (fold.dataset.sig !== sig) {
-          fold.dataset.sig = sig;
-          const b = Object.assign(element("button", "pill", opened ? "Fewer" : `${zone2.folded.length} more idle`), { type: "button" });
-          b.dataset.project = zone2.key;
-          b.dataset.more = `See ${zone2.folded.length} more of ${zone2.title}`;
-          b.setAttribute("aria-expanded", String(opened));
-          fold.replaceChildren(b);
+    const { zones } = input.layout;
+    const parties = new Map(input.board.parties.map((p) => [p.key, p]));
+    const width = ui2.zones.clientWidth;
+    const beside = !packed && width >= BESIDE_MIN && zones.some((z) => z.lead);
+    const n = beside ? 1 : Math.max(1, Math.min(zones.length, COLUMNS_MAX, Math.floor((width + COLUMN_GAP) / (COLUMN_MIN + COLUMN_GAP))));
+    ui2.zones.className = beside ? "beside" : "packed";
+    const starts = startsOf(input);
+    const split = columnsOf2(zones, n);
+    const els = reconcile(ui2.zones, split.map((_, i) => ({ key: `column:${i}`, sig: "", make: () => element("div", "column"), fill: () => void 0 })), columnCache);
+    split.forEach((list, i) => {
+      reconcile(els[i], list.map(zoneKeyed), zoneCache).forEach((el, j) => {
+        const zone = list[j];
+        const [solo, card] = [el.querySelector(".solo"), el.querySelector(".card")];
+        const all = rows(zone, [...zone.lead ? [zone.lead] : [], ...zone.rows], input, parties, starts);
+        el.hidden = zone.rows.concat(zone.lead ?? []).every((k) => !input.hit(input.names.get(k) ?? parties.get(k).name));
+        const apart2 = beside && zone.lead ? 1 : 0;
+        for (const [box2, on] of [[solo, apart2], [card, all.length - apart2]]) {
+          box2.hidden = !on;
+          box2.toggleAttribute("data-card", Boolean(on));
         }
-      }
+        reconcile(solo, all.slice(0, apart2), cards);
+        reconcile(card.querySelector(".rows"), all.slice(apart2), cards);
+      });
     });
-  }
-  function paintIdle(input) {
-    const total = input.pills.reduce((n, p) => n + p.parties.length, 0);
-    ui2.idle.hidden = !total;
-    const h = ui2.idle.querySelector("h2");
-    const text = `${total}`;
-    if (h.dataset.sig !== text) {
-      h.dataset.sig = text;
-      h.replaceChildren("Idle", element("span", "", text));
+    const { apps = [], contacts = [] } = input.board;
+    const outside = input.layout.outside.flatMap((key) => {
+      const [app, contact] = [apps.find((a) => a.key === key), contacts.find((c) => c.key === key)];
+      return app ? [appRow(app, input.names, input.now)] : contact ? [contactRow(contact, input.now)] : [];
+    });
+    const finds = Boolean(input.find);
+    for (const mach of ui2.machines.children) {
+      const chips = [...mach.querySelectorAll(".chip")];
+      for (const chip of chips) chip.hidden = finds && !(chip.dataset.chip && input.hit(chip.querySelector("b").textContent));
+      mach.hidden = finds && chips.every((c) => c.hidden);
     }
-    const items = input.pills.map((pill) => {
-      const opened = input.open.has(pill.key);
-      if (pill.parties.length === 1) return { key: pill.key, sig: "one", make: () => element("div", "idle-project"), fill: (el) => {
-        el.className = "idle-project";
-        el.replaceChildren(element("div", "one"));
-      } };
-      return {
-        key: pill.key,
-        sig: [pill.label, pill.parties.length, opened, pill.hue, pill.parties.map((p) => p.agent ?? p.kind).join()].join("|"),
-        make: () => element("div", "idle-project"),
-        fill: (el) => {
-          el.classList.toggle("open", opened);
-          el.style.setProperty("--hue", String(pill.hue));
-          const b = Object.assign(element("button", "pill"), { type: "button" });
-          b.dataset.project = pill.key;
-          b.setAttribute("aria-expanded", String(opened));
-          b.title = opened ? "Fold these back" : `Show these ${pill.parties.length}`;
-          b.dataset.more = `See the ${pill.parties.length} sessions of ${pill.label}`;
-          b.append(marks(pill.parties), pill.label, element("span", "", String(pill.parties.length)));
-          el.replaceChildren(b, ...opened ? [element("div", "col opened")] : []);
-        }
-      };
-    });
-    const els = reconcile(ui2.idle.querySelector(".pills"), items, idleCache);
-    input.pills.forEach((pill, i) => {
-      const one = els[i].querySelector(".one");
-      if (one) reconcile(one, [single(pill, input)], cards);
-      const list = els[i].querySelector(".opened");
-      if (list) column(list, pill.parties.map((p) => p.key), "right", pill.hue, pill.label, input);
-    });
+    const others = reconcile(ui2.outside.querySelector(".rows"), outside, cards);
+    for (const el of others) el.hidden = finds && !input.hit(el.querySelector(".name").textContent);
+    ui2.outside.hidden = others.every((el) => el.hidden);
+    ui2.none.hidden = !finds || [...zoneCache.values(), ...ui2.machines.children, ui2.outside].some((el) => !el.hidden);
+    const none = `No session is named \u201C${input.find}\u201D.`;
+    if (!ui2.none.hidden && ui2.none.textContent !== none) ui2.none.textContent = none;
   }
-  function paintLines(ties, zones, lit, input, drawn) {
-    const w = ui2.sea.clientWidth;
-    ui2.lines.setAttribute("height", "0");
-    const h = ui2.sea.scrollHeight;
-    ui2.lines.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    ui2.lines.setAttribute("width", String(w));
-    ui2.lines.setAttribute("height", String(h));
-    const chips = new Map([...ui2.sea.querySelectorAll("#machines .pill[data-chip]")].map((el) => [el.dataset.chip, el]));
-    const boxes = drawn ? boxesOf(ui2.sea, new Map([...cards, ...zones, ...chips])) : /* @__PURE__ */ new Map();
-    const ground = { ...groundOf(ui2.sea), width: w, height: h };
-    const pairs = inOrder(ties);
-    const sig = JSON.stringify([pairs, [...boxes], ground]);
+  function paintLines(ties, lit, input, slim) {
+    const ends2 = /* @__PURE__ */ new Map();
+    for (const el of ui2.machines.querySelectorAll("[data-chip]")) ends2.set(el.dataset.chip, el);
+    const order = inOrder(ties);
+    for (const key of new Set(order.flatMap((t) => [t.a, t.b]))) {
+      const el = cards.get(key);
+      if (el) ends2.set(key, el);
+    }
+    const { boxes, cards: walls } = order.length ? measure(ui2.sea, ends2) : { boxes: /* @__PURE__ */ new Map(), cards: [] };
+    const ground = { cards: walls, width: ui2.sea.clientWidth, slim };
+    const sig = JSON.stringify([order.map((t) => [t.a, t.b, t.kind, t.cut, t.waiting]), [...boxes], ground]);
     if (sig !== drawnFor) {
       drawnFor = sig;
-      routes = routesOf(pairs, boxes, ground);
+      routes = routesOf(order, boxes, ground);
     }
-    const markup = linesMarkup(routes, lit, input.hue);
-    if (ui2.lines.dataset.sig !== markup) {
-      ui2.lines.innerHTML = markup;
-      ui2.lines.dataset.sig = markup;
-      for (const p of ui2.lines.querySelectorAll("path[data-hue]")) p.style.setProperty("--hue", p.dataset.hue);
+    const looks = lineLooks(routes, new Map(order.map((t) => [`${t.a}|${t.b}`, t])), { ...lit !== void 0 && { lit }, now: input.now, slim, hue: input.tieHue });
+    const drawn = JSON.stringify(looks);
+    if (ui2.lines.dataset.sig !== drawn) {
+      const dots = [...ui2.lines.querySelectorAll(".dot")];
+      ui2.lines.replaceChildren(...looks.map(lineOf), ...dots);
+      ui2.lines.dataset.sig = drawn;
     }
-    const cuts = routes.filter((r) => r.tie.cut);
-    reconcile(ui2.cuts, cuts.map((r) => cutKeyed(r, input.names)), cutCache);
-    const cuttable = drawn ? [] : ties.filter((t) => t.cut);
-    reconcile(ui2.links, cuttable.map((t) => linkKeyed(t, input.names)), linkCache);
-    return routes;
+    ui2.lines.classList.toggle("many", routes.length >= MANY);
+    reconcile(ui2.cuts, routes.filter((r) => r.tie.cut).map((r) => cutKeyed(r, input.names)), cutCache);
   }
-  return { paintZones, paintIdle, paintLines, cards, routes: () => routes };
+  return { packs, paintZones, paintLines, cards, routes: () => routes };
 }
 var cutWords = (tie, names) => {
   const [a, b] = [names.get(tie.a) ?? tie.a, names.get(tie.b) ?? tie.b];
   return tie.cut?.app ? `Cut: ${b} may no longer ask ${a}` : `Cut the link between ${a} and ${b}`;
 };
-function cutData(el, tie) {
-  el.dataset.on = tie.cut.on;
-  if (tie.cut.conversation) el.dataset.conversation = tie.cut.conversation;
-  if (tie.cut.app) el.dataset.app = tie.cut.app;
-  el.dataset.a = tie.a;
-  el.dataset.b = tie.b;
-}
 function cutKeyed(route, names) {
   const words = cutWords(route.tie, names);
   return {
     key: `${route.a}|${route.b}`,
-    sig: [route.mid.x, route.mid.y, words].join("|"),
+    sig: [route.cut.x, route.cut.y, route.cut.shift, words].join("|"),
     make: () => {
       const b = Object.assign(element("button", "cut"), { type: "button" });
       b.append(element("span", "", "Cut"));
       return b;
     },
     fill: (el) => {
-      cutData(el, route.tie);
-      el.style.transform = `translate(${route.mid.x}px, ${route.mid.y}px)`;
-      el.dataset.tip = `${words}: press, or pull the dot off the line`;
+      const { a, b, cut } = route.tie;
+      Object.assign(el.dataset, { on: cut.on, a, b, ...cut.conversation && { conversation: cut.conversation }, ...cut.app && { app: cut.app } });
+      el.style.transform = `translate(${route.cut.x + route.cut.shift}px, ${route.cut.y}px)`;
+      el.style.setProperty("--shift", `${route.cut.shift}px`);
+      el.dataset.tip = `${words}: press, or pull the dot off the cable`;
       el.setAttribute("aria-label", words);
-    }
-  };
-}
-function linkKeyed(tie, names) {
-  const [a, b] = [names.get(tie.a) ?? tie.a, names.get(tie.b) ?? tie.b];
-  return {
-    key: `${tie.a}|${tie.b}`,
-    sig: [a, b, tie.waiting].join("|"),
-    make: () => element("li", "link-row"),
-    fill: (el) => {
-      const cut = Object.assign(element("button", "unlink link", "Cut"), { type: "button" });
-      cutData(cut, tie);
-      cut.setAttribute("aria-label", cutWords(tie, names));
-      el.replaceChildren(element("span", "", `${a} \u2192 ${b} \xB7 ${tie.waiting ? "linking" : "linked"}`), cut);
     }
   };
 }
 
 // src/board/page/talk.ts
 var ROWS_MAX = 60;
+var TINT_MS = 4e3;
 var READ_FROM = 40;
 function talker(list, side2, fresh, still2) {
   const cache = /* @__PURE__ */ new Map();
@@ -2792,7 +2923,7 @@ function talker(list, side2, fresh, still2) {
   });
   function reading() {
     if (top() < READ_FROM) return void 0;
-    const inset = scroller() ? side2.getBoundingClientRect().top : document.getElementById("asks")?.getBoundingClientRect().bottom ?? 0;
+    const inset = scroller() ? side2.getBoundingClientRect().top : document.getElementById("bar")?.getBoundingClientRect().bottom ?? 0;
     const el = [...list.querySelectorAll(".row")].find((row) => row.getBoundingClientRect().bottom > inset);
     return el && { el, top: el.getBoundingClientRect().top };
   }
@@ -2819,12 +2950,12 @@ function talker(list, side2, fresh, still2) {
       sig: String(rows - limit),
       make: () => {
         const li = element("li", "row more");
-        const button2 = Object.assign(element("button", "link"), { type: "button" });
-        button2.addEventListener("click", () => {
+        const button3 = Object.assign(element("button", "link"), { type: "button" });
+        button3.addEventListener("click", () => {
           all = true;
           document.dispatchEvent(new Event("board-redraw"));
         });
-        li.append(button2);
+        li.append(button3);
         return li;
       },
       fill: (el) => {
@@ -2841,7 +2972,9 @@ function talker(list, side2, fresh, still2) {
       if (known.has(item.id) || !painted || view.now - item.row.at >= MINUTE) return;
       arrived.push(item.row);
       landed.push(els[i]);
-      if (!still2.matches) els[i].classList.add("in");
+      const el = els[i];
+      el.classList.add("in");
+      setTimeout(() => el.classList.remove("in"), TINT_MS);
     });
     known = ids;
     painted = true;
@@ -2857,41 +2990,122 @@ function talker(list, side2, fresh, still2) {
   return { hold, paint };
 }
 
+// src/board/page/you.ts
+var HOLD_MS = 5e3;
+var NARROW_MAX = 2;
+function youBox(ui2, narrow2, redraw) {
+  const cache = /* @__PURE__ */ new Map();
+  let whole = false;
+  let over2 = false;
+  let pressed = -Infinity;
+  let pressedAsk = null;
+  let drawn;
+  let held;
+  const aim = (on) => {
+    over2 = on;
+    if (!on && held) redraw();
+  };
+  document.addEventListener("pointerover", (event) => {
+    const at = event.target;
+    const ask2 = at.closest?.(".ask");
+    if (ask2 && ask2 !== pressedAsk) pressed = -Infinity;
+    aim(event.pointerType === "mouse" && Boolean(at.closest?.("main, #you, .peek")));
+  });
+  document.documentElement.addEventListener("pointerleave", () => aim(false));
+  ui2.you.addEventListener("click", (event) => {
+    pressed = Date.now();
+    pressedAsk = event.target.closest(".ask");
+  });
+  ui2.moreAsks.addEventListener("click", () => {
+    whole = !whole;
+    redraw();
+  });
+  function settle(all, now) {
+    const same = drawn && drawn.length === all.length && drawn.every((d) => all.some((a) => a.key === d.key));
+    if (drawn && !same && over2 && now - pressed > HOLD_MS && !held?.due) {
+      held ??= { timer: setTimeout(() => {
+        held.due = true;
+        redraw();
+      }, HOLD_MS) };
+      return drawn.map((d) => all.find((a) => a.key === d.key) ?? d);
+    }
+    clearTimeout(held?.timer);
+    held = void 0;
+    return all;
+  }
+  return {
+    at: (key) => cache.get(key),
+    /** With nothing waiting the box is gone. */
+    paint(waiting2, now, lost) {
+      const all = settle(waiting2, now);
+      drawn = all;
+      ui2.you.hidden = lost || !all.length;
+      const few = narrow2.matches && !whole;
+      const more = all.length - NARROW_MAX;
+      ui2.you.classList.toggle("few", few);
+      ui2.moreAsks.hidden = !narrow2.matches || more <= 0;
+      const words = few ? `+${more} more` : "Fewer";
+      if (ui2.moreAsks.textContent !== words) ui2.moreAsks.textContent = words;
+      ui2.moreAsks.setAttribute("aria-expanded", String(!few));
+      const one = all.length === 1;
+      const what = all.every((a) => a.session) ? ` session${one ? "" : "s"}` : "";
+      const text = `${all.length}${what} wait${one ? "s" : ""} for you`;
+      const count = ui2.you.querySelector("small");
+      if (count.textContent !== text) count.textContent = text;
+      reconcile(ui2.asks, few ? all.slice(0, NARROW_MAX) : all, cache);
+    },
+    /** says: why nobody answers, and what to do; from: how old what the page still shows is. */
+    lost(says, from2) {
+      document.body.classList.toggle("lost", Boolean(says));
+      ui2.note.hidden = !says;
+      if (says && ui2.note.textContent !== says + from2) ui2.note.replaceChildren(element("b", "", says), from2);
+    }
+  };
+}
+
 // src/board/page/main.ts
 var TICK_MS = 3e4;
 var SEEN_EVERY_MS = 3e4;
 var LOOK_MS = 6e4;
 var ARRIVALS_MAX = 8;
-var HEARD_MS = 3200;
 var OVER_PAD = 16;
 var $ = (id) => document.getElementById(id);
 var ui = {
-  sea: $("sea"),
+  bar: $("bar"),
+  you: $("you"),
   asks: $("asks"),
+  moreAsks: $("more-asks"),
   head: $("head"),
+  find: $("find"),
+  theme: $("theme"),
+  sea: $("sea"),
   note: $("note"),
   empty: $("empty"),
+  here: $("here"),
+  tools: $("tools"),
   zones: $("zones"),
-  links: $("links"),
-  idle: $("idle"),
+  frame: $("frame"),
+  none: $("none"),
+  away: $("away"),
+  outside: $("outside"),
   machines: $("machines"),
   cuts: $("cuts"),
   result: $("result"),
   invite: $("invite"),
   talk: $("talk"),
   side: $("side"),
+  unsaid: $("unsaid"),
   fresh: $("fresh"),
   lines: document.getElementById("lines")
 };
 var host = transport();
 document.documentElement.classList.toggle("orca", Boolean(globalThis.orca));
 var still = matchMedia("(prefers-reduced-motion: reduce)");
-var narrow = matchMedia("(max-width: 699px)");
+var narrow = matchMedia("(max-width: 759px)");
 var state = {
   board: void 0,
   at: 0,
   failed: false,
-  loading: false,
   again: false,
   firstSeen: void 0,
   savedSeen: 0,
@@ -2905,8 +3119,7 @@ var state = {
   renaming: false,
   invite: { open: false },
   bringInvite: false,
-  kept: "",
-  unfolding: false
+  kept: ""
 };
 var store = (() => {
   try {
@@ -2919,11 +3132,15 @@ var mem = keptMemory(store);
 var joins = joinHold();
 var wanted = /* @__PURE__ */ new Map();
 var joinedAt = /* @__PURE__ */ new Map();
-var caches = { asks: /* @__PURE__ */ new Map(), machines: /* @__PURE__ */ new Map() };
+var caches = { machines: /* @__PURE__ */ new Map() };
 var sea = seaView(ui);
+var toRestart = restarts();
+var you = youBox(ui, narrow, () => render());
 var talk = talker(ui.talk, ui.side, ui.fresh, still);
+var head = header(ui, store, () => render(), () => ui.sea.querySelector("#zones .party:not([hidden]) .t, .chip:not([hidden])")?.focus());
 var nameOf = (key) => state.names.get(key) ?? state.board?.parties.find((p) => p.key === key)?.name ?? state.board?.machines?.find((m) => m.key === key)?.name ?? key;
-var where = (key) => (key === "invite" && !ui.invite.hidden ? ui.invite : void 0) ?? sea.cards.get(key) ?? caches.machines.get(key) ?? caches.asks.get(key) ?? (/^[mfqn]:/.test(key) ? caches.machines.get("m:here") : void 0);
+var hereAt = () => caches.machines.get(TOOLS) ?? caches.machines.get("m:here");
+var where = (key) => (key === "invite" && !ui.invite.hidden ? ui.invite : key === "m:here" ? hereAt() : void 0) ?? sea.cards.get(key) ?? caches.machines.get(key) ?? you.at(key) ?? (/^[mfqn]:/.test(key) ? hereAt() : void 0);
 var acts2 = sender(ui.result, host, () => render(), where, (line) => {
   state.invite = { open: true, line, ...state.invite.stale !== void 0 && { stale: state.invite.stale }, ...state.invite.making && { making: true } };
   navigator.clipboard.writeText(line).then(() => {
@@ -2936,13 +3153,16 @@ var acts2 = sender(ui.result, host, () => render(), where, (line) => {
     render();
     focusInvite(".line button");
   });
+}, async () => {
+  await load();
+  return state.failed ? host.lost : void 0;
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && state.invite.open && !link.picking()) closeInvite();
 });
 function focusInvite(selector) {
-  const at2 = document.activeElement;
-  if (at2 && at2 !== document.body && at2.id !== "add-machine" && !ui.invite.contains(at2)) return;
+  const at = document.activeElement;
+  if (at && at !== document.body && at.id !== "add-machine" && !ui.invite.contains(at)) return;
   (ui.invite.querySelector(selector) ?? ui.invite.querySelector(".close"))?.focus();
 }
 function closeInvite(refocus = true) {
@@ -2951,8 +3171,8 @@ function closeInvite(refocus = true) {
   if (refocus) document.getElementById("add-machine")?.focus();
 }
 document.addEventListener("pointerdown", (event) => {
-  const at2 = event.target;
-  if (state.invite.open && !ui.invite.contains(at2) && !ui.result.contains(at2) && !at2.closest("#add-machine")) closeInvite(false);
+  const at = event.target;
+  if (state.invite.open && !ui.invite.contains(at) && !ui.result.contains(at) && !at.closest("#add-machine")) closeInvite(false);
 });
 function addMachine(here) {
   const live = here.card?.state === "open" && state.invite.ended !== here.card.until;
@@ -2981,11 +3201,13 @@ function copyLine(code) {
     render();
   });
 }
+var roaming = roam(ui.sea);
+var rowOf = (key) => ui.sea.querySelector(`.t[data-party="${CSS.escape(key)}"]`);
 var gripOf = (key) => ui.sea.querySelector(`[data-grip="${CSS.escape(key)}"]`);
-var link = linker(ui.sea, [ui.asks, ui.side, ui.zones, ui.idle, ui.machines, ui.cuts, ui.links], {
+var link = linker(ui.sea, [ui.bar, ui.side, ui.here, ui.tools, ui.zones, ui.outside, ui.machines, ui.cuts], {
   board: () => state.board,
   name: nameOf,
-  busy: () => acts2.busy(),
+  busy: () => acts2.busy() || state.failed,
   drop(from2, to, drop) {
     const [a, b] = [nameOf(from2.key), nameOf(to.key)];
     if (drop.act === "unpair") acts2.ask({ ...cutQuestion({ on: from2.key, a: from2.key, b: to.key, conversation: drop.conversation }, nameOf), at: () => where(to.key), back: gripOf(from2.key) });
@@ -2993,107 +3215,132 @@ var link = linker(ui.sea, [ui.asks, ui.side, ui.zones, ui.idle, ui.machines, ui.
     else {
       acts2.words({
         title: `Introduce ${a} and ${b}`,
-        told: "Each gets a prompt that says who the other is and how to message it, with your note if you write one.",
+        told: "Starts a turn in both right away and can't be taken back. Each is told who the other is and how to message it, with your note if you write one.",
         anchor: to.key,
         back: gripOf(from2.key),
         act: (text) => ({ input: { act: "introduce", on: from2.key, to: to.key, text }, names: [a, b], doing: `Introducing ${a} and ${b}\u2026`, done: `${a} and ${b} were introduced`, anchor: to.key })
       });
     }
   },
-  unfold(key) {
-    state.open.add(key);
-    state.unfolding = true;
-    render();
-    state.unfolding = false;
-  },
-  connect(to) {
-    if (to.acts.includes("machine-invite")) {
-      acts2.send(inviteAct(to));
-      return;
-    }
-    joins.hold(to);
-    acts2.send({ input: { act: "machine-join", on: to.key }, names: [], doing: `Connecting to ${to.name}\u2026`, anchor: to.key, until: joinedHere });
-  },
   cut(el, sure) {
     const { a, b } = el.dataset;
     const cut = cutQuestion(el.dataset, nameOf);
     if (cut && sure) acts2.send(cut.act);
-    else if (cut) acts2.ask({ ...cut, at: () => [...document.querySelectorAll(".cut, .unlink")].find((c) => c.dataset.a === a && c.dataset.b === b) });
+    else if (cut) acts2.ask({ ...cut, at: () => [...document.querySelectorAll(".cut")].find((c) => c.dataset.a === a && c.dataset.b === b) });
   }
 });
-var peek = peekCard((key) => state.board ? peekWords(key, state.board, state.names, Date.now()) : void 0, () => link.picking());
-async function load() {
-  if (state.loading) {
-    state.again = true;
-    return;
+var peek = peekCard({
+  words: (key) => state.board ? peekWords(key, state.board, state.names, Date.now()) : void 0,
+  off: () => link.picking() || acts2.asking() || state.invite.open,
+  open,
+  cut: (cut, row) => {
+    const q = cutQuestion(cut, nameOf);
+    if (q && !acts2.busy()) acts2.ask({ ...q, at: () => where(row), back: rowOf(row) });
   }
-  state.loading = true;
+});
+var loading;
+function load() {
+  if (loading) {
+    state.again = true;
+    return loading;
+  }
+  loading = ask();
+  return loading;
+}
+async function ask() {
   try {
     const board = await host.ask("board");
     if (!state.board || board.revision >= state.board.revision) state.board = board;
     state.firstSeen ??= board.seen ?? 0;
     state.failed = false;
     state.at = Date.now();
+    acts2.unsay(host.lost);
   } catch {
     state.failed = true;
-  } finally {
-    state.loading = false;
   }
+  loading = void 0;
   render();
   if (state.again) {
     state.again = false;
     void load();
   }
 }
-function open(key) {
-  host.ask("open", key).catch(() => acts2.say(`${nameOf(key)}'s terminal could not be opened.`, key));
+async function open(key) {
+  const from2 = acts2.pressed();
+  const went = await host.ask("open", key).then((r) => r?.focused !== false, () => false);
+  if (went) return;
+  await load();
+  acts2.say(state.failed ? host.lost : `${nameOf(key)}'s terminal could not be opened.`, key, from2);
+}
+for (const type of ["click", "submit"]) {
+  addEventListener(type, (event) => {
+    const at = event.target;
+    if (!state.failed || !at.closest("main, .peek") || !at.closest("button, input, label, summary, form") || at.closest(".close")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    acts2.say(host.lost);
+    void load();
+  }, true);
 }
 function partyAt(target) {
-  const at2 = target instanceof Element ? target.closest("[data-party], [data-about]")?.dataset : void 0;
-  return at2?.party ?? at2?.about;
-}
-function hueOfParty(board) {
-  const project = new Map(board.parties.map((p) => [p.key, p.project]));
-  return (key) => hueOf(project.get(key) ?? OUTSIDE.slice(2));
+  const at = target instanceof Element ? target.closest("[data-party], [data-about]")?.dataset : void 0;
+  return at?.party ?? at?.about;
 }
 function render() {
   talk.hold();
   const board = state.board;
   const now = Date.now();
   state.lit = state.hover ?? partyAt(document.activeElement);
-  fillNote(now);
-  if (!board) return;
+  you.lost(state.failed ? host.lost : void 0, state.at ? ` What you see is from ${agoWords(now - state.at)}.` : "");
+  if (!board) {
+    ui.empty.hidden = state.failed;
+    return;
+  }
   const names = displayNames(board, board.parties);
   for (const app of board.apps ?? []) names.set(app.key, app.name);
   for (const contact of board.contacts ?? []) names.set(contact.key, contact.name);
   state.names = names;
   const parties = new Map(board.parties.map((p) => [p.key, p]));
-  const hue = hueOfParty(board);
-  document.body.classList.toggle("side", board.talk.length > 0);
-  renderAsks(board, names, parties, now);
-  renderHead(board);
-  if (!link.picking() || state.unfolding) {
-    const layout = boardLayout(board, mem, state.open, now, narrow.matches ? ZONE_IDLE_NARROW : ZONE_IDLE_MAX);
-    const keys = new Set([...board.parties, ...board.apps ?? [], ...board.contacts ?? [], ...layout.zones].map((p) => p.key));
+  const old = toRestart(board.parties, now);
+  ui.unsaid.hidden = !unsaid(board, old);
+  document.body.classList.toggle("side", board.talk.length > 0 || !ui.unsaid.hidden);
+  ui.frame.hidden = !board.parties.length && !board.machines?.some((m) => m.key === "m:here");
+  const ask2 = { send: acts2.send, busy: acts2.busy(), now, open: (key) => void open(key) };
+  const waiting2 = [...invitations(board.machines, { ...ask2, twins: twinsOf(board.machines) }), ...waitings(board, names, parties, ask2)].sort((a, b) => a.since - b.since);
+  you.paint(waiting2, now, state.failed);
+  head.paint(board, state.failed ? 0 : waiting2.length);
+  const layout = boardLayout(board, mem, now, sea.packs(board));
+  const leads = new Set(layout.zones.flatMap((z) => z.lead ? [z.lead] : []));
+  const hueOfTie = (tie) => tieHue(tie, mem, leads);
+  if (!link.picking()) {
+    const keys = new Set([...board.parties, ...board.apps ?? [], ...board.contacts ?? []].map((p) => p.key));
     for (const p of board.parties) keys.add(zoneKey(p.project));
     state.kept = keepMemory(mem, store, keys, state.kept);
-    const live = board.parties.some((p) => p.live);
-    const unheard = (p) => live && p.kind === "claude" && !p.live && p.state !== "quiet";
     const pointed = state.hover ?? document.activeElement?.closest("[data-about]")?.dataset.about;
-    const input = { board, zones: layout.zones, pills: layout.pills, names, now, open: state.open, unheard, hue, ...pointed && { hover: pointed } };
+    const asks = new Map(board.asks.flatMap((a) => a.kind === "pairing" ? [] : [[a.key, a]]));
+    const input = { board, layout, names, now, asks, hit: head.hit, find: head.sought(), hue: (key) => mem.hues.get(key) ?? PLAIN, tieHue: hueOfTie, ...pointed && { hover: pointed } };
+    renderMachines(board, names, now);
     sea.paintZones(input);
-    sea.paintIdle(input);
-    const machines = renderMachines(board, names, now);
-    renderEmpty(board);
-    sea.paintLines([...layout.ties, ...machineTies(machines)], caches.machines, state.lit, input, !narrow.matches);
+    paintEmpty(ui.empty, board, old, names);
+    cables = () => sea.paintLines(layout.ties, state.lit, input, narrow.matches);
+    stand();
+    cables();
+    roaming();
   }
-  const arrived = talk.paint(board, state.firstSeen || void 0, { names, parties, now, hue, ...state.lit && { lit: state.lit } });
-  if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX));
+  const arrived = talk.paint(board, state.firstSeen || void 0, { names, parties, now, ...state.lit && { lit: state.lit } });
+  if (!still.matches) arrivals(arrived.slice(-ARRIVALS_MAX), hueOfTie);
   acts2.paint(board, now);
   link.paint();
   peek.paint();
   fitOver();
   saveSeen(board);
+}
+var cables = () => void 0;
+var stood = 0;
+function stand() {
+  const on = !narrow.matches && ui.bar.offsetHeight + ui.away.offsetHeight + 2 * OVER_PAD <= innerHeight;
+  ui.sea.classList.toggle("stays", on);
+  stood = ui.away.offsetTop;
 }
 function fitOver() {
   const top = ui.sea.getBoundingClientRect().top;
@@ -3103,58 +3350,16 @@ function fitOver() {
   state.bringInvite &&= !ui.invite.hidden;
   if (state.bringInvite) ui.invite.scrollIntoView({ block: "nearest" });
 }
-function arrivals(rows) {
+function arrivals(rows, hue) {
   const spots = new Map((state.board?.contacts ?? []).map((c) => [c.key, spotOf(c)]));
   for (const row of rows) {
     for (const to of row.to) {
       if (!to.key) continue;
       const [a, b] = [spots.get(row.from) ?? row.from, spots.get(to.key) ?? to.key];
       const route = sea.routes().find((r) => r.a === a && r.b === b || r.b === a && r.a === b);
-      const heard = () => hear(b, `${nameOf(row.from)}: ${row.text ?? ""}`);
-      if (route) run(ui.lines, route.d, route.b === a, heard);
-      else heard();
+      if (route) run(ui.lines, route.d, route.b === a, hue(route.tie));
     }
   }
-}
-function hear(key, words) {
-  const chip = ui.machines.querySelector(`[data-chip="${CSS.escape(key)}"]`);
-  if (chip) {
-    chip.classList.add("hit");
-    setTimeout(() => chip.classList.remove("hit"), HEARD_MS);
-    return;
-  }
-  const card = sea.cards.get(key);
-  const small = card?.querySelector("small");
-  if (!card || !small) return;
-  small.dataset.was ??= small.textContent ?? "";
-  small.style.height = `${small.getBoundingClientRect().height}px`;
-  card.classList.add("hit");
-  small.textContent = words;
-  small.classList.remove("swap");
-  void small.offsetWidth;
-  small.classList.add("swap");
-  setTimeout(() => {
-    if (!small.isConnected || small.textContent !== words) return;
-    card.classList.remove("hit");
-    small.textContent = small.dataset.was ?? "";
-    delete small.dataset.was;
-    small.style.height = "";
-  }, HEARD_MS);
-}
-function renderHead(board) {
-  const { working, waiting, quiet } = counts(board.parties);
-  const joined = (board.machines ?? []).filter((m) => m.key.startsWith("m:")).length;
-  const machines = joined > 1 ? joined : 0;
-  const parts2 = [[working, "working"], [waiting, "waiting"], [quiet, "idle"], [machines, "machines"]].filter(([n, word]) => n || word === "working" || word === "idle");
-  const sig = parts2.flat().join("|");
-  if (ui.head.dataset.sig === sig) return;
-  ui.head.dataset.sig = sig;
-  ui.head.replaceChildren(...parts2.map(([n, word]) => {
-    const span = element("span", word === "waiting" ? "waits" : "");
-    if (word === "working" || word === "waiting") span.append(element("i"));
-    span.append(element("strong", "", String(n)), ` ${word}`);
-    return span;
-  }));
 }
 function twinsOf(machines) {
   const seen = /* @__PURE__ */ new Set();
@@ -3189,8 +3394,10 @@ function renderMachines(board, names, now) {
     twins,
     alone: here?.state === "alone",
     waits: Boolean(here?.waits),
+    here: here?.name ?? "this machine",
+    // What the person looks for may be behind a fold.
     wanted,
-    open: state.open,
+    open: head.sought() ? new Set(list.map((m) => m.key)) : state.open,
     met: new Map((board.contacts ?? []).map((c) => [spotOf(c), c])),
     ...kept && { invite: { says: cardSays(card, now), end: () => inviteSend({ input: { act: "machine-invite-end", on: "m:here" }, names: [], doing: "Ending the invite\u2026", anchor: "m:here", done: "The invite is ended; machines already in stay in" }) } },
     others: held.list.filter((m) => m.key.startsWith("m:") && m.key !== "m:here").length,
@@ -3200,41 +3407,23 @@ function renderMachines(board, names, now) {
       state.renaming = on;
       render();
       if (!on) setTimeout(() => {
-        if (document.activeElement === document.body) document.querySelector("#machines .name-btn")?.focus();
+        if (document.activeElement === document.body) document.querySelector("#here .name-btn")?.focus();
       });
     },
     nearby: held.list.length > 1,
+    narrow: narrow.matches,
     ...state.confirming && { confirming: state.confirming },
     confirm: (what) => {
       state.confirming = what;
       render();
     }
   };
-  const shown = machinesShown(list);
-  reconcile(ui.machines, shown ? machineZones(list, joining, mui) : aloneKeyed(here, mui), caches.machines);
-  paintInvite(ui.invite, here, state.invite, { send: inviteSend, busy: acts2.busy(), now, close: closeInvite, copy: copyLine }, caches.machines.get("m:here"));
-  return shown ? list : [];
-}
-function fillNote(now) {
-  ui.note.hidden = !state.failed;
-  const text = state.failed ? `${host.lost}${state.at ? ` What you see is from ${agoWords(now - state.at)}.` : ""}` : "";
-  if (ui.note.textContent !== text) ui.note.textContent = text;
-}
-function renderAsks(board, names, parties, now) {
-  const sorted = [...board.asks].sort((a, b) => a.since - b.since);
-  const ask = { send: acts2.send, busy: acts2.busy(), now, open };
-  reconcile(ui.asks, [...invitations(board.machines, { ...ask, twins: twinsOf(board.machines) }), ...sorted.map((a) => askKeyed(a, names, parties, ask))], caches.asks);
-}
-function renderEmpty(board) {
-  const quiet = !board.talk.length;
-  ui.empty.hidden = !quiet;
-  if (!quiet) return;
-  const sig = !board.parties.length ? "none" : board.parties.some((p) => p.live) ? "live" : "first";
-  if (ui.empty.dataset.sig === sig) return;
-  ui.empty.dataset.sig = sig;
-  if (sig === "none") ui.empty.replaceChildren(element("strong", "", "No Claude Code session is running yet."), element("p", "", "Start one and it shows here."));
-  else if (sig === "first") ui.empty.replaceChildren(element("strong", "", "No messages yet."), element("p", "", "To see what your sessions say to each other, quit each one in its terminal, then run"), element("code", "", "claude --resume"), element("p", "", "It keeps the conversation."));
-  else ui.empty.replaceChildren(element("strong", "", "Nothing said yet."), element("p", "", "When one session messages another, or hands work to Codex or Grok, it shows here."));
+  const [top, tools] = hereKeyed(here, mui);
+  reconcile(ui.here, [top], caches.machines);
+  reconcile(ui.tools, tools ? [tools] : [], caches.machines);
+  reconcile(ui.machines, machineBoxes(list, joining, mui), caches.machines);
+  ui.sea.classList.toggle("two", ui.machines.childElementCount > 0 || (board.apps ?? []).length > 0 || (board.contacts ?? []).some((c) => !c.in));
+  paintInvite(ui.invite, here, state.invite, { send: inviteSend, busy: acts2.busy(), now, close: closeInvite, copy: copyLine }, [...document.querySelectorAll("#add-machine")].find((b) => b.offsetParent) ?? where("m:here"));
 }
 function saveSeen(board) {
   const newest = board.talk.reduce((max, row) => Math.max(max, row.at), 0);
@@ -3249,10 +3438,10 @@ function relight() {
 }
 document.addEventListener("click", (event) => {
   const target = event.target.closest("[data-party], [data-project]");
-  if (!target) return;
+  if (!target || target.dataset.peek) return;
   const { party, project } = target.dataset;
   if (party) {
-    if (state.board?.parties.find((p) => p.key === party)?.opens) open(party);
+    if (state.board?.parties.find((p) => p.key === party)?.opens) void open(party);
     return;
   }
   if (state.open.has(project)) state.open.delete(project);
@@ -3273,7 +3462,6 @@ document.documentElement.addEventListener("pointerleave", () => {
 });
 document.addEventListener("focusin", relight);
 document.addEventListener("focusout", () => queueMicrotask(relight));
-roam(ui.sea);
 for (const type of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(type, () => {
   state.bringInvite = false;
 }, { passive: true, capture: true });
@@ -3281,7 +3469,17 @@ for (const type of ["pointermove", "keydown", "scroll", "focus"]) addEventListen
   state.looked = Date.now();
 }, { passive: true, capture: true });
 var onSize = (el, then) => new ResizeObserver(() => requestAnimationFrame(then)).observe(el);
-onSize(ui.asks, () => document.documentElement.style.setProperty("--asks-h", getComputedStyle(ui.asks).position === "sticky" ? `${ui.asks.offsetHeight}px` : "0px"));
+var follow = () => {
+  if (ui.away.offsetTop !== stood) {
+    stood = ui.away.offsetTop;
+    cables();
+    link.paint();
+  }
+};
+onSize(ui.bar, () => {
+  document.documentElement.style.setProperty("--bar", `${ui.bar.offsetHeight}px`);
+  follow();
+});
 var lastSize = "";
 onSize(ui.sea, () => {
   const size = `${document.documentElement.clientWidth}x${ui.sea.clientHeight}`;
@@ -3290,10 +3488,25 @@ onSize(ui.sea, () => {
     render();
   }
 });
+var moving = false;
+addEventListener("scroll", () => {
+  if (!moving) {
+    moving = true;
+    requestAnimationFrame(() => {
+      moving = false;
+      follow();
+    });
+  }
+}, { passive: true });
+var visible = () => document.visibilityState === "visible";
 setInterval(() => {
-  if (document.visibilityState === "visible") void load();
+  if (visible()) void load();
 }, TICK_MS);
+document.addEventListener("visibilitychange", () => {
+  if (visible()) void load();
+});
 host.listen("changed", (revision) => {
+  if (!visible()) return;
   if (typeof revision !== "number" || !state.board || revision > state.board.revision || state.failed) void load();
 });
 void load();
